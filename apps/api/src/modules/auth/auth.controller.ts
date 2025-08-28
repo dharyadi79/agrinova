@@ -4,6 +4,7 @@ import {
   Body,
   UseGuards,
   Request,
+  Response,
   HttpCode,
   HttpStatus,
   Get,
@@ -24,11 +25,15 @@ import { DeviceService } from './services/device.service';
 import { TwoFactorService } from './services/two-factor.service';
 import { BiometricService } from './services/biometric.service';
 import { OfflineAuthService } from './services/offline-auth.service';
+import { CookieAuthService } from './services/cookie-auth.service';
+import { MobileAuthService } from './services/mobile-auth.service';
 
 import { LocalAuthGuard } from './guards/local-auth.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { JwtRefreshGuard } from './guards/jwt-refresh.guard';
 import { DeviceAuthGuard } from './guards/device-auth.guard';
+import { CookieJwtGuard } from './guards/cookie-jwt.guard';
+import { CSRFGuard } from './guards/csrf.guard';
 
 import {
   LoginDto,
@@ -45,11 +50,19 @@ import {
   OfflineLoginDto,
   OfflineSetupDto,
 } from './dto';
-
+import {
+  MobileLoginDto,
+  MobileTokenRefreshDto,
+  DeviceRegistrationMobileDto,
+  BiometricSetupMobileDto,
+  OfflineTokenValidationDto,
+} from './dto/mobile-auth.dto';
 import { GetUser } from './decorators/get-user.decorator';
-import { Roles } from './decorators/roles.decorator';
 import { Public } from './decorators/public.decorator';
+import { Roles } from './decorators/roles.decorator';
+import { SkipCSRF } from './decorators/skip-csrf.decorator';
 import { UserRole } from '../../types/user-roles.enum';
+import { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -62,6 +75,8 @@ export class AuthController {
     private twoFactorService: TwoFactorService,
     private biometricService: BiometricService,
     private offlineAuthService: OfflineAuthService,
+    private cookieAuthService: CookieAuthService,
+    private mobileAuthService: MobileAuthService,
   ) {}
 
   @Public()
@@ -136,6 +151,131 @@ export class AuthController {
   @ApiResponse({ status: 200, description: 'Logged out from all devices' })
   async logoutAll(@GetUser() user: any) {
     return this.authService.logoutAll(user.id);
+  }
+
+  // Cookie-based Authentication Endpoints
+  @Public()
+  @Post('web/login')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(LocalAuthGuard)
+  @SkipCSRF()
+  @ApiOperation({ summary: 'Web login with httpOnly cookies' })
+  @ApiResponse({ status: 200, description: 'Login successful with secure cookies' })
+  @ApiResponse({ status: 401, description: 'Invalid credentials' })
+  @ApiResponse({ status: 423, description: 'Account locked' })
+  @ApiHeader({ name: 'x-device-id', description: 'Device identifier' })
+  @ApiHeader({ name: 'x-platform', description: 'Platform type (WEB)' })
+  async webLogin(
+    @Body() loginDto: LoginDto,
+    @Request() req: ExpressRequest,
+    @Response() res: ExpressResponse,
+    @Headers('x-device-id') deviceId?: string,
+    @Headers('x-platform') platform?: string,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    // Get authenticated user from LocalAuthGuard
+    const user = (req as any).user;
+    
+    // Create session
+    const loginResult = await this.authService.login(user, {
+      deviceId,
+      platform: platform || 'WEB',
+      userAgent,
+      ipAddress: req.ip,
+    });
+
+    // Set secure cookies
+    const cookieAuthResult = await this.cookieAuthService.setAuthCookies(
+      res,
+      user,
+      loginResult.session.sessionId,
+      { deviceId, platform, userAgent, ipAddress: req.ip },
+    );
+
+    return res.json({
+      success: true,
+      message: 'Login successful',
+      csrfToken: cookieAuthResult.csrfToken,
+      user: cookieAuthResult.user,
+      expiresAt: cookieAuthResult.session.expiresAt,
+    });
+  }
+
+  @Post('web/logout')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CookieJwtGuard, CSRFGuard)
+  @ApiOperation({ summary: 'Web logout with cookie cleanup' })
+  @ApiResponse({ status: 200, description: 'Logout successful' })
+  @ApiHeader({ name: 'x-csrf-token', description: 'CSRF token' })
+  async webLogout(
+    @Request() req: ExpressRequest,
+    @Response() res: ExpressResponse,
+    @Headers('x-device-id') deviceId?: string,
+  ) {
+    const user = (req as any).user;
+    const sessionId = (req as any).session?.sessionId;
+
+    // Logout from auth service
+    await this.authService.logout(user.sub || user.id, deviceId);
+
+    // Clear cookies
+    this.cookieAuthService.clearAuthCookies(res);
+
+    return res.json({
+      success: true,
+      message: 'Logout successful',
+    });
+  }
+
+  @Get('web/me')
+  @UseGuards(CookieJwtGuard)
+  @ApiOperation({ summary: 'Get current user profile (cookie-based)' })
+  @ApiResponse({ status: 200, description: 'User profile retrieved' })
+  async webGetProfile(@GetUser() user: any) {
+    return this.authService.getUserProfile(user.sub || user.id);
+  }
+
+  @Post('web/refresh')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CookieJwtGuard)
+  @ApiOperation({ summary: 'Refresh session cookies' })
+  @ApiResponse({ status: 200, description: 'Session refreshed successfully' })
+  async webRefreshSession(
+    @Request() req: ExpressRequest,
+    @Response() res: ExpressResponse,
+  ) {
+    const refreshResult = await this.cookieAuthService.refreshSessionCookie(req, res);
+
+    if (!refreshResult) {
+      this.cookieAuthService.clearAuthCookies(res);
+      throw new UnauthorizedException('Session refresh failed');
+    }
+
+    return res.json({
+      success: true,
+      message: 'Session refreshed',
+      csrfToken: refreshResult.csrfToken,
+      expiresAt: refreshResult.session.expiresAt,
+    });
+  }
+
+  @Get('web/csrf-token')
+  @UseGuards(CookieJwtGuard)
+  @ApiOperation({ summary: 'Get new CSRF token' })
+  @ApiResponse({ status: 200, description: 'CSRF token retrieved' })
+  async getCSRFToken(
+    @Request() req: ExpressRequest,
+    @Response() res: ExpressResponse,
+  ) {
+    const refreshResult = await this.cookieAuthService.refreshSessionCookie(req, res);
+
+    if (!refreshResult) {
+      throw new UnauthorizedException('Failed to generate CSRF token');
+    }
+
+    return res.json({
+      csrfToken: refreshResult.csrfToken,
+    });
   }
 
   @Patch('change-password')
@@ -386,6 +526,124 @@ export class AuthController {
   @ApiResponse({ status: 200, description: 'Offline authentication disabled' })
   async disableOfflineAuth(@GetUser() user: any) {
     return this.offlineAuthService.disableOfflineAuth(user.id);
+  }
+
+  // Mobile Authentication
+  @Post('mobile/login')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Mobile login with device binding' })
+  @ApiResponse({ status: 200, description: 'Mobile login successful' })
+  @ApiResponse({ status: 400, description: 'Bad request' })
+  @ApiResponse({ status: 401, description: 'Invalid credentials' })
+  async mobileLogin(
+    @Body() mobileLoginDto: MobileLoginDto,
+    @Request() req: any
+  ) {
+    const user = await this.authService.validateUser(
+      mobileLoginDto.username,
+      mobileLoginDto.password
+    );
+    
+    if (!user) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    return this.mobileAuthService.mobileLogin(user, {
+      deviceId: mobileLoginDto.deviceId,
+      deviceFingerprint: mobileLoginDto.deviceFingerprint,
+      biometricHash: mobileLoginDto.biometricHash,
+      rememberDevice: mobileLoginDto.rememberDevice,
+      platform: req.headers['x-platform'],
+      userAgent: req.headers['user-agent'],
+      ipAddress: req.ip || req.connection.remoteAddress,
+    });
+  }
+
+  @Post('mobile/refresh')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Refresh mobile tokens with device validation' })
+  @ApiResponse({ status: 200, description: 'Tokens refreshed successfully' })
+  @ApiResponse({ status: 401, description: 'Invalid refresh token or device' })
+  async refreshMobileTokens(
+    @Body() refreshDto: MobileTokenRefreshDto,
+  ) {
+    return this.mobileAuthService.refreshMobileTokens(
+      refreshDto.refreshToken,
+      refreshDto.deviceId,
+      refreshDto.fingerprint,
+    );
+  }
+
+  @Post('mobile/device/register')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Register mobile device for user' })
+  @ApiResponse({ status: 201, description: 'Device registered successfully' })
+  async registerMobileDevice(
+    @GetUser() user: any,
+    @Body() deviceDto: DeviceRegistrationMobileDto,
+  ) {
+    return this.mobileAuthService.registerOrUpdateDevice(user.id, {
+      deviceId: deviceDto.deviceId,
+      fingerprint: deviceDto.fingerprint,
+      platform: deviceDto.platform,
+      osVersion: deviceDto.osVersion,
+      appVersion: deviceDto.appVersion,
+      buildNumber: deviceDto.buildNumber,
+      model: deviceDto.model,
+      brand: deviceDto.brand,
+      deviceName: deviceDto.deviceName || `${deviceDto.brand} ${deviceDto.model}`,
+    });
+  }
+
+  @Post('mobile/offline/validate')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Validate offline token for mobile use' })
+  @ApiResponse({ status: 200, description: 'Offline token validated' })
+  @ApiResponse({ status: 401, description: 'Invalid offline token' })
+  async validateOfflineToken(
+    @Body() validationDto: OfflineTokenValidationDto,
+  ) {
+    const result = await this.mobileAuthService.validateOfflineToken(
+      validationDto.offlineToken,
+      validationDto.deviceId,
+      validationDto.fingerprint,
+    );
+    
+    if (!result.valid) {
+      throw new UnauthorizedException(result.reason);
+    }
+    
+    return { valid: true, payload: result.payload };
+  }
+
+  @Delete('mobile/device/:deviceId/revoke')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Revoke mobile device access' })
+  @ApiResponse({ status: 200, description: 'Device access revoked' })
+  async revokeMobileDevice(
+    @GetUser() user: any,
+    @Param('deviceId') deviceId: string,
+  ) {
+    await this.mobileAuthService.revokeDevice(user.id, deviceId);
+    return { message: 'Device access revoked successfully' };
+  }
+
+  @Patch('mobile/device/:deviceId/trust')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Trust mobile device to reduce security checks' })
+  @ApiResponse({ status: 200, description: 'Device trusted successfully' })
+  async trustMobileDevice(
+    @GetUser() user: any,
+    @Param('deviceId') deviceId: string,
+  ) {
+    await this.mobileAuthService.trustDevice(user.id, deviceId);
+    return { message: 'Device trusted successfully' };
   }
 
   // Security

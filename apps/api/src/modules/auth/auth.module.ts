@@ -15,6 +15,9 @@ import { TwoFactorService } from './services/two-factor.service';
 import { BiometricService } from './services/biometric.service';
 import { OfflineAuthService } from './services/offline-auth.service';
 import { SecurityEventService } from './services/security-event.service';
+import { CookieAuthService } from './services/cookie-auth.service';
+import { CSRFService } from './services/csrf.service';
+import { MobileAuthService } from './services/mobile-auth.service';
 
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { JwtRefreshStrategy } from './strategies/jwt-refresh.strategy';
@@ -26,6 +29,8 @@ import { LocalAuthGuard } from './guards/local-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { DeviceAuthGuard } from './guards/device-auth.guard';
 import { OfflineAuthGuard } from './guards/offline-auth.guard';
+import { CookieJwtGuard } from './guards/cookie-jwt.guard';
+import { CSRFGuard } from './guards/csrf.guard';
 
 @Module({
   imports: [
@@ -63,6 +68,9 @@ import { OfflineAuthGuard } from './guards/offline-auth.guard';
     BiometricService,
     OfflineAuthService,
     SecurityEventService,
+    CookieAuthService,
+    CSRFService,
+    MobileAuthService,
 
     // Strategies
     LocalStrategy,
@@ -76,6 +84,8 @@ import { OfflineAuthGuard } from './guards/offline-auth.guard';
     RolesGuard,
     DeviceAuthGuard,
     OfflineAuthGuard,
+    CookieJwtGuard,
+    CSRFGuard,
   ],
   exports: [
     AuthService,
@@ -87,10 +97,15 @@ import { OfflineAuthGuard } from './guards/offline-auth.guard';
     BiometricService,
     OfflineAuthService,
     SecurityEventService,
+    CookieAuthService,
+    CSRFService,
+    MobileAuthService,
     JwtAuthGuard,
     RolesGuard,
     DeviceAuthGuard,
     OfflineAuthGuard,
+    CookieJwtGuard,
+    CSRFGuard,
   ],
 })
 export class AuthModule {}

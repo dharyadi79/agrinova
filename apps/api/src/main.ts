@@ -4,6 +4,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
 import { EnvironmentLoggerService } from './config/environment-logger.service';
+import * as cookieParser from 'cookie-parser';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -16,6 +17,10 @@ async function bootstrap() {
   const envLogger = new EnvironmentLoggerService(configService);
   envLogger.logEnvironmentInfo();
   envLogger.logConfigurationValidation();
+
+  // Cookie parser middleware
+  const cookieSecret = configService.get('COOKIE_SECRET', 'agrinova-cookie-secret-key');
+  app.use(cookieParser(cookieSecret));
 
   // CORS
   const corsOrigin = configService.get('CORS_ORIGIN', 'http://localhost:3000');
