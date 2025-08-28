@@ -1,0 +1,425 @@
+name: Agrinova Mobile Build and Deploy
+
+on:
+  push:
+    branches: [main, develop, staging]
+    tags: ['v*']
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to deploy to'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - development
+          - staging
+          - production
+      platform:
+        description: 'Platform to build'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - android
+          - ios
+          - all
+      deploy_method:
+        description: 'Deployment method'
+        required: true
+        default: 'ota'
+        type: choice
+        options:
+          - ota
+          - store
+          - internal
+
+env:
+  NODE_VERSION: '18.x'
+  EXPO_CLI_VERSION: 'latest'
+  EAS_CLI_VERSION: 'latest'
+
+jobs:
+  setup:
+    name: Setup Environment
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.determine-env.outputs.environment }}
+      should-build-android: ${{ steps.determine-platform.outputs.android }}
+      should-build-ios: ${{ steps.determine-platform.outputs.ios }}
+      deploy-method: ${{ steps.determine-deploy.outputs.method }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Determine environment
+        id: determine-env
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "environment=${{ github.event.inputs.environment }}" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            echo "environment=production" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" == "refs/heads/staging" ]]; then
+            echo "environment=staging" >> $GITHUB_OUTPUT
+          else
+            echo "environment=development" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Determine platform
+        id: determine-platform
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            PLATFORM="${{ github.event.inputs.platform }}"
+          else
+            PLATFORM="all"
+          fi
+          
+          if [[ "$PLATFORM" == "all" || "$PLATFORM" == "android" ]]; then
+            echo "android=true" >> $GITHUB_OUTPUT
+          else
+            echo "android=false" >> $GITHUB_OUTPUT
+          fi
+          
+          if [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]]; then
+            echo "ios=true" >> $GITHUB_OUTPUT
+          else
+            echo "ios=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Determine deployment method
+        id: determine-deploy
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "method=${{ github.event.inputs.deploy_method }}" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            echo "method=store" >> $GITHUB_OUTPUT
+          else
+            echo "method=ota" >> $GITHUB_OUTPUT
+          fi
+
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+    needs: setup
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: 'apps/mobile/package-lock.json'
+
+      - name: Install dependencies
+        working-directory: apps/mobile
+        run: npm ci
+
+      - name: Run linting
+        working-directory: apps/mobile
+        run: npm run lint
+
+      - name: Run type checking
+        working-directory: apps/mobile
+        run: npm run type-check
+
+      - name: Run unit tests
+        working-directory: apps/mobile
+        run: npm run test
+
+      - name: Upload test coverage
+        uses: codecov/codecov-action@v3
+        with:
+          directory: apps/mobile/coverage
+          flags: mobile
+          fail_ci_if_error: false
+
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    needs: setup
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: 'apps/mobile/package-lock.json'
+
+      - name: Install dependencies
+        working-directory: apps/mobile
+        run: npm ci
+
+      - name: Run security audit
+        working-directory: apps/mobile
+        run: npm audit --audit-level moderate
+
+      - name: Run dependency check
+        working-directory: apps/mobile
+        run: npx check-dependencies
+
+  build-android:
+    name: Build Android
+    runs-on: ubuntu-latest
+    needs: [setup, test, security-scan]
+    if: needs.setup.outputs.should-build-android == 'true'
+    environment: ${{ needs.setup.outputs.environment }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: 'apps/mobile/package-lock.json'
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        working-directory: apps/mobile
+        run: npm ci
+
+      - name: Setup EAS CLI
+        run: npm install -g @expo/eas-cli@${{ env.EAS_CLI_VERSION }}
+
+      - name: Configure environment
+        working-directory: apps/mobile
+        env:
+          EXPO_PUBLIC_ENV: ${{ needs.setup.outputs.environment }}
+        run: |
+          echo "Setting up ${{ needs.setup.outputs.environment }} environment"
+          node scripts/build.js android ${{ needs.setup.outputs.environment }} --skip-deps
+
+      - name: Create Android keystore
+        if: needs.setup.outputs.environment == 'production'
+        working-directory: apps/mobile/android/app
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > agrinova-upload-key.keystore
+
+      - name: Build Android APK/AAB
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          AGRINOVA_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          AGRINOVA_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ "${{ needs.setup.outputs.deploy-method }}" == "store" ]]; then
+            npx eas build --platform android --profile ${{ needs.setup.outputs.environment }} --non-interactive
+          else
+            npx eas build --platform android --profile ${{ needs.setup.outputs.environment }} --local
+          fi
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build-${{ needs.setup.outputs.environment }}
+          path: |
+            apps/mobile/builds/android/
+            apps/mobile/logs/build-*.json
+          retention-days: 30
+
+  build-ios:
+    name: Build iOS
+    runs-on: macos-latest
+    needs: [setup, test, security-scan]
+    if: needs.setup.outputs.should-build-ios == 'true'
+    environment: ${{ needs.setup.outputs.environment }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: 'apps/mobile/package-lock.json'
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: 'latest-stable'
+
+      - name: Install dependencies
+        working-directory: apps/mobile
+        run: npm ci
+
+      - name: Setup EAS CLI
+        run: npm install -g @expo/eas-cli@${{ env.EAS_CLI_VERSION }}
+
+      - name: Configure environment
+        working-directory: apps/mobile
+        env:
+          EXPO_PUBLIC_ENV: ${{ needs.setup.outputs.environment }}
+        run: |
+          echo "Setting up ${{ needs.setup.outputs.environment }} environment"
+          node scripts/build.js ios ${{ needs.setup.outputs.environment }} --skip-deps
+
+      - name: Install iOS dependencies
+        working-directory: apps/mobile/ios
+        run: pod install --repo-update
+
+      - name: Build iOS IPA
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          if [[ "${{ needs.setup.outputs.deploy-method }}" == "store" ]]; then
+            npx eas build --platform ios --profile ${{ needs.setup.outputs.environment }} --non-interactive
+          else
+            npx eas build --platform ios --profile ${{ needs.setup.outputs.environment }} --local
+          fi
+
+      - name: Upload iOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-${{ needs.setup.outputs.environment }}
+          path: |
+            apps/mobile/builds/ios/
+            apps/mobile/logs/build-*.json
+          retention-days: 30
+
+  deploy-ota:
+    name: Deploy OTA Update
+    runs-on: ubuntu-latest
+    needs: [setup, test, security-scan]
+    if: needs.setup.outputs.deploy-method == 'ota'
+    environment: ${{ needs.setup.outputs.environment }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: 'apps/mobile/package-lock.json'
+
+      - name: Install dependencies
+        working-directory: apps/mobile
+        run: npm ci
+
+      - name: Setup EAS CLI
+        run: npm install -g @expo/eas-cli@${{ env.EAS_CLI_VERSION }}
+
+      - name: Publish OTA update
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PUBLIC_ENV: ${{ needs.setup.outputs.environment }}
+        run: |
+          COMMIT_MESSAGE="$(git log -1 --pretty=format:'%s')"
+          node scripts/ota-update.js publish ${{ needs.setup.outputs.environment }} "$COMMIT_MESSAGE"
+
+  deploy-store:
+    name: Deploy to App Store
+    runs-on: ubuntu-latest
+    needs: [setup, build-android, build-ios]
+    if: needs.setup.outputs.deploy-method == 'store'
+    environment: ${{ needs.setup.outputs.environment }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup EAS CLI
+        run: npm install -g @expo/eas-cli@${{ env.EAS_CLI_VERSION }}
+
+      - name: Submit to Google Play Store
+        if: needs.setup.outputs.should-build-android == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          npx eas submit --platform android --profile ${{ needs.setup.outputs.environment }} --non-interactive
+
+      - name: Submit to Apple App Store
+        if: needs.setup.outputs.should-build-ios == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          npx eas submit --platform ios --profile ${{ needs.setup.outputs.environment }} --non-interactive
+
+  notification:
+    name: Send Notifications
+    runs-on: ubuntu-latest
+    needs: [setup, deploy-ota, deploy-store]
+    if: always() && (needs.deploy-ota.result != 'skipped' || needs.deploy-store.result != 'skipped')
+    steps:
+      - name: Notify Slack
+        if: always()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          channel: '#agrinova-mobile'
+          text: |
+            Agrinova Mobile deployment ${{ job.status }}!
+            Environment: ${{ needs.setup.outputs.environment }}
+            Platform: ${{ github.event.inputs.platform || 'all' }}
+            Method: ${{ needs.setup.outputs.deploy-method }}
+            Branch: ${{ github.ref_name }}
+            Commit: ${{ github.sha }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  cleanup:
+    name: Cleanup
+    runs-on: ubuntu-latest
+    needs: [build-android, build-ios]
+    if: always()
+    steps:
+      - name: Clean up temporary files
+        run: |
+          echo "Cleaning up temporary build files..."
+          # Add cleanup commands if needed
+
+  performance-test:
+    name: Performance Tests
+    runs-on: ubuntu-latest
+    needs: [setup, deploy-ota]
+    if: needs.setup.outputs.environment == 'staging'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Run performance tests
+        working-directory: apps/mobile
+        run: |
+          echo "Running performance tests..."
+          # Add performance testing commands
+          npm run test:performance
+
+      - name: Upload performance results
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-results
+          path: apps/mobile/performance-results/
+          retention-days: 7

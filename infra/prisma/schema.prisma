@@ -1,0 +1,1120 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Company {
+  id                     String               @id @default(uuid())
+  code                   String               @unique
+  name                   String
+  description            String?
+  isActive               Boolean              @default(true)
+  createdAt              DateTime             @default(now()) @map("created_at")
+  updatedAt              DateTime             @updatedAt @map("updated_at")
+  createdBy              String?              @map("created_by")
+  updatedBy              String?              @map("updated_by")
+  syncStatus             SyncStatus           @default(SYNCED) @map("sync_status")
+  syncedAt               DateTime?            @map("synced_at")
+  version                Int                  @default(1)
+  areaManagerAssignments AreaManagerCompany[]
+  companyAdmins          CompanyAdmin[]
+  estates                Estate[]
+  users                  User[]
+  pksTimbanganLogs       PksTimbanganLog[]
+  pksGradingLogs         PksGradingLog[]
+  financeTransactions    FinanceTransaction[]
+  hrisEmployees          HrisEmployee[]
+
+  @@index([code], map: "idx_companies_code")
+  @@index([isActive], map: "idx_companies_active")
+  @@map("companies")
+}
+
+model Estate {
+  id                String             @id @default(uuid())
+  companyId         String             @map("company_id")
+  code              String
+  name              String
+  description       String?
+  location          String?
+  area              Decimal?
+  isActive          Boolean            @default(true)
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+  createdBy         String?            @map("created_by")
+  updatedBy         String?            @map("updated_by")
+  syncStatus        SyncStatus         @default(SYNCED) @map("sync_status")
+  syncedAt          DateTime?          @map("synced_at")
+  version           Int                @default(1)
+  divisis           Divisi[]
+  estateAssignments EstateAssignment[]
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  users             UserEstate[]
+
+  @@unique([companyId, code])
+  @@index([companyId], map: "idx_estates_company")
+  @@index([companyId, code], map: "idx_estates_company_code")
+  @@index([isActive], map: "idx_estates_active")
+  @@map("estates")
+}
+
+model Divisi {
+  id                String             @id @default(uuid())
+  estateId          String             @map("estate_id")
+  code              String
+  name              String
+  description       String?
+  area              Decimal?
+  isActive          Boolean            @default(true)
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+  createdBy         String?            @map("created_by")
+  updatedBy         String?            @map("updated_by")
+  syncStatus        SyncStatus         @default(SYNCED) @map("sync_status")
+  syncedAt          DateTime?          @map("synced_at")
+  version           Int                @default(1)
+  blocks            Block[]
+  divisiAssignments DivisiAssignment[]
+  hrisEmployees     HrisEmployee[]
+  estate            Estate             @relation(fields: [estateId], references: [id], onDelete: Cascade)
+  users             UserDivisi[]
+
+  @@unique([estateId, code])
+  @@index([estateId], map: "idx_divisis_estate")
+  @@index([estateId, code], map: "idx_divisis_estate_code")
+  @@index([isActive], map: "idx_divisis_active")
+  @@map("divisis")
+}
+
+model Block {
+  id           String     @id @default(uuid())
+  divisiId     String     @map("divisi_id")
+  code         String
+  name         String
+  description  String?
+  area         Decimal?
+  plantingYear Int?       @map("planting_year")
+  palmCount    Int?       @map("palm_count")
+  varietyType  String?    @map("variety_type")
+  isActive     Boolean    @default(true)
+  latitude     Decimal?
+  longitude    Decimal?
+  elevation    Decimal?
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+  createdBy    String?    @map("created_by")
+  updatedBy    String?    @map("updated_by")
+  syncStatus   SyncStatus @default(SYNCED) @map("sync_status")
+  syncedAt     DateTime?  @map("synced_at")
+  version      Int        @default(1)
+  divisi       Divisi     @relation(fields: [divisiId], references: [id], onDelete: Cascade)
+  panenRecords Panen[]
+  tbsRecords   TBS[]
+
+  @@unique([divisiId, code])
+  @@index([divisiId], map: "idx_blocks_divisi")
+  @@index([divisiId, code], map: "idx_blocks_divisi_code")
+  @@index([isActive], map: "idx_blocks_active")
+  @@index([latitude, longitude], map: "idx_blocks_location")
+  @@map("blocks")
+}
+
+model User {
+  id                            String                @id @default(uuid())
+  companyId                     String                @map("company_id")
+  employeeId                    String                @unique @map("employee_id")
+  username                      String                @unique
+  email                         String?               @unique
+  phone                         String?
+  fullName                      String                @map("full_name")
+  role                          UserRole
+  isActive                      Boolean               @default(true)
+  passwordHash                  String?               @map("password_hash")
+  lastLoginAt                   DateTime?             @map("last_login_at")
+  failedLoginAttempts           Int                   @default(0) @map("failed_login_attempts")
+  accountLockedAt               DateTime?             @map("account_locked_at")
+  accountLockedUntil            DateTime?             @map("account_locked_until")
+  passwordChangedAt             DateTime?             @map("password_changed_at")
+  mustChangePassword            Boolean               @default(false) @map("must_change_password")
+  twoFactorEnabled              Boolean               @default(false) @map("two_factor_enabled")
+  emailVerified                 Boolean               @default(false) @map("email_verified")
+  emailVerifiedAt               DateTime?             @map("email_verified_at")
+  createdAt                     DateTime              @default(now()) @map("created_at")
+  updatedAt                     DateTime              @updatedAt @map("updated_at")
+  createdBy                     String?               @map("created_by")
+  updatedBy                     String?               @map("updated_by")
+  syncStatus                    SyncStatus            @default(SYNCED) @map("sync_status")
+  syncedAt                      DateTime?             @map("synced_at")
+  version                       Int                   @default(1)
+  reportingToAreaManagerId      String?               @map("reporting_to_area_manager_id")
+  areaManagerAssignmentsCreated AreaManagerCompany[]  @relation("AreaManagerCompanyCreatedBy")
+  areaManagerAssignmentsUpdated AreaManagerCompany[]  @relation("AreaManagerCompanyUpdatedBy")
+  areaManagerCompanies          AreaManagerCompany[]
+  auditLogs                     AuditLog[]
+  biometricAuth                 BiometricAuth[]
+  companyAdmins                 CompanyAdmin[]
+  deviceAuthorizations          DeviceAuthorization[]
+  divisiAssignments             DivisiAssignment[]
+  estateAssignments             EstateAssignment[]
+  loginAttempts                 LoginAttempt[]
+  notifications                 Notification[]
+  offlineAuth                   OfflineAuth?
+  panenApproved                 Panen[]               @relation("PanenApprovedBy")
+  panenCreated                  Panen[]               @relation("PanenCreatedBy")
+  passwordResets                PasswordReset[]
+  pinAuth                       PinAuth?
+  refreshTokens                 RefreshToken[]
+  securityEvents                SecurityEvent[]
+  tbsRecords                    TBS[]
+  twoFactorAuth                 TwoFactorAuth?
+  userActivityLogs              UserActivityLog[]
+  userDevices                   UserDevice[]
+  divisis                       UserDivisi[]
+  estates                       UserEstate[]
+  userSessions                  UserSession[]
+  apiKeys                       ApiKey[]
+  company                       Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  reportingToAreaManager        User?                 @relation("ManagerReportsToAreaManager", fields: [reportingToAreaManagerId], references: [id])
+  directReportManagers          User[]                @relation("ManagerReportsToAreaManager")
+
+  @@index([companyId], map: "idx_users_company")
+  @@index([role], map: "idx_users_role")
+  @@index([isActive], map: "idx_users_active")
+  @@index([employeeId], map: "idx_users_employee_id")
+  @@index([username], map: "idx_users_username")
+  @@index([email], map: "idx_users_email")
+  @@index([failedLoginAttempts], map: "idx_users_failed_attempts")
+  @@index([accountLockedUntil], map: "idx_users_account_locked")
+  @@index([twoFactorEnabled], map: "idx_users_2fa_enabled")
+  @@index([emailVerified], map: "idx_users_email_verified")
+  @@index([lastLoginAt], map: "idx_users_last_login")
+  @@index([reportingToAreaManagerId], map: "idx_users_reporting_to_area_manager")
+  @@index([reportingToAreaManagerId, role], map: "idx_users_reporting_hierarchy")
+  @@map("users")
+}
+
+model UserEstate {
+  id       String @id @default(uuid())
+  userId   String @map("user_id")
+  estateId String @map("estate_id")
+  estate   Estate @relation(fields: [estateId], references: [id], onDelete: Cascade)
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, estateId])
+  @@map("user_estates")
+}
+
+model UserDivisi {
+  id       String @id @default(uuid())
+  userId   String @map("user_id")
+  divisiId String @map("divisi_id")
+  divisi   Divisi @relation(fields: [divisiId], references: [id], onDelete: Cascade)
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, divisiId])
+  @@map("user_divisis")
+}
+
+model CompanyAdmin {
+  id                 String   @id @default(uuid())
+  userId             String   @map("user_id")
+  companyId          String   @map("company_id")
+  canManageEstate    Boolean  @default(true) @map("can_manage_estate")
+  canManageDivisi    Boolean  @default(true) @map("can_manage_divisi")
+  canManageBlocks    Boolean  @default(true) @map("can_manage_blocks")
+  canManageUsers     Boolean  @default(true) @map("can_manage_users")
+  canManageEmployees Boolean  @default(true) @map("can_manage_employees")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+  createdBy          String?  @map("created_by")
+  updatedBy          String?  @map("updated_by")
+  company            Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+  @@index([userId], map: "idx_company_admins_user")
+  @@index([companyId], map: "idx_company_admins_company")
+  @@map("company_admins")
+}
+
+model AreaManagerCompany {
+  id                  String   @id @default(uuid())
+  userId              String   @map("user_id")
+  companyId           String   @map("company_id")
+  canViewReports      Boolean  @default(true) @map("can_view_reports")
+  canManageUsers      Boolean  @default(true) @map("can_manage_users")
+  canAccessSystemLogs Boolean  @default(false) @map("can_access_system_logs")
+  canExportData       Boolean  @default(true) @map("can_export_data")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+  createdBy           String?  @map("created_by")
+  updatedBy           String?  @map("updated_by")
+  company             Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdByUser       User?    @relation("AreaManagerCompanyCreatedBy", fields: [createdBy], references: [id])
+  updatedByUser       User?    @relation("AreaManagerCompanyUpdatedBy", fields: [updatedBy], references: [id])
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+  @@index([userId], map: "idx_area_manager_companies_user")
+  @@index([companyId], map: "idx_area_manager_companies_company")
+  @@index([createdBy], map: "idx_area_manager_companies_created_by")
+  @@index([updatedBy], map: "idx_area_manager_companies_updated_by")
+  @@index([userId, canViewReports], map: "idx_area_manager_companies_user_reports")
+  @@index([userId, canManageUsers], map: "idx_area_manager_companies_user_management")
+  @@map("area_manager_companies")
+}
+
+model UserSession {
+  id                String       @id @default(uuid())
+  userId            String       @map("user_id")
+  sessionToken      String       @unique @map("session_token")
+  platform          PlatformType
+  deviceId          String?      @map("device_id")
+  deviceName        String?      @map("device_name")
+  userAgent         String?      @map("user_agent")
+  ipAddress         String?      @map("ip_address")
+  location          String?
+  isActive          Boolean      @default(true) @map("is_active")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  lastActivityAt    DateTime     @default(now()) @map("last_activity_at")
+  expiresAt         DateTime     @map("expires_at")
+  terminatedAt      DateTime?    @map("terminated_at")
+  terminationReason String?      @map("termination_reason")
+  syncStatus        SyncStatus   @default(SYNCED) @map("sync_status")
+  syncedAt          DateTime?    @map("synced_at")
+  version           Int          @default(1)
+  device            UserDevice?  @relation(fields: [deviceId], references: [id])
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_user_sessions_user")
+  @@index([sessionToken], map: "idx_user_sessions_token")
+  @@index([platform], map: "idx_user_sessions_platform")
+  @@index([deviceId], map: "idx_user_sessions_device")
+  @@index([isActive], map: "idx_user_sessions_active")
+  @@index([expiresAt], map: "idx_user_sessions_expires")
+  @@index([lastActivityAt], map: "idx_user_sessions_activity")
+  @@index([createdAt], map: "idx_user_sessions_created")
+  @@map("user_sessions")
+}
+
+model UserDevice {
+  id                       String                @id @default(uuid())
+  userId                   String                @map("user_id")
+  deviceId                 String                @unique @map("device_id")
+  platform                 PlatformType
+  deviceName               String                @map("device_name")
+  deviceModel              String?               @map("device_model")
+  osVersion                String?               @map("os_version")
+  appVersion               String?               @map("app_version")
+  deviceFingerprint        String                @map("device_fingerprint")
+  isAuthorized             Boolean               @default(false) @map("is_authorized")
+  isTrusted                Boolean               @default(false) @map("is_trusted")
+  isPrimary                Boolean               @default(false) @map("is_primary")
+  isActive                 Boolean               @default(true) @map("is_active")
+  lastSeenAt               DateTime              @default(now()) @map("last_seen_at")
+  registeredAt             DateTime              @default(now()) @map("registered_at")
+  authorizedAt             DateTime?             @map("authorized_at")
+  revokedAt                DateTime?             @map("revoked_at")
+  revokedReason            String?               @map("revoked_reason")
+  fcmToken                 String?               @map("fcm_token")
+  pushNotificationsEnabled Boolean               @default(true) @map("push_notifications_enabled")
+  createdAt                DateTime              @default(now()) @map("created_at")
+  updatedAt                DateTime              @updatedAt @map("updated_at")
+  syncStatus               SyncStatus            @default(SYNCED) @map("sync_status")
+  syncedAt                 DateTime?             @map("synced_at")
+  version                  Int                   @default(1)
+  biometricAuth            BiometricAuth[]
+  deviceAuthorizations     DeviceAuthorization[]
+  user                     User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions                 UserSession[]
+
+  @@unique([userId, deviceId])
+  @@index([userId], map: "idx_user_devices_user")
+  @@index([deviceId], map: "idx_user_devices_device")
+  @@index([platform], map: "idx_user_devices_platform")
+  @@index([isAuthorized], map: "idx_user_devices_authorized")
+  @@index([isTrusted], map: "idx_user_devices_trusted")
+  @@index([isPrimary], map: "idx_user_devices_primary")
+  @@index([isActive], map: "idx_user_devices_active")
+  @@index([lastSeenAt], map: "idx_user_devices_last_seen")
+  @@index([fcmToken], map: "idx_user_devices_fcm_token")
+  @@map("user_devices")
+}
+
+model RefreshToken {
+  id            String    @id @default(uuid())
+  userId        String    @map("user_id")
+  token         String    @unique
+  sessionId     String?   @map("session_id")
+  deviceId      String?   @map("device_id")
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  expiresAt     DateTime  @map("expires_at")
+  usedAt        DateTime? @map("used_at")
+  revokedAt     DateTime? @map("revoked_at")
+  revokedReason String?   @map("revoked_reason")
+  ipAddress     String?   @map("ip_address")
+  userAgent     String?   @map("user_agent")
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_refresh_tokens_user")
+  @@index([token], map: "idx_refresh_tokens_token")
+  @@index([deviceId], map: "idx_refresh_tokens_device")
+  @@index([isActive], map: "idx_refresh_tokens_active")
+  @@index([expiresAt], map: "idx_refresh_tokens_expires")
+  @@index([createdAt], map: "idx_refresh_tokens_created")
+  @@map("refresh_tokens")
+}
+
+model LoginAttempt {
+  id            String              @id @default(uuid())
+  userId        String?             @map("user_id")
+  username      String
+  email         String?
+  isSuccessful  Boolean             @map("is_successful")
+  failureReason LoginFailureReason? @map("failure_reason")
+  platform      PlatformType
+  deviceId      String?             @map("device_id")
+  ipAddress     String?             @map("ip_address")
+  userAgent     String?             @map("user_agent")
+  location      String?
+  attemptedAt   DateTime            @default(now()) @map("attempted_at")
+  user          User?               @relation(fields: [userId], references: [id])
+
+  @@index([userId], map: "idx_login_attempts_user")
+  @@index([username], map: "idx_login_attempts_username")
+  @@index([email], map: "idx_login_attempts_email")
+  @@index([isSuccessful], map: "idx_login_attempts_successful")
+  @@index([platform], map: "idx_login_attempts_platform")
+  @@index([ipAddress], map: "idx_login_attempts_ip")
+  @@index([attemptedAt], map: "idx_login_attempts_time")
+  @@index([failureReason], map: "idx_login_attempts_reason")
+  @@map("login_attempts")
+}
+
+model TwoFactorAuth {
+  id              String    @id @default(uuid())
+  userId          String    @unique @map("user_id")
+  totpEnabled     Boolean   @default(false) @map("totp_enabled")
+  totpSecret      String?   @map("totp_secret")
+  smsEnabled      Boolean   @default(false) @map("sms_enabled")
+  emailEnabled    Boolean   @default(false) @map("email_enabled")
+  backupCodes     String[]  @map("backup_codes")
+  backupCodesUsed Int       @default(0) @map("backup_codes_used")
+  isActive        Boolean   @default(false) @map("is_active")
+  enabledAt       DateTime? @map("enabled_at")
+  lastUsedAt      DateTime? @map("last_used_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_two_factor_auth_user")
+  @@index([isActive], map: "idx_two_factor_auth_active")
+  @@index([totpEnabled], map: "idx_two_factor_auth_totp")
+  @@index([smsEnabled], map: "idx_two_factor_auth_sms")
+  @@index([emailEnabled], map: "idx_two_factor_auth_email")
+  @@map("two_factor_auth")
+}
+
+model PasswordReset {
+  id          String        @id @default(uuid())
+  userId      String        @map("user_id")
+  token       String        @unique
+  requestedAt DateTime      @default(now()) @map("requested_at")
+  expiresAt   DateTime      @map("expires_at")
+  usedAt      DateTime?     @map("used_at")
+  isUsed      Boolean       @default(false) @map("is_used")
+  ipAddress   String?       @map("ip_address")
+  userAgent   String?       @map("user_agent")
+  platform    PlatformType?
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_password_resets_user")
+  @@index([token], map: "idx_password_resets_token")
+  @@index([isUsed], map: "idx_password_resets_used")
+  @@index([expiresAt], map: "idx_password_resets_expires")
+  @@index([requestedAt], map: "idx_password_resets_requested")
+  @@map("password_resets")
+}
+
+model SecurityEvent {
+  id          String            @id @default(uuid())
+  userId      String?           @map("user_id")
+  eventType   SecurityEventType @map("event_type")
+  severity    SecuritySeverity
+  description String
+  metadata    Json?
+  ipAddress   String?           @map("ip_address")
+  userAgent   String?           @map("user_agent")
+  deviceId    String?           @map("device_id")
+  platform    PlatformType?
+  isResolved  Boolean           @default(false) @map("is_resolved")
+  resolvedAt  DateTime?         @map("resolved_at")
+  resolvedBy  String?           @map("resolved_by")
+  occurredAt  DateTime          @default(now()) @map("occurred_at")
+  user        User?             @relation(fields: [userId], references: [id])
+
+  @@index([userId], map: "idx_security_events_user")
+  @@index([eventType], map: "idx_security_events_type")
+  @@index([severity], map: "idx_security_events_severity")
+  @@index([platform], map: "idx_security_events_platform")
+  @@index([deviceId], map: "idx_security_events_device")
+  @@index([isResolved], map: "idx_security_events_resolved")
+  @@index([occurredAt], map: "idx_security_events_occurred")
+  @@index([ipAddress], map: "idx_security_events_ip")
+  @@map("security_events")
+}
+
+model DeviceAuthorization {
+  id              String                    @id @default(uuid())
+  userId          String                    @map("user_id")
+  deviceId        String                    @map("device_id")
+  authToken       String                    @unique @map("auth_token")
+  status          DeviceAuthorizationStatus @default(PENDING)
+  requestedAt     DateTime                  @default(now()) @map("requested_at")
+  expiresAt       DateTime                  @map("expires_at")
+  approvedAt      DateTime?                 @map("approved_at")
+  approvedBy      String?                   @map("approved_by")
+  rejectedAt      DateTime?                 @map("rejected_at")
+  rejectedBy      String?                   @map("rejected_by")
+  rejectionReason String?                   @map("rejection_reason")
+  deviceInfo      Json?                     @map("device_info")
+  ipAddress       String?                   @map("ip_address")
+  userAgent       String?                   @map("user_agent")
+  location        String?
+  device          UserDevice                @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  user            User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_device_authorizations_user")
+  @@index([deviceId], map: "idx_device_authorizations_device")
+  @@index([authToken], map: "idx_device_authorizations_token")
+  @@index([status], map: "idx_device_authorizations_status")
+  @@index([requestedAt], map: "idx_device_authorizations_requested")
+  @@index([expiresAt], map: "idx_device_authorizations_expires")
+  @@map("device_authorizations")
+}
+
+model BiometricAuth {
+  id                 String     @id @default(uuid())
+  userId             String     @map("user_id")
+  deviceId           String     @map("device_id")
+  fingerprintEnabled Boolean    @default(false) @map("fingerprint_enabled")
+  faceIdEnabled      Boolean    @default(false) @map("face_id_enabled")
+  voiceEnabled       Boolean    @default(false) @map("voice_enabled")
+  fingerprintHash    String?    @map("fingerprint_hash")
+  faceTemplateHash   String?    @map("face_template_hash")
+  voiceTemplateHash  String?    @map("voice_template_hash")
+  isActive           Boolean    @default(false) @map("is_active")
+  enabledAt          DateTime?  @map("enabled_at")
+  lastUsedAt         DateTime?  @map("last_used_at")
+  failedAttempts     Int        @default(0) @map("failed_attempts")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
+  device             UserDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  user               User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@index([userId], map: "idx_biometric_auth_user")
+  @@index([deviceId], map: "idx_biometric_auth_device")
+  @@index([isActive], map: "idx_biometric_auth_active")
+  @@index([fingerprintEnabled], map: "idx_biometric_auth_fingerprint")
+  @@index([faceIdEnabled], map: "idx_biometric_auth_face")
+  @@index([lastUsedAt], map: "idx_biometric_auth_last_used")
+  @@map("biometric_auth")
+}
+
+model OfflineAuth {
+  id                     String    @id @default(uuid())
+  userId                 String    @unique @map("user_id")
+  offlinePasswordHash    String?   @map("offline_password_hash")
+  offlineTokenHash       String?   @map("offline_token_hash")
+  offlineEnabled         Boolean   @default(false) @map("offline_enabled")
+  offlineDuration        Int       @default(7) @map("offline_duration")
+  lastSyncAt             DateTime? @map("last_sync_at")
+  offlineExpiresAt       DateTime? @map("offline_expires_at")
+  maxOfflineAttempts     Int       @default(5) @map("max_offline_attempts")
+  currentOfflineAttempts Int       @default(0) @map("current_offline_attempts")
+  offlineLockedUntil     DateTime? @map("offline_locked_until")
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+  user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_offline_auth_user")
+  @@index([offlineEnabled], map: "idx_offline_auth_enabled")
+  @@index([offlineExpiresAt], map: "idx_offline_auth_expires")
+  @@index([lastSyncAt], map: "idx_offline_auth_sync")
+  @@map("offline_auth")
+}
+
+model PinAuth {
+  id              String    @id @default(uuid())
+  userId          String    @unique @map("user_id")
+  pinHash         String?   @map("pin_hash")
+  patternHash     String?   @map("pattern_hash")
+  pinEnabled      Boolean   @default(false) @map("pin_enabled")
+  patternEnabled  Boolean   @default(false) @map("pattern_enabled")
+  pinLength       Int?      @map("pin_length")
+  maxAttempts     Int       @default(5) @map("max_attempts")
+  currentAttempts Int       @default(0) @map("current_attempts")
+  lockedUntil     DateTime? @map("locked_until")
+  lastUsedAt      DateTime? @map("last_used_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_pin_auth_user")
+  @@index([pinEnabled], map: "idx_pin_auth_pin_enabled")
+  @@index([patternEnabled], map: "idx_pin_auth_pattern_enabled")
+  @@index([lockedUntil], map: "idx_pin_auth_locked")
+  @@index([lastUsedAt], map: "idx_pin_auth_last_used")
+  @@map("pin_auth")
+}
+
+model Employee {
+  id             String          @id @default(uuid())
+  companyId      String          @map("company_id")
+  employeeId     String          @unique @map("employee_id")
+  fullName       String          @map("full_name")
+  position       String?
+  department     String?
+  phone          String?
+  address        String?
+  birthDate      DateTime?       @map("birth_date")
+  hireDate       DateTime?       @map("hire_date")
+  isActive       Boolean         @default(true)
+  employeeType   EmployeeType    @default(BULANAN) @map("employee_type")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  createdBy      String?         @map("created_by")
+  updatedBy      String?         @map("updated_by")
+  syncStatus     SyncStatus      @default(SYNCED) @map("sync_status")
+  syncedAt       DateTime?       @map("synced_at")
+  version        Int             @default(1)
+  panenEmployees PanenEmployee[]
+
+  @@index([companyId], map: "idx_employees_company")
+  @@index([employeeId], map: "idx_employees_employee_id")
+  @@index([isActive], map: "idx_employees_active")
+  @@index([employeeType], map: "idx_employees_type")
+  @@map("employees")
+}
+
+model Panen {
+  id                  String          @id @default(uuid())
+  panenNumber         String          @unique @map("panen_number")
+  blockId             String          @map("block_id")
+  harvestDate         DateTime        @map("harvest_date")
+  mandorId            String          @map("mandor_id")
+  approvedById        String?         @map("approved_by_id")
+  status              PanenStatus     @default(PENDING)
+  approvalDate        DateTime?       @map("approval_date")
+  rejectionReason     String?         @map("rejection_reason")
+  totalEmployees      Int             @default(0) @map("total_employees")
+  totalTBS            Int             @default(0) @map("total_tbs")
+  totalWeight         Decimal         @default(0) @map("total_weight")
+  totalBrondolan      Decimal         @default(0) @map("total_brondolan")
+  averageRipeness     String?         @map("average_ripeness")
+  notes               String?
+  approvalNotes       String?         @map("approval_notes")
+  requiredCorrections String?         @map("required_corrections")
+  adjustmentReason    String?         @map("adjustment_reason")
+  clientTimestamp     DateTime?       @map("client_timestamp")
+  deviceId            String?         @map("device_id")
+  coordinates         String?
+  pksWeight           Decimal?        @map("pks_weight")
+  bjr                 Decimal?
+  oer                 Decimal?
+  ker                 Decimal?
+  createdAt           DateTime        @default(now()) @map("created_at")
+  updatedAt           DateTime        @updatedAt @map("updated_at")
+  createdBy           String?         @map("created_by")
+  updatedBy           String?         @map("updated_by")
+  syncStatus          SyncStatus      @default(PENDING) @map("sync_status")
+  syncedAt            DateTime?       @map("synced_at")
+  version             Int             @default(1)
+  approvedBy          User?           @relation("PanenApprovedBy", fields: [approvedById], references: [id])
+  block               Block           @relation(fields: [blockId], references: [id])
+  mandor              User            @relation("PanenCreatedBy", fields: [mandorId], references: [id])
+  employees           PanenEmployee[]
+  tbsRecords          TBS[]
+
+  @@index([blockId], map: "idx_panen_block")
+  @@index([mandorId], map: "idx_panen_mandor")
+  @@index([status], map: "idx_panen_status")
+  @@index([harvestDate], map: "idx_panen_harvest_date")
+  @@index([syncStatus], map: "idx_panen_sync_status")
+  @@index([harvestDate, status], map: "idx_panen_date_status")
+  @@map("panen")
+}
+
+model PanenEmployee {
+  id            String     @id @default(uuid())
+  panenId       String     @map("panen_id")
+  employeeId    String     @map("employee_id")
+  role          String?
+  tbsCount      Int        @default(0) @map("tbs_count")
+  weight        Decimal    @default(0)
+  brondolan     Decimal    @default(0)
+  workHours     Decimal?   @map("work_hours")
+  overtimeHours Decimal?   @map("overtime_hours")
+  checkInTime   DateTime?  @map("check_in_time")
+  checkOutTime  DateTime?  @map("check_out_time")
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
+  syncStatus    SyncStatus @default(SYNCED) @map("sync_status")
+  syncedAt      DateTime?  @map("synced_at")
+  version       Int        @default(1)
+  employee      Employee   @relation(fields: [employeeId], references: [id])
+  panen         Panen      @relation(fields: [panenId], references: [id], onDelete: Cascade)
+
+  @@unique([panenId, employeeId])
+  @@index([panenId], map: "idx_panen_employees_panen")
+  @@index([employeeId], map: "idx_panen_employees_employee")
+  @@map("panen_employees")
+}
+
+model TBS {
+  id             String     @id @default(uuid())
+  panenId        String     @map("panen_id")
+  blockId        String     @map("block_id")
+  recordedById   String     @map("recorded_by_id")
+  tbsNumber      String?    @map("tbs_number")
+  weight         Decimal
+  ripeness       Ripeness
+  quality        Quality    @default(GOOD)
+  brondolan      Decimal    @default(0)
+  defects        String?
+  latitude       Decimal?
+  longitude      Decimal?
+  palmTreeNumber String?    @map("palm_tree_number")
+  collectionTime DateTime   @default(now()) @map("collection_time")
+  transportTime  DateTime?  @map("transport_time")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+  syncStatus     SyncStatus @default(PENDING) @map("sync_status")
+  syncedAt       DateTime?  @map("synced_at")
+  version        Int        @default(1)
+  block          Block      @relation(fields: [blockId], references: [id])
+  panen          Panen      @relation(fields: [panenId], references: [id], onDelete: Cascade)
+  recordedBy     User       @relation(fields: [recordedById], references: [id])
+
+  @@index([panenId], map: "idx_tbs_panen")
+  @@index([blockId], map: "idx_tbs_block")
+  @@index([recordedById], map: "idx_tbs_recorded_by")
+  @@index([collectionTime], map: "idx_tbs_collection_time")
+  @@index([ripeness], map: "idx_tbs_ripeness")
+  @@index([quality], map: "idx_tbs_quality")
+  @@index([syncStatus], map: "idx_tbs_sync_status")
+  @@map("tbs")
+}
+
+model SystemLog {
+  id        String   @id @default(uuid())
+  level     String
+  message   String
+  context   String?
+  userId    String?  @map("user_id")
+  companyId String?  @map("company_id")
+  metadata  String?
+  timestamp DateTime @default(now())
+
+  @@index([level], map: "idx_system_logs_level")
+  @@index([userId], map: "idx_system_logs_user")
+  @@index([companyId], map: "idx_system_logs_company")
+  @@index([timestamp], map: "idx_system_logs_timestamp")
+  @@index([level, timestamp], map: "idx_system_logs_level_timestamp")
+  @@map("system_logs")
+}
+
+model UserActivityLog {
+  id         String        @id @default(uuid())
+  userId     String        @map("user_id")
+  action     String
+  entityType String        @map("entity_type")
+  entityId   String?       @map("entity_id")
+  details    String?
+  metadata   Json?
+  ipAddress  String?       @map("ip_address")
+  userAgent  String?       @map("user_agent")
+  platform   PlatformType?
+  timestamp  DateTime      @default(now())
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_user_activity_logs_user")
+  @@index([action], map: "idx_user_activity_logs_action")
+  @@index([entityType], map: "idx_user_activity_logs_entity_type")
+  @@index([timestamp], map: "idx_user_activity_logs_timestamp")
+  @@index([userId, timestamp], map: "idx_user_activity_logs_user_timestamp")
+  @@map("user_activity_logs")
+}
+
+model EstateAssignment {
+  id         String   @id @default(uuid())
+  userId     String   @map("user_id")
+  estateId   String   @map("estate_id")
+  assignedAt DateTime @default(now()) @map("assigned_at")
+  assignedBy String?  @map("assigned_by")
+  isActive   Boolean  @default(true) @map("is_active")
+  estate     Estate   @relation(fields: [estateId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, estateId])
+  @@index([userId], map: "idx_estate_assignments_user")
+  @@index([estateId], map: "idx_estate_assignments_estate")
+  @@index([isActive], map: "idx_estate_assignments_active")
+  @@map("estate_assignments")
+}
+
+model DivisiAssignment {
+  id         String   @id @default(uuid())
+  userId     String   @map("user_id")
+  divisiId   String   @map("divisi_id")
+  assignedAt DateTime @default(now()) @map("assigned_at")
+  assignedBy String?  @map("assigned_by")
+  isActive   Boolean  @default(true) @map("is_active")
+  divisi     Divisi   @relation(fields: [divisiId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, divisiId])
+  @@index([userId], map: "idx_divisi_assignments_user")
+  @@index([divisiId], map: "idx_divisi_assignments_divisi")
+  @@index([isActive], map: "idx_divisi_assignments_active")
+  @@map("divisi_assignments")
+}
+
+model SyncLog {
+  id           String        @id @default(uuid())
+  deviceId     String        @map("device_id")
+  userId       String        @map("user_id")
+  tableName    String        @map("table_name")
+  recordId     String        @map("record_id")
+  operation    SyncOperation
+  status       SyncLogStatus
+  errorMessage String?       @map("error_message")
+  syncedAt     DateTime      @default(now()) @map("synced_at")
+
+  @@index([deviceId], map: "idx_sync_logs_device")
+  @@index([userId], map: "idx_sync_logs_user")
+  @@index([tableName], map: "idx_sync_logs_table")
+  @@index([status], map: "idx_sync_logs_status")
+  @@index([syncedAt], map: "idx_sync_logs_synced_at")
+  @@map("sync_logs")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  tableName String   @map("table_name")
+  recordId  String   @map("record_id")
+  operation String
+  oldValues Json?    @map("old_values")
+  newValues Json?    @map("new_values")
+  userId    String   @map("user_id")
+  timestamp DateTime @default(now())
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tableName], map: "idx_audit_logs_table")
+  @@index([recordId], map: "idx_audit_logs_record")
+  @@index([userId], map: "idx_audit_logs_user")
+  @@index([timestamp], map: "idx_audit_logs_timestamp")
+  @@map("audit_logs")
+}
+
+model Notification {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  type       String
+  title      String
+  body       String
+  priority   String    @default("NORMAL")
+  data       String?
+  channels   String
+  isRead     Boolean   @default(false) @map("is_read")
+  readAt     DateTime? @map("read_at")
+  scheduleAt DateTime? @map("schedule_at")
+  expiresAt  DateTime? @map("expires_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_notification_user")
+  @@index([type], map: "idx_notification_type")
+  @@index([priority], map: "idx_notification_priority")
+  @@index([isRead], map: "idx_notification_read")
+  @@index([scheduleAt], map: "idx_notification_schedule")
+  @@index([expiresAt], map: "idx_notification_expires")
+  @@index([createdAt], map: "idx_notification_created")
+  @@map("notifications")
+}
+
+model ApiKey {
+  id          String            @id @default(uuid())
+  name        String
+  application ApiKeyApplication
+  keyHash     String            @unique @map("key_hash")
+  keyPrefix   String            @map("key_prefix")
+  isActive    Boolean           @default(true) @map("is_active")
+  lastUsedAt  DateTime?         @map("last_used_at")
+  expiresAt   DateTime?         @map("expires_at")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+  createdBy   String            @map("created_by")
+  revokedAt   DateTime?         @map("revoked_at")
+  revokedBy   String?           @map("revoked_by")
+  description String?
+  metadata    Json?
+  creator     User              @relation(fields: [createdBy], references: [id])
+
+  @@index([application], map: "idx_api_keys_application")
+  @@index([isActive], map: "idx_api_keys_active")
+  @@index([keyPrefix], map: "idx_api_keys_prefix")
+  @@index([lastUsedAt], map: "idx_api_keys_last_used")
+  @@index([expiresAt], map: "idx_api_keys_expires")
+  @@index([createdBy], map: "idx_api_keys_created_by")
+  @@map("api_keys")
+}
+
+enum UserRole {
+  super_admin
+  company_admin
+  mandor
+  asisten
+  manager
+  area_manager
+  satpam
+  admin
+}
+
+enum EmployeeType {
+  BULANAN
+  KHT
+  BORONGAN
+  KHL
+}
+
+enum PanenStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PKS_RECEIVED
+  PKS_WEIGHED
+}
+
+enum Ripeness {
+  MENTAH
+  MATANG
+  LEWAT_MATANG
+}
+
+enum Quality {
+  EXCELLENT
+  GOOD
+  FAIR
+  POOR
+  REJECT
+}
+
+enum SyncStatus {
+  PENDING
+  SYNCING
+  SYNCED
+  FAILED
+  CONFLICT
+}
+
+enum SyncOperation {
+  CREATE
+  UPDATE
+  DELETE
+  BULK_CREATE
+  BULK_UPDATE
+}
+
+enum SyncLogStatus {
+  SUCCESS
+  FAILED
+  PENDING
+  CONFLICT
+}
+
+enum PlatformType {
+  WEB
+  MOBILE_ANDROID
+  MOBILE_IOS
+  API
+}
+
+enum LoginFailureReason {
+  INVALID_CREDENTIALS
+  ACCOUNT_LOCKED
+  ACCOUNT_DISABLED
+  ACCOUNT_NOT_VERIFIED
+  TOO_MANY_ATTEMPTS
+  INVALID_2FA
+  DEVICE_NOT_AUTHORIZED
+  SESSION_EXPIRED
+  INVALID_TOKEN
+  COMPANY_INACTIVE
+  MAINTENANCE_MODE
+}
+
+enum SecurityEventType {
+  LOGIN_SUCCESS
+  LOGIN_FAILURE
+  LOGOUT
+  PASSWORD_CHANGED
+  PASSWORD_RESET
+  ACCOUNT_LOCKED
+  ACCOUNT_UNLOCKED
+  DEVICE_REGISTERED
+  DEVICE_AUTHORIZED
+  DEVICE_REVOKED
+  SESSION_EXPIRED
+  SESSION_TERMINATED
+  TWO_FACTOR_ENABLED
+  TWO_FACTOR_DISABLED
+  TWO_FACTOR_USED
+  BIOMETRIC_ENABLED
+  BIOMETRIC_DISABLED
+  SUSPICIOUS_ACTIVITY
+  DATA_BREACH_DETECTED
+  UNAUTHORIZED_ACCESS
+  PRIVILEGE_ESCALATION
+  SECURITY_POLICY_VIOLATION
+}
+
+enum SecuritySeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum DeviceAuthorizationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum ApiKeyApplication {
+  TIMBANGAN
+  GRADING
+  FINANCE
+  HRIS
+}
+
+model PksTimbanganLog {
+  id          String    @id @default(uuid())
+  companyId   String    @map("company_id")
+  truckNo     String    @map("truck_no")
+  weight      Decimal
+  driverName  String?   @map("driver_name")
+  batchNo     String?   @map("batch_no")
+  notes       String?
+  recordedAt  DateTime  @default(now()) @map("recorded_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId], map: "idx_pks_timbang_company")
+  @@index([truckNo], map: "idx_pks_timbang_truck")
+  @@index([recordedAt], map: "idx_pks_timbang_recorded")
+  @@map("pks_timbang_logs")
+}
+
+model PksGradingLog {
+  id             String    @id @default(uuid())
+  companyId      String    @map("company_id")
+  batchNo        String    @map("batch_no")
+  grade          String
+  netto          Decimal
+  moistureContent Decimal? @map("moisture_content")
+  oilContent     Decimal?  @map("oil_content")
+  ffaContent     Decimal?  @map("ffa_content")
+  dirtContent    Decimal?  @map("dirt_content")
+  inspectorName  String?   @map("inspector_name")
+  qualityNotes   String?   @map("quality_notes")
+  recordedAt     DateTime  @default(now()) @map("recorded_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId], map: "idx_pks_grading_company")
+  @@index([batchNo], map: "idx_pks_grading_batch")
+  @@index([recordedAt], map: "idx_pks_grading_recorded")
+  @@map("pks_grading_logs")
+}
+
+model FinanceTransaction {
+  id                String   @id @default(uuid())
+  companyId         String   @map("company_id")
+  transactionNo     String   @unique @map("transaction_no")
+  amount            Decimal
+  currency          String   @default("IDR")
+  description       String
+  transactionType   String   @map("transaction_type")
+  paymentMethod     String?  @map("payment_method")
+  referenceNo       String?  @map("reference_no")
+  beneficiaryName   String?  @map("beneficiary_name")
+  bankAccount       String?  @map("bank_account")
+  bankName          String?  @map("bank_name")
+  transactionDate   DateTime @map("transaction_date")
+  notes             String?
+  taxAmount         Decimal? @map("tax_amount")
+  serviceFee        Decimal? @map("service_fee")
+  netAmount         Decimal? @map("net_amount")
+  recordedAt        DateTime @default(now()) @map("recorded_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  company           Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId], map: "idx_finance_company")
+  @@index([transactionNo], map: "idx_finance_transaction_no")
+  @@index([transactionDate], map: "idx_finance_transaction_date")
+  @@index([recordedAt], map: "idx_finance_recorded")
+  @@map("finance_transactions")
+}
+
+model HrisEmployee {
+  id                      String    @id @default(uuid())
+  companyId               String    @map("company_id")
+  divisiId                String?   @map("divisi_id")
+  employeeNo              String    @map("employee_no")
+  name                    String
+  position                String
+  email                   String?
+  phone                   String?
+  employeeType            String    @map("employee_type")
+  department              String?
+  workLocation            String?   @map("work_location")
+  hireDate                DateTime? @map("hire_date")
+  status                  String
+  supervisorNo            String?   @map("supervisor_no")
+  basicSalary             Decimal?  @map("basic_salary")
+  idCardNo                String?   @map("id_card_no")
+  address                 String?
+  dateOfBirth             DateTime? @map("date_of_birth")
+  gender                  String?
+  emergencyContactName    String?   @map("emergency_contact_name")
+  emergencyContactPhone   String?   @map("emergency_contact_phone")
+  notes                   String?
+  recordedAt              DateTime  @default(now()) @map("recorded_at")
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
+  company                 Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  divisi                  Divisi?   @relation(fields: [divisiId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, employeeNo])
+  @@index([companyId], map: "idx_hris_company")
+  @@index([divisiId], map: "idx_hris_divisi")
+  @@index([employeeNo], map: "idx_hris_employee_no")
+  @@index([status], map: "idx_hris_status")
+  @@index([recordedAt], map: "idx_hris_recorded")
+  @@map("hris_employees")
+}

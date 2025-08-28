@@ -1,0 +1,233 @@
+/**
+ * Agrinova Mobile Metro Configuration
+ * Optimized for offline-first architecture with performance enhancements
+ */
+
+const { getDefaultConfig } = require('expo/metro-config');
+const path = require('path');
+
+const config = getDefaultConfig(__dirname);
+
+// Environment-based optimizations
+const isDev = process.env.NODE_ENV === 'development';
+const isProduction = process.env.NODE_ENV === 'production';
+
+// Asset optimization
+config.transformer = {
+  ...config.transformer,
+  // Enable minification for production
+  minifierConfig: {
+    mangle: isProduction,
+    keep_fnames: isDev, // Keep function names for debugging
+  },
+  
+  // Optimize images
+  assetPlugins: ['expo-asset/tools/hashAssetFiles'],
+  
+  // Enable inline requires for performance
+  inlineRequires: isProduction,
+  
+  // Platform-specific transforms
+  platforms: ['ios', 'android', 'native', 'web'],
+  
+  // Enable hermit for better performance
+  hermesCommand: path.resolve(__dirname, '../../node_modules/react-native/sdks/hermesc/%OS-BIN%/hermesc'),
+};
+
+// Resolver configuration for monorepo structure
+config.resolver = {
+  ...config.resolver,
+  
+  // Add support for common extensions
+  sourceExts: [
+    'expo.ts', 'expo.tsx', 'expo.js', 'expo.jsx',
+    'ts', 'tsx', 'js', 'jsx',
+    'json', 'wasm', 'svg'
+  ],
+  
+  // Asset extensions for offline-first architecture
+  assetExts: [
+    'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp',
+    'svg', 'ttf', 'otf', 'woff', 'woff2',
+    'mp3', 'mp4', 'wav', 'mov', 'avi',
+    'pdf', 'zip', 'db', 'sqlite'
+  ],
+  
+  // Platform-specific resolution
+  platforms: ['ios', 'android', 'native', 'web'],
+  
+  // Monorepo support - resolve modules from parent directories
+  nodeModulesPaths: [
+    path.resolve(__dirname, 'node_modules'),
+    path.resolve(__dirname, '../../node_modules'),
+    path.resolve(__dirname, '../../../node_modules'),
+  ],
+  
+  // Alias for cleaner imports
+  alias: {
+    '@': path.resolve(__dirname, 'src'),
+    '@components': path.resolve(__dirname, 'src/components'),
+    '@screens': path.resolve(__dirname, 'src/screens'),
+    '@services': path.resolve(__dirname, 'src/services'),
+    '@utils': path.resolve(__dirname, 'src/utils'),
+    '@types': path.resolve(__dirname, 'src/types'),
+    '@store': path.resolve(__dirname, 'src/store'),
+    '@hooks': path.resolve(__dirname, 'src/hooks'),
+    '@assets': path.resolve(__dirname, 'assets'),
+    '@config': path.resolve(__dirname, 'config'),
+  },
+  
+  // Resolve symlinks (useful for monorepo)
+  resolveSymlinks: true,
+  
+  // Custom resolvers for specific modules
+  resolverMainFields: ['react-native', 'browser', 'main'],
+};
+
+// Serializer configuration for bundle optimization
+config.serializer = {
+  ...config.serializer,
+  
+  // Custom module filter for smaller bundles
+  createModuleIdFactory: () => {
+    let nextId = 0;
+    const moduleIds = new Map();
+    
+    return (path) => {
+      if (!moduleIds.has(path)) {
+        moduleIds.set(path, nextId++);
+      }
+      return moduleIds.get(path);
+    };
+  },
+  
+  // Customize module output
+  getModulesRunBeforeMainModule: () => [
+    require.resolve('react-native/Libraries/Core/InitializeCore'),
+  ],
+  
+  // Exclude development-only modules in production
+  getModulesRunBeforeMainModule: () => {
+    const modules = [
+      require.resolve('react-native/Libraries/Core/InitializeCore'),
+    ];
+    
+    if (isDev) {
+      modules.push(
+        require.resolve('react-native/Libraries/Core/Devtools/openURLInEditor'),
+      );
+    }
+    
+    return modules;
+  },
+};
+
+// Watch options for better development experience
+config.watchOptions = {
+  ...config.watchOptions,
+  
+  // Ignore unnecessary files
+  ignored: [
+    /node_modules\/(?!(@react-native|@expo|expo|react-native|@react-navigation))/,
+    '**/*.test.{js,ts,tsx}',
+    '**/*.spec.{js,ts,tsx}',
+    '**/coverage/**',
+    '**/docs/**',
+    '**/.git/**',
+    '**/logs/**',
+    '**/tmp/**',
+  ],
+  
+  // Polling for better file watching in some environments
+  usePolling: false,
+  
+  // Reduce CPU usage
+  aggregateTimeout: 300,
+};
+
+// Server configuration
+config.server = {
+  ...config.server,
+  
+  // Enable gzip compression
+  enableCompression: true,
+  
+  // Custom port for development
+  port: process.env.RN_METRO_PORT || 8081,
+  
+  // Increase timeout for large bundles
+  maxWorkers: Math.max(1, Math.floor(require('os').cpus().length / 2)),
+};
+
+// Cache configuration for faster builds
+config.cacheStores = [
+  new (require('metro-cache'))({
+    root: path.resolve(__dirname, 'node_modules/.cache/metro'),
+  }),
+];
+
+// Production optimizations
+if (isProduction) {
+  // Enable tree shaking
+  config.transformer.experimentalImportSupport = true;
+  
+  // Optimize bundle size
+  config.transformer.enableBabelRCLookup = false;
+  config.transformer.enableBabelRuntime = false;
+  
+  // Minimize output
+  config.serializer.getModulesRunBeforeMainModule = () => [
+    require.resolve('react-native/Libraries/Core/InitializeCore'),
+  ];
+  
+  // Custom module filter to exclude development dependencies
+  const originalGetModulesRunBeforeMainModule = config.serializer.getModulesRunBeforeMainModule;
+  config.serializer.getModulesRunBeforeMainModule = () => {
+    const modules = originalGetModulesRunBeforeMainModule();
+    return modules.filter(module => {
+      // Exclude development-only modules
+      return !module.includes('__DEV__') && 
+             !module.includes('remote-redux-devtools') &&
+             !module.includes('flipper');
+    });
+  };
+}
+
+// Development optimizations
+if (isDev) {
+  // Enable source maps
+  config.serializer.getSourceMapUrl = (bundleUrl) => {
+    return bundleUrl.replace(/\.bundle$/, '.map');
+  };
+  
+  // Enable fast refresh
+  config.transformer.enableBabelRuntime = true;
+  
+  // Better error handling
+  config.resolver.platforms = ['ios', 'android', 'native', 'web'];
+}
+
+// SQLite and offline-first specific configurations
+config.resolver.sourceExts.push('db', 'sqlite', 'sqlite3');
+config.resolver.assetExts.push('db', 'sqlite', 'sqlite3');
+
+// Custom transformer for SQLite files
+const originalTransform = config.transformer.babelTransformerPath;
+config.transformer.babelTransformerPath = path.resolve(__dirname, 'metro-transformer.js');
+
+// Performance monitoring
+if (process.env.METRO_PERF) {
+  const performanceNow = require('perf_hooks').performance.now;
+  const originalLoadModule = config.resolver.resolverMainFields;
+  
+  console.log('Metro performance monitoring enabled');
+  
+  // Add basic performance logging
+  const startTime = performanceNow();
+  process.on('exit', () => {
+    const endTime = performanceNow();
+    console.log(`Metro bundling completed in ${((endTime - startTime) / 1000).toFixed(2)}s`);
+  });
+}
+
+module.exports = config;

@@ -1,0 +1,49 @@
+{
+  "name": "agrinova",
+  "private": true,
+  "description": "Sistem digital panen & gate check kebun sawit dengan dukungan offline-first",
+  "version": "1.0.0",
+  "scripts": {
+    "dev:api": "cd apps/api && npm run dev",
+    "dev:web": "cd apps/web && npm run dev",
+    "dev:mobile": "cd apps/mobile && npm start",
+    "build:api": "cd apps/api && npm run build",
+    "build:web": "cd apps/web && npm run build",
+    "start:api": "cd apps/api && npm start",
+    "start:web": "cd apps/web && npm start",
+    "install:all": "cd apps/api && npm install && cd ../web && npm install --legacy-peer-deps && cd ../mobile && npm install --legacy-peer-deps",
+    "db:push": "npx prisma db push --schema=./infra/prisma/schema.prisma",
+    "db:seed": "npx tsx infra/prisma/standardized-seed.ts",
+    "db:seed-full": "npx tsx infra/prisma/seed.ts",
+    "db:reset": "npx prisma db push --schema=./infra/prisma/schema.prisma --force-reset && npm run db:seed"
+  },
+  "prisma": {
+    "schema": "./infra/prisma/schema.prisma",
+    "seed": "npx tsx infra/prisma/seed.ts"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.0",
+    "lightningcss": "^1.30.1",
+    "prisma": "6.15.0",
+    "typescript": "^5.9.2"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  },
+  "keywords": [
+    "agrinova",
+    "palm-oil",
+    "harvest",
+    "gate-check",
+    "offline-first",
+    "react-native",
+    "nestjs",
+    "nextjs"
+  ],
+  "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e",
+  "dependencies": {
+    "@prisma/client": "6.15.0",
+    "bcrypt": "^6.0.0"
+  }
+}

@@ -1,0 +1,164 @@
+require_relative '../node_modules/react-native/scripts/react_native_pods'
+require_relative '../node_modules/@react-native-community/cli-platform-ios/native_modules'
+
+# iOS version and platform configuration
+platform :ios, '13.0'
+install! 'cocoapods', :deterministic_uuids => false
+
+# Configuration for different environments
+ENV_CONFIG = {
+  'Debug' => 'development',
+  'Staging' => 'staging', 
+  'Release' => 'production'
+}
+
+current_env = ENV_CONFIG[ENV['CONFIGURATION'] || 'Debug']
+
+target 'AgrinovaMobile' do
+  config = use_native_modules!
+
+  # React Native pods configuration
+  use_react_native!(
+    :path => config[:reactNativePath],
+    # Enable Hermes for better performance
+    :hermes_enabled => true,
+    # Enable Fabric (New Architecture)
+    :fabric_enabled => ENV['RCT_NEW_ARCH_ENABLED'] == '1',
+    # Flipper configuration (disable for release)
+    :flipper_configuration => current_env == 'development' ? FlipperConfiguration.enabled : FlipperConfiguration.disabled,
+    # App clips support
+    :app_clip => false
+  )
+
+  # SQLite for offline storage
+  pod 'sqlite3', '~> 3.0'
+  
+  # Firebase for notifications and analytics
+  pod 'Firebase/Core'
+  pod 'Firebase/Messaging'
+  pod 'Firebase/Analytics'
+  pod 'Firebase/Crashlytics'
+  
+  # Biometric authentication
+  pod 'LocalAuthentication'
+  
+  # Camera and QR code scanning
+  pod 'GoogleMLKit/BarcodeScanning'
+  
+  # Network and connectivity
+  pod 'Reachability'
+  
+  # Security and keychain
+  pod 'KeychainAccess'
+  
+  # Image optimization
+  pod 'SDWebImage'
+  
+  target 'AgrinovaMobileTests' do
+    inherit! :complete
+    # Test specific pods
+  end
+
+  # Post-install configuration
+  post_install do |installer|
+    react_native_post_install(
+      installer,
+      # Set iOS deployment target
+      :mac_catalyst_enabled => false,
+      :ccache_enabled => current_env == 'development'
+    )
+    
+    # Performance optimizations
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |config|
+        # Set iOS deployment target
+        config.build_settings['IOSDEPLOYMENTTARGET'] = '13.0'
+        
+        # Disable bitcode for faster builds
+        config.build_settings['ENABLE_BITCODE'] = 'NO'
+        
+        # Enable ARC for all targets
+        config.build_settings['CLANG_ENABLE_OBJC_ARC'] = 'YES'
+        
+        # Optimization settings based on environment
+        case current_env
+        when 'development'
+          config.build_settings['GCC_OPTIMIZATION_LEVEL'] = '0'
+          config.build_settings['SWIFT_OPTIMIZATION_LEVEL'] = '-Onone'
+          config.build_settings['ENABLE_TESTABILITY'] = 'YES'
+        when 'staging'
+          config.build_settings['GCC_OPTIMIZATION_LEVEL'] = 's'
+          config.build_settings['SWIFT_OPTIMIZATION_LEVEL'] = '-Os'
+          config.build_settings['ENABLE_TESTABILITY'] = 'NO'
+        when 'production'
+          config.build_settings['GCC_OPTIMIZATION_LEVEL'] = 's'
+          config.build_settings['SWIFT_OPTIMIZATION_LEVEL'] = '-Os'
+          config.build_settings['ENABLE_TESTABILITY'] = 'NO'
+          config.build_settings['SWIFT_COMPILATION_MODE'] = 'wholemodule'
+        end
+        
+        # Fix for Xcode 14+ compatibility
+        if config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 11.0
+          config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '11.0'
+        end
+        
+        # Remove duplicated library search paths
+        config.build_settings['LIBRARY_SEARCH_PATHS'] = (
+          config.build_settings['LIBRARY_SEARCH_PATHS'] || []
+        ).uniq
+        
+        # Code signing configuration
+        config.build_settings['CODE_SIGN_IDENTITY'] = 'iPhone Developer'
+        config.build_settings['DEVELOPMENT_TEAM'] = ENV['APPLE_TEAM_ID'] if ENV['APPLE_TEAM_ID']
+        
+        # Bundle identifier configuration
+        case current_env
+        when 'development'
+          config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.agrinova.mobile.dev'
+        when 'staging'
+          config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.agrinova.mobile.staging'
+        when 'production'
+          config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.agrinova.mobile'
+        end
+        
+        # App Transport Security settings
+        config.build_settings['NSAppTransportSecurity'] = {
+          'NSAllowsArbitraryLoads' => current_env != 'production'
+        }
+      end
+    end
+    
+    # Flipper specific configurations
+    if current_env == 'development'
+      flipper_post_install(installer)
+    end
+    
+    # __apply_Xcode_12_5_M1_post_install_workaround(installer)
+  end
+end
+
+# Staging target configuration
+target 'AgrinovaMobileStaging' do
+  config = use_native_modules!
+  
+  use_react_native!(
+    :path => config[:reactNativePath],
+    :hermes_enabled => true,
+    :fabric_enabled => false,
+    :flipper_configuration => FlipperConfiguration.disabled
+  )
+end
+
+# Custom build phases for environment configuration
+script_phase = {
+  :name => 'Environment Configuration',
+  :script => <<-SCRIPT
+    echo "Configuring environment for: #{current_env}"
+    
+    # Copy environment-specific configuration files
+    cp "${PROJECT_DIR}/../config/#{current_env}.plist" "${PROJECT_DIR}/AgrinovaMobile/Environment.plist"
+    
+    # Update Info.plist with environment-specific values
+    /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Agrinova#{current_env == 'development' ? ' Dev' : current_env == 'staging' ? ' Staging' : ''}" "${PROJECT_DIR}/AgrinovaMobile/Info.plist"
+  SCRIPT
+}

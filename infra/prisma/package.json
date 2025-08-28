@@ -1,0 +1,40 @@
+{
+  "name": "@agrinova/prisma",
+  "version": "1.0.0",
+  "description": "Agrinova Palm Oil Management System - Database Schema and Migrations",
+  "main": "index.js",
+  "scripts": {
+    "generate": "prisma generate",
+    "migrate:dev": "prisma migrate dev",
+    "migrate:deploy": "prisma migrate deploy",
+    "migrate:reset": "prisma migrate reset",
+    "db:seed": "tsx seed.ts",
+    "db:seed:comprehensive": "tsx comprehensive-seed.ts",
+    "db:studio": "prisma studio",
+    "db:push": "prisma db push",
+    "db:pull": "prisma db pull",
+    "format": "prisma format"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.15.0",
+    "@types/bcrypt": "^6.0.0",
+    "bcrypt": "^6.0.0",
+    "prisma": "^6.15.0",
+    "ts-node": "^10.9.2"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.123",
+    "tsx": "^3.0.0",
+    "typescript": "^5.9.2"
+  },
+  "keywords": [
+    "agrinova",
+    "palm-oil",
+    "harvest",
+    "prisma",
+    "postgresql",
+    "offline-first"
+  ],
+  "author": "Agrinova Development Team",
+  "license": "MIT"
+}

@@ -9,54 +9,56 @@
 ### Super Admin (All Companies)
 ```
 super-admin@agrinova.com
-admin123
+demo123
 ```
 
 ### Company Admin PT Agrinova (17 users)
 ```
 company-admin@agrinova.com
-admin123
+demo123
 ```
 
 ### Company Admin PT Sawit Makmur (5 users)  
 ```
 company-admin-sawit@agrinova.com
-admin123
+demo123
 ```
 
 ### Manager Single Estate (Sawit Jaya only)
 ```
 manager-agrinova@agrinova.com
-admin123
+demo123
 ```
 
 ### Manager Multi Estate (Sawit Indah + Perkebunan Utara)
 ```
 manager-multi-agrinova@agrinova.com
-admin123
+demo123
 ```
 
 ### Area Manager Regional (Agrinova + Sawit Makmur)
 ```
 area-manager@agrinova.com
-admin123
+demo123
 ```
 
 ### Area Manager Chief (All 3 Companies)
 ```
 area-manager-chief@agrinova.com
-admin123
+demo123
 ```
 
 ---
 
 ## ⚡ **LEGACY QUICK ACCESS**
 ```
-Username: admin | Password: admin123 (Super Admin)
-Username: manager | Password: admin123 (Manager)  
-Username: asisten | Password: admin123 (Asisten)
-Username: mandor | Password: admin123 (Mandor)
-Username: satpam | Password: admin123 (Satpam)
+Username: admin | Password: demo123 (Super Admin)
+Username: companyadmin | Password: demo123 (Company Admin)
+Username: areamanager | Password: demo123 (Area Manager)
+Username: manager | Password: demo123 (Manager)  
+Username: asisten | Password: demo123 (Asisten)
+Username: mandor | Password: demo123 (Mandor)
+Username: satpam | Password: demo123 (Satpam)
 ```
 
 ---

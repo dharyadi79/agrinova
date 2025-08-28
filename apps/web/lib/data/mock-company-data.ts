@@ -591,6 +591,57 @@ export const mockCompanyDataService = {
     return newDivision;
   },
 
+  async updateDivision(id: string, divisionData: Partial<Divisi>): Promise<Divisi> {
+    await delay(1000);
+
+    const divisionIndex = mockDivisions.findIndex(divisi => divisi.id === id);
+    if (divisionIndex === -1) {
+      throw new Error('Divisi tidak ditemukan');
+    }
+
+    const currentDivision = mockDivisions[divisionIndex];
+
+    // Check if code change conflicts
+    if (divisionData.code) {
+      const existingDivision = mockDivisions.find(d => 
+        d.code === divisionData.code && 
+        d.estateId === currentDivision.estateId && 
+        d.id !== id
+      );
+      if (existingDivision) {
+        throw new Error('Kode divisi sudah digunakan dalam estate ini');
+      }
+    }
+
+    const updatedDivision: Divisi = {
+      ...currentDivision,
+      ...divisionData,
+      id, // Ensure ID doesn't change
+      estateId: currentDivision.estateId, // Ensure estate doesn't change
+      updatedAt: new Date(),
+    };
+
+    mockDivisions[divisionIndex] = updatedDivision;
+    return updatedDivision;
+  },
+
+  async deleteDivision(id: string): Promise<void> {
+    await delay(800);
+
+    const divisionIndex = mockDivisions.findIndex(divisi => divisi.id === id);
+    if (divisionIndex === -1) {
+      throw new Error('Divisi tidak ditemukan');
+    }
+
+    // Check if division has blocks
+    const hasBlocks = mockBlocks.some(block => block.divisiId === id);
+    if (hasBlocks) {
+      throw new Error('Tidak dapat menghapus divisi yang masih memiliki blok');
+    }
+
+    mockDivisions.splice(divisionIndex, 1);
+  },
+
   // Block management
   async getBlocksByDivision(divisionId: string): Promise<Block[]> {
     await delay(600);

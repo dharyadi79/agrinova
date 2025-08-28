@@ -820,7 +820,6 @@ export const mockAuthService = {
       ...existingUserEntry.user,
       ...userData,
       id, // Preserve ID
-      updatedAt: new Date(),
     };
 
     return updatedUser;
@@ -843,7 +842,6 @@ export const mockAuthService = {
     const updatedUser: User = {
       ...existingUserEntry.user,
       status,
-      updatedAt: new Date(),
     };
 
     return updatedUser;
@@ -940,5 +938,56 @@ export const mockAuthService = {
       ...estate,
       userCount: users.filter(u => u.companyId === companyId && u.estate === estate.name).length
     }));
+  },
+
+  // QR Code Login methods
+  async generateQRCode(): Promise<{
+    success: boolean;
+    sessionId?: string;
+    expiresAt?: Date;
+    message?: string;
+  }> {
+    await delay(800);
+    
+    const sessionId = `qr_session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+    
+    return {
+      success: true,
+      sessionId,
+      expiresAt
+    };
+  },
+
+  async checkQRLogin(sessionId: string): Promise<{
+    status: 'pending' | 'approved' | 'expired';
+    user?: User;
+    accessToken?: string;
+    message?: string;
+  }> {
+    await delay(500);
+    
+    // Mock QR login check - in real app would check if mobile app has approved the session
+    // For demo purposes, we'll simulate different scenarios based on session age
+    const sessionTimestamp = sessionId.split('_')[2];
+    const sessionAge = Date.now() - parseInt(sessionTimestamp);
+    
+    // Simulate session expiry after 5 minutes
+    if (sessionAge > 5 * 60 * 1000) {
+      return { status: 'expired' };
+    }
+    
+    // For demo, randomly simulate approval after 10 seconds
+    if (sessionAge > 10000 && Math.random() > 0.7) {
+      // Simulate successful QR login with a default user
+      const defaultUser = mockUsers['manager-agrinova@agrinova.com'].user;
+      return {
+        status: 'approved',
+        user: defaultUser,
+        accessToken: `qr_token_${defaultUser.id}_${Date.now()}`
+      };
+    }
+    
+    return { status: 'pending' };
   },
 };

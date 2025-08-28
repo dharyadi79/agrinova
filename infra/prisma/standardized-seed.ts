@@ -1,5 +1,10 @@
 import { PrismaClient, UserRole, EmployeeType, PanenStatus, Ripeness, Quality, SyncStatus } from '@prisma/client'
 import * as bcrypt from 'bcrypt'
+import * as dotenv from 'dotenv'
+import * as path from 'path'
+
+// Load environment variables from the API .env file
+dotenv.config({ path: path.resolve(__dirname, '../../apps/api/.env') })
 
 const prisma = new PrismaClient()
 
@@ -411,9 +416,12 @@ async function main() {
   // CREATE USERS (Standardized with proper relationships)
   // ================================
   console.log('👥 Creating users...')
+  console.log(`🔐 Using JWT_SECRET from .env: ${process.env.JWT_SECRET ? 'Found' : 'Not Found'}`)
 
-  // Hash password for all users
-  const defaultPassword = await bcrypt.hash('admin123', 10)
+  // Hash password for all users using proper salt rounds from JWT config
+  const saltRounds = process.env.BCRYPT_ROUNDS ? parseInt(process.env.BCRYPT_ROUNDS) : 12
+  const defaultPassword = await bcrypt.hash('demo123', saltRounds)
+  console.log(`🔒 Password hashed with ${saltRounds} salt rounds`)
 
   // SUPER ADMIN
   const superAdmin = await prisma.user.create({
@@ -1088,11 +1096,49 @@ async function main() {
         syncedAt: new Date()
       }
     }),
-    // Legacy role-based quick access users
+    // Legacy company admin quick access
     prisma.user.create({
       data: {
         companyId: agrinova.id,
         employeeId: 'LEG002',
+        username: 'companyadmin',
+        email: 'company-admin-legacy@agrinova.com',
+        phone: '+628123456779',
+        fullName: 'Company Admin Legacy',
+        role: UserRole.company_admin,
+        passwordHash: defaultPassword,
+        isActive: true,
+        emailVerified: true,
+        emailVerifiedAt: new Date(),
+        createdBy: superAdmin.id,
+        syncStatus: SyncStatus.SYNCED,
+        syncedAt: new Date()
+      }
+    }),
+    // Legacy area manager quick access
+    prisma.user.create({
+      data: {
+        companyId: agrinova.id,
+        employeeId: 'LEG003',
+        username: 'areamanager',
+        email: 'area-manager-legacy@agrinova.com',
+        phone: '+628123456778',
+        fullName: 'Area Manager Legacy',
+        role: UserRole.area_manager,
+        passwordHash: defaultPassword,
+        isActive: true,
+        emailVerified: true,
+        emailVerifiedAt: new Date(),
+        createdBy: superAdmin.id,
+        syncStatus: SyncStatus.SYNCED,
+        syncedAt: new Date()
+      }
+    }),
+    // Legacy role-based quick access users
+    prisma.user.create({
+      data: {
+        companyId: agrinova.id,
+        employeeId: 'LEG004',
         username: 'manager',
         email: 'manager@agrinova.com',
         phone: '+628123456780',
@@ -1111,7 +1157,7 @@ async function main() {
     prisma.user.create({
       data: {
         companyId: agrinova.id,
-        employeeId: 'LEG003',
+        employeeId: 'LEG005',
         username: 'asisten',
         email: 'asisten@agrinova.com',
         phone: '+628123456781',
@@ -1129,7 +1175,7 @@ async function main() {
     prisma.user.create({
       data: {
         companyId: agrinova.id,
-        employeeId: 'LEG004',
+        employeeId: 'LEG006',
         username: 'mandor',
         email: 'mandor@agrinova.com',
         phone: '+628123456782',
@@ -1147,7 +1193,7 @@ async function main() {
     prisma.user.create({
       data: {
         companyId: agrinova.id,
-        employeeId: 'LEG005',
+        employeeId: 'LEG007',
         username: 'satpam',
         email: 'satpam@agrinova.com',
         phone: '+628123456783',
@@ -1164,7 +1210,34 @@ async function main() {
     })
   ])
 
-  const [adminLegacy, managerLegacy, asistenLegacy, mandorLegacy, satpamLegacy] = legacyUsers
+  const [adminLegacy, companyAdminLegacy, areaManagerLegacy, managerLegacy, asistenLegacy, mandorLegacy, satpamLegacy] = legacyUsers
+
+  // Create legacy company admin permissions
+  await prisma.companyAdmin.create({
+    data: {
+      userId: companyAdminLegacy.id,
+      companyId: agrinova.id,
+      canManageEstate: true,
+      canManageDivisi: true,
+      canManageBlocks: true,
+      canManageUsers: true,
+      canManageEmployees: true,
+      createdBy: superAdmin.id
+    }
+  })
+
+  // Create legacy area manager company assignment
+  await prisma.areaManagerCompany.create({
+    data: {
+      userId: areaManagerLegacy.id,
+      companyId: agrinova.id,
+      canViewReports: true,
+      canManageUsers: true,
+      canAccessSystemLogs: true,
+      canExportData: true,
+      createdBy: superAdmin.id
+    }
+  })
 
   // Create legacy manager estate assignment
   await prisma.estateAssignment.create({
@@ -1252,31 +1325,58 @@ async function main() {
   console.log(`     - Legacy Users: ${legacyUsers.length}`)
   console.log(`  👷 Employees: ${employees.length}`)
 
-  console.log('\n🔑 TEST CREDENTIALS:')
-  console.log('  Super Admin:')
+  console.log('\n🔐 DEMO CREDENTIALS FOR http://localhost:3000/login:')
+  console.log('  Password for ALL users: demo123')
+  console.log('')
+  console.log('  👑 Super Admin:')
   console.log('    Email: super-admin@agrinova.com')
   console.log('    Username: superadmin')
-  console.log('    Password: admin123')
+  console.log('    Password: demo123')
   
-  console.log('\n  Company Admins:')
-  console.log('    PT Agrinova: company-admin@agrinova.com / admin123')
-  console.log('    PT Sawit Makmur: company-admin-sawit@agrinova.com / admin123')  
-  console.log('    PT Palm Jaya: company-admin-palm@agrinova.com / admin123')
+  console.log('\n  👨‍💼 Company Admins:')
+  console.log('    PT Agrinova: company-admin@agrinova.com / demo123')
+  console.log('    PT Sawit Makmur: company-admin-sawit@agrinova.com / demo123')  
+  console.log('    PT Palm Jaya: company-admin-palm@agrinova.com / demo123')
 
-  console.log('\n  Area Managers:')
-  console.log('    Regional: area-manager@agrinova.com / admin123')
-  console.log('    Chief: area-manager-chief@agrinova.com / admin123')
+  console.log('\n  🎯 Area Managers (Multi-Company):')
+  console.log('    Regional: area-manager@agrinova.com / demo123')
+  console.log('    Chief: area-manager-chief@agrinova.com / demo123')
 
-  console.log('\n  Managers:')
-  console.log('    Single Estate: manager-agrinova@agrinova.com / admin123')
-  console.log('    Multi Estate: manager-multi-agrinova@agrinova.com / admin123')
+  console.log('\n  📋 Managers:')
+  console.log('    Single Estate: manager-agrinova@agrinova.com / demo123')
+  console.log('    Multi Estate: manager-multi-agrinova@agrinova.com / demo123')
+  console.log('    Sawit Makmur: manager-sawit@agrinova.com / demo123')
+  console.log('    Palm Jaya: manager-palm@agrinova.com / demo123')
 
-  console.log('\n  Legacy Quick Access:')
-  console.log('    admin / admin123 (Super Admin)')
-  console.log('    manager / admin123 (Manager)')
-  console.log('    asisten / admin123 (Asisten)')
-  console.log('    mandor / admin123 (Mandor)')
-  console.log('    satpam / admin123 (Satpam)')
+  console.log('\n  👥 Asisten (Multi-Division):')
+  console.log('    Agrinova: asisten-agrinova@agrinova.com / demo123')
+  console.log('    Multi Agrinova: asisten-multi-agrinova@agrinova.com / demo123')
+  console.log('    Sawit Makmur: asisten-sawit@agrinova.com / demo123')
+  console.log('    Palm Jaya: asisten-palm@agrinova.com / demo123')
+
+  console.log('\n  👷 Mandor:')
+  console.log('    Agrinova: mandor-agrinova@agrinova.com / demo123')
+  console.log('    Agrinova 2: mandor2-agrinova@agrinova.com / demo123')
+  console.log('    Sawit Makmur: mandor-sawit@agrinova.com / demo123')
+  console.log('    Palm Jaya: mandor-palm@agrinova.com / demo123')
+
+  console.log('\n  🛡️ Satpam:')
+  console.log('    Agrinova: satpam-agrinova@agrinova.com / demo123')
+  console.log('    Agrinova 2: satpam2-agrinova@agrinova.com / demo123')
+  console.log('    Sawit Makmur: satpam-sawit@agrinova.com / demo123')
+  console.log('    Palm Jaya: satpam-palm@agrinova.com / demo123')
+
+  console.log('\n  🔧 Legacy Quick Access (Username/Password):')
+  console.log('    admin / demo123 (Super Admin)')
+  console.log('    companyadmin / demo123 (Company Admin)')
+  console.log('    areamanager / demo123 (Area Manager)')
+  console.log('    manager / demo123 (Manager)')
+  console.log('    asisten / demo123 (Asisten)')
+  console.log('    mandor / demo123 (Mandor)')
+  console.log('    satpam / demo123 (Satpam)')
+
+  console.log('\n  🌟 Ready for Agrinova palm oil management testing!')
+  console.log('  🔗 Login at: http://localhost:3000/login')
 
   console.log('\n✅ All data seeded successfully with proper hierarchical relationships!')
 }
