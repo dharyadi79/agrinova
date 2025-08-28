@@ -125,6 +125,8 @@ dump.rdb
 # Firebase config (keep template files, ignore actual config)
 **/firebase-config.json
 !**/firebase-config.template.json
+**/firebase.json
+!**/firebase.json.example
 
 # Prisma
 infra/prisma/migrations/dev.db*
