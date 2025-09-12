@@ -23,9 +23,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PERMISSIONS } from '@/types/auth';
-import { formatWeight, formatCurrency, formatDate } from '@/lib/utils';
+import { formatWeight, formatCurrency, formatDate, cn } from '@/lib/utils';
 import { AssignedAreaManager } from '@/components/dashboard/assigned-area-manager';
 import { useAuth } from '@/hooks/use-auth';
+import { usePureWebSocketDashboard } from '@/hooks/use-pure-websocket-dashboard';
+import { RefreshCw, Clock, Wifi, WifiOff } from 'lucide-react';
 
 // Division-focused data for Manager dashboard
 const mockDivisionData = {
@@ -124,6 +126,29 @@ const mockDivisionData = {
 function ManagerDashboardContent() {
   const { user } = useAuth();
   
+  // Enhanced dashboard data loader with performance tracking
+  const loadDashboardData = React.useCallback(async () => {
+    // Simulate loading estate management data
+    await new Promise(resolve => setTimeout(resolve, 600));
+    
+    // In a real application, this would load:
+    // - Division performance metrics
+    // - Worker assignments and productivity
+    // - Harvest targets and achievements
+    // - Pending approvals and issues
+  }, []);
+
+  // Use pure WebSocket dashboard hook - eliminates smart polling
+  const dashboard = usePureWebSocketDashboard(loadDashboardData, {
+    role: 'manager',
+    channels: ['WEB_DASHBOARD', 'MANAGER', 'ESTATE_MANAGEMENT'],
+    enableInitialLoad: true,
+    enableCaching: true,
+    enableNotifications: true,
+    autoReconnect: true,
+    performanceLogging: true,
+  });
+  
   const divisionStats = [
     {
       title: 'Total Divisi',
@@ -202,8 +227,80 @@ function ManagerDashboardContent() {
     }
   };
 
+  if (dashboard.loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+        <span className="ml-3 text-gray-600">Loading manager dashboard...</span>
+      </div>
+    );
+  }
+
+  if (dashboard.error) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="text-center">
+          <div className="text-red-600 mb-2">Error loading dashboard</div>
+          <div className="text-sm text-gray-600 mb-4">{dashboard.error}</div>
+          <Button onClick={dashboard.forceRefresh} variant="outline">
+            <RefreshCw className="h-4 w-4 mr-2" />
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
       <div className="space-y-6">
+        {/* Enhanced Header with real-time status */}
+        <div className="flex justify-between items-center">
+          <div>
+            <div className="flex items-center space-x-3">
+              <h1 className="text-3xl font-bold text-gray-900">Manager Dashboard</h1>
+              <div className="flex items-center space-x-2">
+                {dashboard.isWebSocketConnected ? (
+                  <Badge variant="outline" className="text-green-600 border-green-300 bg-green-50">
+                    <Wifi className="h-3 w-3 mr-1" />
+                    Live ({dashboard.connectionQuality})
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="text-yellow-600 border-yellow-300 bg-yellow-50">
+                    <WifiOff className="h-3 w-3 mr-1" />
+                    {dashboard.connectionStatus}
+                  </Badge>
+                )}
+              </div>
+            </div>
+            <p className="text-gray-600 mt-1">Estate management and division oversight</p>
+            {dashboard.lastUpdate && (
+              <p className="text-xs text-gray-500 mt-1 flex items-center">
+                <Clock className="h-3 w-3 mr-1" />
+                Last updated: {dashboard.lastUpdate.toLocaleTimeString()}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center space-x-2">
+            <Button 
+              onClick={dashboard.refresh} 
+              disabled={dashboard.refreshing}
+              variant="outline"
+              size="sm"
+            >
+              <RefreshCw className={cn("h-4 w-4 mr-2", dashboard.refreshing && "animate-spin")} />
+              Refresh
+            </Button>
+            <Button 
+              onClick={() => console.log(dashboard.generatePerformanceReport())}
+              variant="ghost"
+              size="sm"
+              className="text-xs"
+            >
+              <BarChart3 className="h-3 w-3 mr-1" />
+              Performance
+            </Button>
+          </div>
+        </div>
         {/* Division Summary Stats */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {divisionStats.map((stat, index) => (

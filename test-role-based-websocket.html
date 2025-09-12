@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Role-Based WebSocket Test - Agrinova</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .role-section { 
+            margin: 15px 0; 
+            padding: 15px; 
+            background: white; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .role-header { 
+            font-size: 18px; 
+            font-weight: bold; 
+            color: #333; 
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .role-status { padding: 5px 10px; border-radius: 4px; font-size: 12px; }
+        .status-connected { background: #d4edda; color: #155724; }
+        .status-disconnected { background: #f8d7da; color: #721c24; }
+        .status-connecting { background: #fff3cd; color: #856404; }
+        .button { 
+            padding: 8px 12px; 
+            margin: 3px; 
+            cursor: pointer; 
+            border: none; 
+            border-radius: 4px; 
+            font-size: 12px;
+        }
+        .btn-primary { background: #007bff; color: white; }
+        .btn-success { background: #28a745; color: white; }
+        .btn-warning { background: #ffc107; color: black; }
+        .btn-danger { background: #dc3545; color: white; }
+        .log { 
+            background: #f8f9fa; 
+            padding: 10px; 
+            border-radius: 4px; 
+            height: 200px; 
+            overflow-y: scroll; 
+            font-family: monospace; 
+            font-size: 11px;
+            border: 1px solid #dee2e6;
+        }
+        .event-buttons { margin: 10px 0; }
+        .channels-display {
+            background: #e9ecef;
+            padding: 8px;
+            border-radius: 4px;
+            margin: 5px 0;
+            font-family: monospace;
+            font-size: 11px;
+        }
+        .stats { 
+            display: grid; 
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); 
+            gap: 15px; 
+            margin-bottom: 20px;
+        }
+        .stat-card { 
+            background: white; 
+            padding: 15px; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+        .stat-number { font-size: 24px; font-weight: bold; color: #007bff; }
+        .stat-label { color: #666; font-size: 14px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Role-Based WebSocket Testing - Agrinova System</h1>
+        
+        <!-- Overall Statistics -->
+        <div class="stats">
+            <div class="stat-card">
+                <div class="stat-number" id="totalConnections">0</div>
+                <div class="stat-label">Total Connections</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="authenticatedUsers">0</div>
+                <div class="stat-label">Authenticated Users</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="activeChannels">0</div>
+                <div class="stat-label">Active Channels</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="messagesExchanged">0</div>
+                <div class="stat-label">Messages Exchanged</div>
+            </div>
+        </div>
+
+        <!-- Global Controls -->
+        <div class="role-section">
+            <div class="role-header">Global Controls</div>
+            <button class="button btn-primary" onclick="connectAllRoles()">Connect All Roles</button>
+            <button class="button btn-warning" onclick="authenticateAllRoles()">Authenticate All</button>
+            <button class="button btn-success" onclick="simulateHarvestWorkflow()">Simulate Harvest Workflow</button>
+            <button class="button btn-success" onclick="simulateGateCheckWorkflow()">Simulate Gate Check Workflow</button>
+            <button class="button btn-danger" onclick="disconnectAllRoles()">Disconnect All</button>
+            <button class="button btn-warning" onclick="clearAllLogs()">Clear All Logs</button>
+        </div>
+
+        <!-- Role-Specific Sections -->
+        <div id="rolesContainer"></div>
+    </div>
+
+    <script>
+        // Role definitions with their specific capabilities
+        const roles = {
+            'MANDOR': {
+                name: 'Mandor (Field Supervisor)',
+                color: '#28a745',
+                channels: ['WEB_DASHBOARD', 'MANDOR', 'HARVEST'],
+                capabilities: ['Input harvest data', 'Receive approval notifications'],
+                events: ['harvestRecordCreated']
+            },
+            'ASISTEN': {
+                name: 'Asisten (Assistant Manager)', 
+                color: '#17a2b8',
+                channels: ['WEB_DASHBOARD', 'ASISTEN', 'HARVEST'],
+                capabilities: ['Approve/Reject harvest', 'Multi-division assignment'],
+                events: ['harvestRecordApproved', 'harvestRecordRejected']
+            },
+            'MANAGER': {
+                name: 'Manager (Estate Manager)',
+                color: '#6f42c1',
+                channels: ['WEB_DASHBOARD', 'MANAGER', 'HARVEST', 'SYSTEM'],
+                capabilities: ['Monitor approved data', 'Multi-estate assignment'],
+                events: ['harvestRecordApproved', 'systemAlert']
+            },
+            'AREA_MANAGER': {
+                name: 'Area Manager (Multi-Company)',
+                color: '#fd7e14',
+                channels: ['WEB_DASHBOARD', 'AREA_MANAGER', 'HARVEST', 'SYSTEM', 'GATE_CHECK'],
+                capabilities: ['Cross-company monitoring', 'Multi-company assignment'],
+                events: ['companyUpdate', 'systemAlert', 'gateCheckCreated']
+            },
+            'SATPAM': {
+                name: 'Satpam (Security Guard)',
+                color: '#dc3545',
+                channels: ['WEB_DASHBOARD', 'SATPAM', 'GATE_CHECK'],
+                capabilities: ['Gate check operations', 'QR scanning'],
+                events: ['gateCheckCreated', 'gateCheckCompleted']
+            },
+            'COMPANY_ADMIN': {
+                name: 'Company Admin',
+                color: '#6c757d',
+                channels: ['WEB_DASHBOARD', 'COMPANY_ADMIN', 'SYSTEM'],
+                capabilities: ['User management', 'Company-level settings'],
+                events: ['userStatusChange', 'systemAlert']
+            },
+            'SUPER_ADMIN': {
+                name: 'Super Admin',
+                color: '#e83e8c',
+                channels: ['WEB_DASHBOARD', 'SUPER_ADMIN', 'SYSTEM', 'HARVEST', 'GATE_CHECK', 'PKS'],
+                capabilities: ['System-wide administration', 'All access'],
+                events: ['systemAlert', 'critical_alert', 'userStatusChange']
+            }
+        };
+
+        // Global state
+        const connections = {};
+        const logs = {};
+        let messageCount = 0;
+        let authenticatedCount = 0;
+
+        // Initialize the UI
+        function initializeUI() {
+            const container = document.getElementById('rolesContainer');
+            
+            Object.keys(roles).forEach(roleKey => {
+                const role = roles[roleKey];
+                const roleSection = document.createElement('div');
+                roleSection.className = 'role-section';
+                roleSection.innerHTML = `
+                    <div class="role-header" style="border-left: 4px solid ${role.color};">
+                        <span>${role.name} (${roleKey})</span>
+                        <span class="role-status status-disconnected" id="status-${roleKey}">Disconnected</span>
+                    </div>
+                    
+                    <div style="margin-bottom: 10px;">
+                        <strong>Capabilities:</strong> ${role.capabilities.join(', ')}
+                    </div>
+                    
+                    <div class="channels-display">
+                        <strong>Expected Channels:</strong> ${role.channels.join(', ')}
+                    </div>
+                    
+                    <div class="event-buttons">
+                        <button class="button btn-primary" onclick="connectRole('${roleKey}')">Connect</button>
+                        <button class="button btn-success" onclick="authenticateRole('${roleKey}')">Authenticate</button>
+                        <button class="button btn-warning" onclick="subscribeToEvents('${roleKey}')">Subscribe to Events</button>
+                        ${role.events.map(event => 
+                            `<button class="button btn-success" onclick="simulateEvent('${roleKey}', '${event}')">${event}</button>`
+                        ).join('')}
+                        <button class="button btn-danger" onclick="disconnectRole('${roleKey}')">Disconnect</button>
+                    </div>
+                    
+                    <div class="log" id="log-${roleKey}"></div>
+                `;
+                
+                container.appendChild(roleSection);
+                logs[roleKey] = [];
+            });
+        }
+
+        function logMessage(roleKey, message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const colorClass = type === 'error' ? 'color: red;' : 
+                              type === 'success' ? 'color: green;' : 
+                              type === 'warning' ? 'color: orange;' : 'color: blue;';
+            
+            const logElement = document.getElementById(`log-${roleKey}`);
+            logElement.innerHTML += `<div style="${colorClass}">[${timestamp}] ${message}</div>`;
+            logElement.scrollTop = logElement.scrollHeight;
+            
+            logs[roleKey].push({timestamp, message, type});
+            messageCount++;
+            updateStats();
+        }
+
+        function updateConnectionStatus(roleKey, status) {
+            const statusElement = document.getElementById(`status-${roleKey}`);
+            statusElement.textContent = status;
+            statusElement.className = 'role-status ' + 
+                (status === 'Connected' ? 'status-connected' :
+                 status === 'Connecting...' ? 'status-connecting' :
+                 'status-disconnected');
+        }
+
+        function connectRole(roleKey) {
+            if (connections[roleKey] && connections[roleKey].readyState === WebSocket.OPEN) {
+                logMessage(roleKey, 'Already connected', 'warning');
+                return;
+            }
+
+            updateConnectionStatus(roleKey, 'Connecting...');
+            logMessage(roleKey, 'Connecting to WebSocket...');
+
+            const ws = new WebSocket('ws://localhost:8080/ws');
+            connections[roleKey] = ws;
+
+            ws.onopen = function(event) {
+                updateConnectionStatus(roleKey, 'Connected');
+                logMessage(roleKey, 'WebSocket connected successfully', 'success');
+                updateStats();
+            };
+
+            ws.onmessage = function(event) {
+                try {
+                    const message = JSON.parse(event.data);
+                    logMessage(roleKey, `Received: ${JSON.stringify(message, null, 2)}`, 'success');
+                    
+                    // Handle authentication success
+                    if (message.type === 'auth' && message.data && message.data.success) {
+                        authenticatedCount++;
+                        logMessage(roleKey, `Authenticated as: ${message.data.username} (${message.data.role})`, 'success');
+                        logMessage(roleKey, `Assigned channels: ${message.data.channels.join(', ')}`, 'success');
+                        updateStats();
+                    }
+                } catch (e) {
+                    logMessage(roleKey, `Received non-JSON: ${event.data}`, 'info');
+                }
+                messageCount++;
+                updateStats();
+            };
+
+            ws.onclose = function(event) {
+                updateConnectionStatus(roleKey, 'Disconnected');
+                logMessage(roleKey, `Connection closed: ${event.code} ${event.reason}`, 'error');
+                if (connections[roleKey] && connections[roleKey].authenticated) {
+                    authenticatedCount--;
+                }
+                updateStats();
+            };
+
+            ws.onerror = function(error) {
+                logMessage(roleKey, `WebSocket error: ${error}`, 'error');
+                updateConnectionStatus(roleKey, 'Error');
+            };
+        }
+
+        function authenticateRole(roleKey) {
+            const ws = connections[roleKey];
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                logMessage(roleKey, 'Please connect first', 'error');
+                return;
+            }
+
+            // Simulate authentication with role-based token
+            const authMessage = {
+                type: 'auth',
+                data: {
+                    token: `demo-${roleKey.toLowerCase()}-token`,
+                    platform: 'WEB',
+                    deviceId: `${roleKey}-device-${Date.now()}`,
+                    role: roleKey
+                }
+            };
+
+            ws.send(JSON.stringify(authMessage));
+            logMessage(roleKey, `Sent authentication for ${roleKey}`, 'info');
+            ws.authenticated = true;
+        }
+
+        function subscribeToEvents(roleKey) {
+            const ws = connections[roleKey];
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                logMessage(roleKey, 'Please connect first', 'error');
+                return;
+            }
+
+            const roleEvents = roles[roleKey].events;
+            roleEvents.forEach(event => {
+                const subscriptionMessage = {
+                    type: 'subscription',
+                    data: {
+                        id: `${roleKey}-${event}-${Date.now()}`,
+                        type: 'start',
+                        query: `subscription { ${event} { id createdAt } }`
+                    }
+                };
+
+                ws.send(JSON.stringify(subscriptionMessage));
+                logMessage(roleKey, `Subscribed to ${event}`, 'info');
+            });
+        }
+
+        function simulateEvent(roleKey, eventType) {
+            const ws = connections[roleKey];
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                logMessage(roleKey, 'Please connect first', 'error');
+                return;
+            }
+
+            // Create event data based on type
+            let eventData = {
+                id: `test-${eventType}-${Date.now()}`,
+                timestamp: new Date().toISOString(),
+                role: roleKey
+            };
+
+            // Add specific data based on event type
+            switch(eventType) {
+                case 'harvestRecordCreated':
+                    eventData = {
+                        ...eventData,
+                        mandorId: `user-${roleKey}`,
+                        blockId: 'block-001',
+                        beratTbs: 150.5,
+                        status: 'PENDING'
+                    };
+                    break;
+                case 'gateCheckCreated':
+                    eventData = {
+                        ...eventData,
+                        satpamId: `user-${roleKey}`,
+                        nomorPolisi: 'B1234ABC',
+                        namaSupir: 'John Doe',
+                        intent: 'ENTRY'
+                    };
+                    break;
+                case 'systemAlert':
+                    eventData = {
+                        ...eventData,
+                        alertType: 'security_alert',
+                        message: 'System security check performed',
+                        severity: 'medium'
+                    };
+                    break;
+            }
+
+            const message = {
+                type: 'data',
+                event: eventType,
+                data: eventData,
+                channel: roles[roleKey].channels[0]
+            };
+
+            ws.send(JSON.stringify(message));
+            logMessage(roleKey, `Simulated ${eventType} event`, 'success');
+        }
+
+        function disconnectRole(roleKey) {
+            const ws = connections[roleKey];
+            if (ws) {
+                ws.close();
+                delete connections[roleKey];
+                if (ws.authenticated) {
+                    authenticatedCount--;
+                }
+                updateStats();
+            }
+        }
+
+        // Global operations
+        function connectAllRoles() {
+            Object.keys(roles).forEach(roleKey => {
+                setTimeout(() => connectRole(roleKey), Math.random() * 1000);
+            });
+        }
+
+        function authenticateAllRoles() {
+            Object.keys(roles).forEach(roleKey => {
+                setTimeout(() => authenticateRole(roleKey), Math.random() * 2000);
+            });
+        }
+
+        function disconnectAllRoles() {
+            Object.keys(roles).forEach(disconnectRole);
+        }
+
+        function clearAllLogs() {
+            Object.keys(roles).forEach(roleKey => {
+                document.getElementById(`log-${roleKey}`).innerHTML = '';
+                logs[roleKey] = [];
+            });
+            messageCount = 0;
+            updateStats();
+        }
+
+        function simulateHarvestWorkflow() {
+            // Simulate complete harvest workflow
+            logMessage('SYSTEM', 'Starting harvest workflow simulation...', 'warning');
+            
+            // 1. Mandor creates harvest record
+            setTimeout(() => {
+                simulateEvent('MANDOR', 'harvestRecordCreated');
+                logMessage('SYSTEM', 'Step 1: Mandor created harvest record', 'info');
+            }, 500);
+            
+            // 2. Asisten receives and approves
+            setTimeout(() => {
+                simulateEvent('ASISTEN', 'harvestRecordApproved');
+                logMessage('SYSTEM', 'Step 2: Asisten approved harvest record', 'info');
+            }, 2000);
+            
+            // 3. Manager gets notification
+            setTimeout(() => {
+                simulateEvent('MANAGER', 'systemAlert');
+                logMessage('SYSTEM', 'Step 3: Manager notified of approval', 'info');
+            }, 3000);
+        }
+
+        function simulateGateCheckWorkflow() {
+            // Simulate gate check workflow
+            logMessage('SYSTEM', 'Starting gate check workflow simulation...', 'warning');
+            
+            // 1. Satpam creates gate check
+            setTimeout(() => {
+                simulateEvent('SATPAM', 'gateCheckCreated');
+                logMessage('SYSTEM', 'Step 1: Satpam created gate check', 'info');
+            }, 500);
+            
+            // 2. Complete gate check
+            setTimeout(() => {
+                simulateEvent('SATPAM', 'gateCheckCompleted');
+                logMessage('SYSTEM', 'Step 2: Gate check completed', 'info');
+            }, 2000);
+            
+            // 3. Area manager gets notification
+            setTimeout(() => {
+                simulateEvent('AREA_MANAGER', 'systemAlert');
+                logMessage('SYSTEM', 'Step 3: Area manager notified', 'info');
+            }, 3000);
+        }
+
+        function updateStats() {
+            const totalConnections = Object.keys(connections).filter(key => 
+                connections[key] && connections[key].readyState === WebSocket.OPEN
+            ).length;
+            
+            const activeChannels = new Set();
+            Object.keys(roles).forEach(roleKey => {
+                if (connections[roleKey] && connections[roleKey].readyState === WebSocket.OPEN) {
+                    roles[roleKey].channels.forEach(channel => activeChannels.add(channel));
+                }
+            });
+
+            document.getElementById('totalConnections').textContent = totalConnections;
+            document.getElementById('authenticatedUsers').textContent = authenticatedCount;
+            document.getElementById('activeChannels').textContent = activeChannels.size;
+            document.getElementById('messagesExchanged').textContent = messageCount;
+        }
+
+        // Initialize on load
+        window.onload = function() {
+            initializeUI();
+            updateStats();
+            console.log('Role-Based WebSocket Test initialized');
+            console.log('Available roles:', Object.keys(roles));
+        };
+    </script>
+</body>
+</html>

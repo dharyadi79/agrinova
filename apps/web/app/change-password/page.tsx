@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Progress } from '@/components/ui/progress';
-import apiClient from '@/lib/api/client';
+import cookieApiClient from '@/lib/api/cookie-client';
 
 interface PasswordStrength {
   score: number;
@@ -27,7 +27,7 @@ interface PasswordStrength {
 function ChangePasswordPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const username = searchParams.get('username') || '';
+  const username = searchParams?.get('username') || '';
   
   const [formData, setFormData] = React.useState({
     currentPassword: '',
@@ -130,7 +130,7 @@ function ChangePasswordPageContent() {
     setLoading(true);
 
     try {
-      const response = await apiClient.post('/auth/force-change-password', {
+      const response = await cookieApiClient.post('/auth/force-change-password', {
         username: username,
         currentPassword: formData.currentPassword,
         newPassword: formData.newPassword,

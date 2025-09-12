@@ -67,7 +67,6 @@ interface SystemMetrics {
   approvalsPending: number;
   systemHealth: 'healthy' | 'warning' | 'critical';
   serverLoad: number;
-  dbConnections: number;
   memoryUsage: number;
   diskUsage: number;
 }
@@ -105,7 +104,6 @@ const generateSystemMetrics = (): SystemMetrics => ({
   approvalsPending: Math.floor(Math.random() * 10) + 5,
   systemHealth: Math.random() > 0.8 ? 'warning' : 'healthy',
   serverLoad: Math.floor(Math.random() * 30) + 20,
-  dbConnections: Math.floor(Math.random() * 20) + 15,
   memoryUsage: Math.floor(Math.random() * 30) + 50,
   diskUsage: Math.floor(Math.random() * 20) + 40,
 });
@@ -293,7 +291,7 @@ function MonitoringDashboardContent() {
       case 'system_alert':
         return AlertTriangle;
       case 'data_sync':
-        return Database;
+        return Activity;
       default:
         return Activity;
     }
@@ -468,25 +466,12 @@ function MonitoringDashboardContent() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Memory</CardTitle>
-            <Database className="h-4 w-4 text-muted-foreground" />
+            <Server className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{systemMetrics.memoryUsage}%</div>
             <p className="text-xs text-muted-foreground">
               RAM usage
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">DB Connections</CardTitle>
-            <Zap className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{systemMetrics.dbConnections}</div>
-            <p className="text-xs text-muted-foreground">
-              Active
             </p>
           </CardContent>
         </Card>
@@ -663,38 +648,6 @@ function MonitoringDashboardContent() {
               </CardContent>
             </Card>
 
-            {/* Database Performance */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center space-x-2">
-                  <Database className="h-5 w-5" />
-                  <span>Database Status</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm">Active Connections</span>
-                    <Badge variant="default">{systemMetrics.dbConnections}</Badge>
-                  </div>
-                  
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm">Response Time</span>
-                    <Badge variant="default">~{Math.floor(Math.random() * 50) + 10}ms</Badge>
-                  </div>
-                  
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm">Query Performance</span>
-                    <Badge className="bg-green-100 text-green-800">Optimal</Badge>
-                  </div>
-                  
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm">Backup Status</span>
-                    <Badge className="bg-green-100 text-green-800">Up to date</Badge>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
           </div>
 
           {/* Network & Connection Stats */}
@@ -821,13 +774,6 @@ function MonitoringDashboardContent() {
                     description: 'System maintenance scheduled for tonight at 2 AM',
                     timestamp: new Date(Date.now() - 30 * 60 * 1000),
                     resolved: false
-                  },
-                  { 
-                    type: 'error', 
-                    title: 'Database Connection Issue',
-                    description: 'Temporary connection issues with secondary database',
-                    timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000),
-                    resolved: true
                   },
                   { 
                     type: 'success', 

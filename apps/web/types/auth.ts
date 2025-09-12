@@ -318,7 +318,7 @@ export const PERMISSIONS = {
   GATE_CHECK_UPDATE: 'gate_check:update',
   
   // Reporting
-  REPORT_VIEW: 'report:view',
+  REPORT_VIEW: 'reports:read',
   REPORT_EXPORT: 'report:export',
   
   // System admin

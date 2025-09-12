@@ -1,0 +1,267 @@
+# =============================================================================
+# Master Data Schema (Company, Estate, Blocks, Assignments)
+# =============================================================================
+
+"""
+Company represents a palm oil company entity.
+"""
+type Company {
+  id: ID!
+  nama: String!
+  alamat: String
+  telepon: String
+  status: CompanyStatus!
+  users: [User!]!
+  estates: [Estate!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+enum CompanyStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+"""
+Estate represents a plantation estate.
+"""
+type Estate {
+  id: ID!
+  nama: String!
+  lokasi: String
+  luasHa: Float
+  companyId: String!
+  company: Company!
+  divisions: [Division!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+"""
+Block represents a plantation block within a division.
+"""
+type Block {
+  id: ID!
+  kodeBlok: String!
+  nama: String!
+  luasHa: Float
+  jenisTanaman: String
+  tahunTanam: Int
+  divisionId: String!
+  division: Division!
+  harvestRecords: [HarvestRecord!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+"""
+Division represents a division within an estate for organizational structure.
+"""
+type Division {
+  id: ID!
+  nama: String!
+  kode: String!
+  estateId: ID!
+  estate: Estate!
+  blocks: [Block!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+# =============================================================================
+# Assignment Types for Role-Based Access Control
+# =============================================================================
+
+"""
+UserAssignments represents all assignment data for a user.
+Used in login response to provide client with access scope information.
+"""
+type UserAssignments {
+  "Estates assigned to Manager role (multiple estates per company)"
+  estates: [Estate!]!
+  "Divisions assigned to Asisten and Mandor roles (multiple divisions across estates)"
+  divisions: [Division!]!
+  "Companies assigned to Area Manager role (multiple companies)"
+  companies: [Company!]!
+}
+
+"""
+UserEstateAssignment represents Manager assignments to multiple estates.
+"""
+type UserEstateAssignment {
+  id: ID!
+  userId: ID!
+  user: User!
+  estateId: ID!
+  estate: Estate!
+  isActive: Boolean!
+  assignedBy: ID!
+  assignedAt: Time!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+"""
+UserDivisionAssignment represents Asisten assignments to multiple divisions.
+"""
+type UserDivisionAssignment {
+  id: ID!
+  userId: ID!
+  user: User!
+  divisionId: ID!
+  division: Division!
+  isActive: Boolean!
+  assignedBy: ID!
+  assignedAt: Time!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+"""
+UserCompanyAssignment represents Area Manager assignments to multiple companies.
+"""
+type UserCompanyAssignment {
+  id: ID!
+  userId: ID!
+  user: User!
+  companyId: ID!
+  company: Company!
+  isActive: Boolean!
+  assignedBy: ID!
+  assignedAt: Time!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+input CreateCompanyInput {
+  nama: String!
+  alamat: String
+  telepon: String
+}
+
+input UpdateCompanyInput {
+  id: ID!
+  nama: String
+  alamat: String
+  telepon: String
+  status: CompanyStatus
+}
+
+input CreateEstateInput {
+  nama: String!
+  lokasi: String
+  luasHa: Float
+  companyId: String!
+}
+
+input UpdateEstateInput {
+  id: ID!
+  nama: String
+  lokasi: String
+  luasHa: Float
+}
+
+input CreateBlockInput {
+  kodeBlok: String!
+  nama: String!
+  luasHa: Float
+  jenisTanaman: String
+  tahunTanam: Int
+  divisionId: String!
+}
+
+input UpdateBlockInput {
+  id: ID!
+  kodeBlok: String
+  nama: String
+  luasHa: Float
+  jenisTanaman: String
+  tahunTanam: Int
+}
+
+input CreateDivisionInput {
+  nama: String!
+  kode: String!
+  estateId: String!
+}
+
+input UpdateDivisionInput {
+  id: ID!
+  nama: String
+  kode: String
+}
+
+# Master data queries
+extend type Query {
+  # Company Management Queries
+  "Retrieve all companies"
+  companies: [Company!]!
+  "Get a specific company by ID"
+  company(id: ID!): Company
+  
+  # Estate Management Queries
+  "Retrieve all estates across companies"
+  estates: [Estate!]!
+  "Get a specific estate by ID"
+  estate(id: ID!): Estate
+  
+  # Block Management Queries
+  "Retrieve all plantation blocks"
+  blocks: [Block!]!
+  "Get a specific block by ID"
+  block(id: ID!): Block
+  
+  # Division Management Queries
+  "Retrieve all divisions"
+  divisions: [Division!]!
+  "Get a specific division by ID"
+  division(id: ID!): Division
+  
+  # Assignment Management Queries
+  "Get current user's assignment scope for role-based access"
+  myAssignments: UserAssignments!
+  "Get all estate assignments for Manager role"
+  estateAssignments: [UserEstateAssignment!]!
+  "Get all division assignments for Asisten role"
+  divisionAssignments: [UserDivisionAssignment!]!
+  "Get all company assignments for Area Manager role"
+  companyAssignments: [UserCompanyAssignment!]!
+}
+
+# Master data mutations
+extend type Mutation {
+  # Company mutations
+  createCompany(input: CreateCompanyInput!): Company!
+  updateCompany(input: UpdateCompanyInput!): Company!
+  deleteCompany(id: ID!): Boolean!
+  
+  # Estate mutations
+  createEstate(input: CreateEstateInput!): Estate!
+  updateEstate(input: UpdateEstateInput!): Estate!
+  deleteEstate(id: ID!): Boolean!
+  
+  # Block mutations
+  createBlock(input: CreateBlockInput!): Block!
+  updateBlock(input: UpdateBlockInput!): Block!
+  deleteBlock(id: ID!): Boolean!
+  
+  # Division mutations
+  createDivision(input: CreateDivisionInput!): Division!
+  updateDivision(input: UpdateDivisionInput!): Division!
+  deleteDivision(id: ID!): Boolean!
+  
+  # Assignment Management Mutations
+  "Assign Manager to multiple estates"
+  assignUserToEstate(userId: ID!, estateId: ID!): UserEstateAssignment!
+  "Assign Asisten to multiple divisions"
+  assignUserToDivision(userId: ID!, divisionId: ID!): UserDivisionAssignment!
+  "Assign Area Manager to multiple companies (Super Admin only)"
+  assignUserToCompany(userId: ID!, companyId: ID!): UserCompanyAssignment!
+  "Remove estate assignment"
+  removeEstateAssignment(id: ID!): Boolean!
+  "Remove division assignment"
+  removeDivisionAssignment(id: ID!): Boolean!
+  "Remove company assignment"
+  removeCompanyAssignment(id: ID!): Boolean!
+}

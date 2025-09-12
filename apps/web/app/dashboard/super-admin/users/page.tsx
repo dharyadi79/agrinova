@@ -114,12 +114,8 @@ function SuperAdminUsersContent() {
   });
 
   useEffect(() => {
-    console.log('🔍 useEffect triggered, currentUser:', currentUser);
     if (currentUser) {
-      console.log('🔍 currentUser exists, calling loadUsers');
       loadUsers();
-    } else {
-      console.log('🔍 currentUser is null/undefined, not calling loadUsers');
     }
   }, [currentUser]);
 
@@ -128,39 +124,21 @@ function SuperAdminUsersContent() {
   }, [users, filters]);
 
   const loadUsers = async () => {
-    console.log('🔍 loadUsers called, currentUser:', currentUser?.name);
     if (!currentUser) {
-      console.log('🔍 loadUsers: No currentUser, returning');
       return;
     }
     
     try {
-      console.log('🔍 loadUsers: Starting API call...');
       setLoading(true);
       
-      // Get users from real API - NO FALLBACK TO MOCK DATA
       const usersResponse = await UserManagementAPI.getUsers({
-        limit: 100, // API limit maximum is 100
+        limit: 100,
         page: 1
       });
       
-      // Debug logging
-      console.log('🔍 Users response:', usersResponse);
-      console.log('🔍 Users data:', usersResponse.data);
-      console.log('🔍 Is users data array?', Array.isArray(usersResponse.data));
-      console.log('🔍 First user sample:', usersResponse.data?.[0]);
-      
-      // Ensure users data is always an array and map to frontend User type
       const userData = Array.isArray(usersResponse.data) ? usersResponse.data : [];
-      console.log('🔍 userData length:', userData.length);
+      const mappedUsers = userData.map(user => mapApiUserToUser(user));
       
-      const mappedUsers = userData.map((user, index) => {
-        console.log(`🔍 Mapping user ${index}:`, user.name);
-        return mapApiUserToUser(user);
-      });
-      
-      console.log('🔍 Mapped users:', mappedUsers);
-      console.log('🔍 Mapped users length:', mappedUsers.length);
       setUsers(mappedUsers);
       
       // Generate statistics from user data
@@ -187,7 +165,6 @@ function SuperAdminUsersContent() {
         }, {} as Record<string, number>)
       };
       
-      console.log('🔍 Generated stats:', userStats);
       setStats(userStats);
     } catch (error) {
       console.error('Failed to load users:', error);
@@ -202,31 +179,19 @@ function SuperAdminUsersContent() {
   };
 
   const applyFilters = () => {
-    console.log('🔍 =========================');
-    console.log('🔍 applyFilters called!');
-    console.log('🔍 users:', users);
-    console.log('🔍 users is array?', Array.isArray(users));
-    console.log('🔍 users length:', users?.length);
-    console.log('🔍 filters:', filters);
-    
     if (!Array.isArray(users)) {
-      console.log('🔍 ❌ Users is not an array, returning');
       return;
     }
     
     if (users.length === 0) {
-      console.log('🔍 ❌ Users array is empty, setting empty filtered users');
       setFilteredUsers([]);
       return;
     }
     
     let filtered = [...users];
-    console.log('🔍 Initial filtered (copy of users):', filtered.length);
 
     // Search filter
     if (filters.search) {
-      console.log('🔍 Applying search filter:', filters.search);
-      const beforeSearch = filtered.length;
       filtered = filtered.filter(user =>
         user.name?.toLowerCase().includes(filters.search.toLowerCase()) ||
         user.email?.toLowerCase().includes(filters.search.toLowerCase()) ||
@@ -235,46 +200,29 @@ function SuperAdminUsersContent() {
         user.estate?.toLowerCase().includes(filters.search.toLowerCase()) ||
         user.divisi?.toLowerCase().includes(filters.search.toLowerCase())
       );
-      console.log(`🔍 After search filter: ${beforeSearch} -> ${filtered.length}`);
     }
 
     // Role filter
     if (filters.role !== 'all') {
-      console.log('🔍 Applying role filter:', filters.role);
-      const beforeRole = filtered.length;
       filtered = filtered.filter(user => user.role === filters.role);
-      console.log(`🔍 After role filter: ${beforeRole} -> ${filtered.length}`);
     }
 
     // Company filter
     if (filters.company !== 'all') {
-      console.log('🔍 Applying company filter:', filters.company);
-      const beforeCompany = filtered.length;
       filtered = filtered.filter(user => user.company === filters.company);
-      console.log(`🔍 After company filter: ${beforeCompany} -> ${filtered.length}`);
     }
 
     // Estate filter
     if (filters.estate !== 'all') {
-      console.log('🔍 Applying estate filter:', filters.estate);
-      const beforeEstate = filtered.length;
       filtered = filtered.filter(user => user.estate === filters.estate);
-      console.log(`🔍 After estate filter: ${beforeEstate} -> ${filtered.length}`);
     }
 
     // Status filter
     if (filters.status !== 'all') {
-      console.log('🔍 Applying status filter:', filters.status);
-      const beforeStatus = filtered.length;
       filtered = filtered.filter(user => (user.status || 'active') === filters.status);
-      console.log(`🔍 After status filter: ${beforeStatus} -> ${filtered.length}`);
     }
 
-    console.log('🔍 ✅ Final filtered users:', filtered);
-    console.log('🔍 ✅ Final filtered users length:', filtered.length);
-    console.log('🔍 Setting filteredUsers...');
     setFilteredUsers(filtered);
-    console.log('🔍 =========================');
   };
 
   const handleCreateUser = async (userData: Partial<User>) => {
@@ -492,86 +440,9 @@ function SuperAdminUsersContent() {
     );
   }
 
-  // Debug: Add a simple debugging interface
-  if (process.env.NODE_ENV === 'development') {
-    console.log('🔍 [RENDER] Component render - users:', users?.length, 'filteredUsers:', filteredUsers?.length);
-  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50/50 -m-6 p-6">
-      {/* Debug Panel - Remove in production */}
-      {process.env.NODE_ENV === 'development' && (
-        <div className="mb-4 p-4 bg-yellow-100 border border-yellow-300 rounded-lg">
-          <h3 className="font-bold text-yellow-800">Debug Info:</h3>
-          <p>Users loaded: {users.length}</p>
-          <p>Filtered users: {filteredUsers.length}</p>
-          <p>Stats: {stats ? 'Loaded' : 'Not loaded'}</p>
-          <p>Loading: {loading.toString()}</p>
-          <p>Current User: {currentUser?.name || 'NO NAME'} ({currentUser?.role})</p>
-          <p>Current User ID: {currentUser?.id || 'NO ID'}</p>
-          <p>Current User Object: {JSON.stringify(currentUser)}</p>
-          <p>Filter State: {JSON.stringify(filters)}</p>
-          
-          {users.length > 0 && (
-            <div className="mt-2">
-              <details>
-                <summary className="cursor-pointer text-yellow-700">Sample User Data (users[0])</summary>
-                <pre className="mt-2 text-xs overflow-auto bg-white p-2 rounded">
-                  {JSON.stringify(users[0], null, 2)}
-                </pre>
-              </details>
-              
-              <div className="mt-2">
-                <h4 className="font-bold text-yellow-700">User Names List:</h4>
-                <div className="text-sm">
-                  {users.map((user, idx) => (
-                    <span key={user.id}>
-                      {idx > 0 && ', '}{user.name} ({user.role})
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-          
-          {users.length === 0 && (
-            <div className="mt-2 text-red-600 font-bold">
-              ❌ No users in main users array!
-              <div className="mt-2">
-                <button 
-                  onClick={() => {
-                    console.log('🔍 Manual API test starting...');
-                    loadUsers();
-                  }}
-                  className="px-3 py-1 bg-red-500 text-white rounded text-sm mr-2"
-                >
-                  Test Load Users API
-                </button>
-                <button 
-                  onClick={async () => {
-                    console.log('🔍 Direct API test starting...');
-                    console.log('🔍 Local storage tokens:', {
-                      accessToken: localStorage.getItem('accessToken') ? 'EXISTS' : 'MISSING',
-                      refreshToken: localStorage.getItem('refreshToken') ? 'EXISTS' : 'MISSING'
-                    });
-                    try {
-                      const response = await UserManagementAPI.getUsers({ limit: 5, page: 1 });
-                      console.log('🔍 Direct API response:', response);
-                      alert('API call successful! Check console for details.');
-                    } catch (error) {
-                      console.error('🔍 Direct API error:', error);
-                      alert('API call failed! Check console for error details.');
-                    }
-                  }}
-                  className="px-3 py-1 bg-blue-500 text-white rounded text-sm"
-                >
-                  Direct API Test
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
       
       {/* Modern Header */}
       <div className="mb-8">
@@ -857,35 +728,16 @@ function SuperAdminUsersContent() {
               </div>
             </motion.div>
 
-            {/* DEBUG: Simple List to test data */}
-            {process.env.NODE_ENV === 'development' && (
-              <div className="mb-6 p-4 bg-red-100 border border-red-300 rounded-lg">
-                <h4 className="font-bold text-red-800 mb-2">DEBUG: Simple User List</h4>
-                {filteredUsers.map((user, index) => (
-                  <div key={user.id} className="p-2 mb-2 bg-white rounded border">
-                    <div className="font-medium">{user.name}</div>
-                    <div className="text-sm text-gray-600">{user.email} - {user.role}</div>
-                  </div>
-                ))}
-                {filteredUsers.length === 0 && (
-                  <div className="text-red-600">No users found in filteredUsers array</div>
-                )}
-              </div>
-            )}
 
-            {/* Modern Users Grid */}
+            {/* Modern Users Table */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ delay: 0.9 }}
+              className="bg-white/80 backdrop-blur-sm rounded-2xl border border-white/20 shadow-lg shadow-blue-500/5 overflow-hidden"
             >
-              {(() => {
-                console.log('🔍 Rendering users, filteredUsers.length:', filteredUsers.length);
-                console.log('🔍 filteredUsers:', filteredUsers);
-                return null;
-              })()}
               {filteredUsers.length === 0 ? (
-                <div className="bg-white/80 backdrop-blur-sm rounded-2xl border border-white/20 shadow-lg shadow-blue-500/5 p-16 text-center">
+                <div className="p-16 text-center">
                   <div className="mx-auto w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mb-6">
                     <Users className="h-12 w-12 text-gray-400" />
                   </div>
@@ -898,78 +750,98 @@ function SuperAdminUsersContent() {
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {filteredUsers.map((user, index) => (
-                    <motion.div
-                      key={user.id}
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.3, delay: index * 0.1 }}
-                      className="group"
-                    >
-                      <div className="bg-white/80 backdrop-blur-sm rounded-2xl border border-white/20 shadow-lg shadow-blue-500/5 p-6 hover:shadow-xl hover:shadow-blue-500/10 hover:bg-white/90 transition-all duration-300 group-hover:scale-[1.02]">
-                        {/* User Avatar & Name */}
-                        <div className="flex items-center space-x-4 mb-4">
-                          <div className="relative">
-                            <div className="w-12 h-12 bg-gradient-to-br from-blue-400 to-indigo-500 rounded-2xl flex items-center justify-center shadow-lg">
-                              <span className="text-white font-bold text-lg">
-                                {(user.name || 'U').charAt(0).toUpperCase()}
-                              </span>
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-gray-50/50">
+                      <TableHead className="font-semibold text-gray-900">User</TableHead>
+                      <TableHead className="font-semibold text-gray-900">Role</TableHead>
+                      <TableHead className="font-semibold text-gray-900">Company</TableHead>
+                      <TableHead className="font-semibold text-gray-900">Estate</TableHead>
+                      <TableHead className="font-semibold text-gray-900">Division</TableHead>
+                      <TableHead className="font-semibold text-gray-900">Status</TableHead>
+                      <TableHead className="font-semibold text-gray-900 text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredUsers.map((user, index) => (
+                      <motion.tr
+                        key={user.id}
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.2, delay: index * 0.05 }}
+                        className="hover:bg-blue-50/30 transition-colors group"
+                      >
+                        <TableCell className="py-4">
+                          <div className="flex items-center space-x-4">
+                            <div className="relative">
+                              <div className="w-10 h-10 bg-gradient-to-br from-blue-400 to-indigo-500 rounded-xl flex items-center justify-center shadow-sm">
+                                <span className="text-white font-bold text-sm">
+                                  {(user.name || 'U').charAt(0).toUpperCase()}
+                                </span>
+                              </div>
+                              <div className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${
+                                user.status === 'active' ? 'bg-green-400' : 
+                                user.status === 'inactive' ? 'bg-gray-400' : 'bg-red-400'
+                              }`} />
                             </div>
-                            <div className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-white ${
-                              user.status === 'active' ? 'bg-green-400' : 
-                              user.status === 'inactive' ? 'bg-gray-400' : 'bg-red-400'
-                            }`} />
+                            <div className="min-w-0 flex-1">
+                              <div className="font-semibold text-gray-900 truncate">{user.name}</div>
+                              <div className="text-sm text-gray-500 truncate">{user.email}</div>
+                              {user.employeeId && (
+                                <div className="text-xs text-gray-400">ID: {user.employeeId}</div>
+                              )}
+                            </div>
                           </div>
-                          <div className="flex-1 min-w-0">
-                            <h3 className="font-semibold text-gray-900 truncate">{user.name}</h3>
-                            <p className="text-sm text-gray-500 truncate">{user.email}</p>
-                            {user.employeeId && (
-                              <p className="text-xs text-gray-400">ID: {user.employeeId}</p>
+                        </TableCell>
+                        <TableCell>
+                          {getRoleBadge(user.role, user)}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center text-sm text-gray-700">
+                            {user.company ? (
+                              <>
+                                <Building className="h-4 w-4 mr-2 text-gray-400" />
+                                <span className="truncate max-w-32">{user.company}</span>
+                              </>
+                            ) : (
+                              <span className="text-gray-400 italic">-</span>
                             )}
                           </div>
-                        </div>
-
-                        {/* Role Badge */}
-                        <div className="mb-4">
-                          {getRoleBadge(user.role, user)}
-                        </div>
-
-                        {/* User Details */}
-                        <div className="space-y-2 mb-4">
-                          {user.company && (
-                            <div className="flex items-center text-sm text-gray-600">
-                              <Building className="h-4 w-4 mr-2 text-gray-400" />
-                              <span className="truncate">{user.company}</span>
-                            </div>
-                          )}
-                          {user.estate && (
-                            <div className="flex items-center text-sm text-gray-600">
-                              <MapPin className="h-4 w-4 mr-2 text-gray-400" />
-                              <span className="truncate">{user.estate}</span>
-                            </div>
-                          )}
-                          {user.divisi && (
-                            <div className="flex items-center text-sm text-gray-600">
-                              <Grid3x3 className="h-4 w-4 mr-2 text-gray-400" />
-                              <span className="truncate">{user.divisi}</span>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Status Badge */}
-                        <div className="mb-4">
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center text-sm text-gray-700">
+                            {user.estate ? (
+                              <>
+                                <MapPin className="h-4 w-4 mr-2 text-gray-400" />
+                                <span className="truncate max-w-32">{user.estate}</span>
+                              </>
+                            ) : (
+                              <span className="text-gray-400 italic">-</span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center text-sm text-gray-700">
+                            {user.divisi ? (
+                              <>
+                                <Grid3x3 className="h-4 w-4 mr-2 text-gray-400" />
+                                <span className="truncate max-w-32">{user.divisi}</span>
+                              </>
+                            ) : (
+                              <span className="text-gray-400 italic">-</span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell>
                           {getStatusBadge(user.status)}
-                        </div>
-
-                        {/* Action Menu */}
-                        <div className="flex justify-end">
+                        </TableCell>
+                        <TableCell className="text-right">
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button 
                                 variant="ghost" 
                                 size="sm" 
-                                className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-gray-50/50 hover:bg-gray-100/80"
+                                className="opacity-60 group-hover:opacity-100 transition-opacity duration-200 hover:bg-gray-100"
                               >
                                 <MoreHorizontal className="h-4 w-4" />
                               </Button>
@@ -1020,14 +892,14 @@ function SuperAdminUsersContent() {
                               )}
                             </DropdownMenuContent>
                           </DropdownMenu>
-                        </div>
-                      </div>
-                    </motion.div>
-                  ))}
-                </div>
+                        </TableCell>
+                      </motion.tr>
+                    ))}
+                  </TableBody>
+                </Table>
               )}
             </motion.div>
-        </TabsContent>
+          </TabsContent>
 
           <TabsContent value="analytics" className="space-y-6">
             {stats && (

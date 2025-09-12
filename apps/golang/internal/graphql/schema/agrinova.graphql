@@ -1,0 +1,699 @@
+# Agrinova Palm Oil Management System - GraphQL Schema
+# 
+# This schema defines the complete data model for managing palm oil plantations,
+# including user management, company hierarchy, estate operations, harvest tracking,
+# and gate check security systems.
+
+"""
+Time scalar type for handling timestamps in RFC3339 format.
+Used for all date/time fields across the system.
+"""
+scalar Time
+
+# =============================================================================
+# Authentication Types
+# =============================================================================
+
+
+"""
+WebLoginInput represents simplified input for web authentication with cookie support.
+Automatically handles session creation and cookie management for web browsers.
+"""
+input WebLoginInput {
+  "Username or email address for authentication"
+  identifier: String!
+  "User password"
+  password: String!
+}
+
+"""
+MobileLoginInput represents simplified input for mobile authentication.
+Automatically detects user role and provides role-appropriate response.
+"""
+input MobileLoginInput {
+  "Username or email address for authentication"
+  identifier: String!
+  "User password"
+  password: String!
+  "Client platform (ANDROID, IOS)"
+  platform: PlatformType!
+}
+
+"""
+RefreshTokenInput represents the input for token refresh operations.
+"""
+input RefreshTokenInput {
+  "Valid refresh token"
+  refreshToken: String!
+  "Device ID for mobile token refresh"
+  deviceId: String
+  "Device fingerprint for security validation"
+  deviceFingerprint: String
+}
+
+"""
+ChangePasswordInput represents input for changing user password.
+"""
+input ChangePasswordInput {
+  "Current password for verification"
+  currentPassword: String!
+  "New password"
+  newPassword: String!
+  "Confirmation of new password"
+  confirmPassword: String!
+  "Whether to logout from all other devices"
+  logoutOtherDevices: Boolean
+}
+
+"""
+DeviceBindInput represents input for binding a device to user account.
+"""
+input DeviceBindInput {
+  "Device ID to bind"
+  deviceId: String!
+  "Device fingerprint"
+  deviceFingerprint: String!
+  "Platform this device runs on"
+  platform: PlatformType!
+  "Device information"
+  deviceInfo: DeviceInfoInput
+  "Biometric hash for additional security"
+  biometricHash: String
+}
+
+"""
+DeviceInfoInput contains detailed information about a device.
+"""
+input DeviceInfoInput {
+  "Device model/name"
+  model: String!
+  "Operating system version"
+  osVersion: String
+  "App version"
+  appVersion: String
+  "Device brand"
+  brand: String
+  "Build number"
+  buildNumber: String
+  "Device name set by user"
+  deviceName: String
+}
+
+"""
+Platform Type represents the client platform accessing the API.
+"""
+enum PlatformType {
+  "Web browser client"
+  WEB
+  "Android mobile client"
+  ANDROID
+  "iOS mobile client"
+  IOS
+}
+
+"""
+AuthPayload represents the response from authentication operations.
+Contains access token, refresh token, and user information.
+"""
+type AuthPayload {
+  "JWT access token for API authentication (15 min validity)"
+  accessToken: String!
+  "JWT refresh token for token renewal (7 days validity)"
+  refreshToken: String!
+  "Optional offline token for mobile devices (30 days validity)"
+  offlineToken: String
+  "Token type (always 'Bearer')"
+  tokenType: String!
+  "Token expiration time in seconds"
+  expiresIn: Int!
+  "Timestamp when access token expires"
+  expiresAt: Time!
+  "Timestamp when refresh token expires"
+  refreshExpiresAt: Time
+  "Timestamp when offline token expires (mobile only)"
+  offlineExpiresAt: Time
+  "Authenticated user information"
+  user: User!
+  "User assignments for role-based access control"
+  assignments: UserAssignments
+}
+
+"""
+WebLoginPayload represents the response from web authentication operations.
+Contains user information and company assignments for web dashboard.
+"""
+type WebLoginPayload {
+  "Whether the login was successful"
+  success: Boolean!
+  "Authenticated user information"
+  user: User!
+  "Companies accessible to this user with full details"
+  companies: [Company!]!
+  "Session ID for tracking (internal use)"
+  sessionId: String!
+  "Message describing the login result"
+  message: String!
+}
+
+"""
+Device contains information about a bound device.
+"""
+type Device {
+  "Unique device identifier"
+  id: ID!
+  "User-friendly device ID"
+  deviceId: String!
+  "Platform this device runs on"
+  platform: PlatformType!
+  "Device information"
+  deviceInfo: DeviceInfo
+  "Trust level assigned to this device"
+  trustLevel: String!
+  "Whether device is trusted"
+  isTrusted: Boolean!
+  "Whether device is authorized to access the system"
+  isAuthorized: Boolean!
+  "Last time this device was used"
+  lastSeenAt: Time!
+  "Device binding creation time"
+  createdAt: Time!
+  "Last device update time"
+  updatedAt: Time!
+}
+
+"""
+DeviceInfo contains detailed information about a device.
+"""
+type DeviceInfo {
+  "Device model/name"
+  model: String!
+  "Operating system version"
+  osVersion: String
+  "App version"
+  appVersion: String
+  "Device brand"
+  brand: String
+  "Build number"
+  buildNumber: String
+  "Device name set by user"
+  deviceName: String
+}
+
+"""
+DeviceResponse represents the result of device operations.
+"""
+type DeviceResponse {
+  "Whether the operation was successful"
+  success: Boolean!
+  "Result message"
+  message: String!
+  "Device information (if applicable)"
+  device: Device
+}
+
+"""
+UserAssignments represents role-based access assignments.
+"""
+type UserAssignments {
+  "Companies accessible to this user"
+  companies: [Company!]!
+  "Estates accessible to this user"
+  estates: [Estate!]!
+  "Divisions accessible to this user"
+  divisions: [Division!]!
+}
+
+"""
+User represents a system user with role-based access control.
+Supports hierarchical roles from field workers to system administrators.
+"""
+type User {
+  "Unique identifier for the user"
+  id: ID!
+  "Unique username for authentication"
+  username: String!
+  "Display name of the user"
+  nama: String!
+  "Optional email address for notifications"
+  email: String
+  "Role defining user permissions and access level"
+  role: UserRole!
+  "Company identifier this user belongs to"
+  companyId: String!
+  "Company entity this user is associated with"
+  company: Company!
+  "Timestamp when user was created"
+  createdAt: Time!
+  "Timestamp when user was last updated"
+  updatedAt: Time!
+}
+
+"""
+UserRole defines the hierarchical access levels in the palm oil management system.
+Each role has specific permissions and responsibilities.
+"""
+enum UserRole {
+  "Field supervisor responsible for harvest data input"
+  MANDOR
+  "Assistant manager who approves/rejects harvest records"
+  ASISTEN
+  "Estate manager with monitoring and reporting access"
+  MANAGER
+  "Area manager overseeing multiple companies"
+  AREA_MANAGER
+  "Security personnel managing gate check operations"
+  SATPAM
+  "Company administrator with user management rights"
+  COMPANY_ADMIN
+  "System administrator with full access"
+  SUPER_ADMIN
+}
+
+# =============================================================================
+# Role Hierarchy Types
+# =============================================================================
+
+"""
+RoleLevel represents the hierarchical level of a role (1 = highest authority).
+Lower level numbers indicate higher authority in the organizational hierarchy.
+"""
+enum RoleLevel {
+  "Level 1: System administrator with full access"
+  LEVEL_1_SUPER_ADMIN
+  "Level 2: Area manager overseeing multiple companies" 
+  LEVEL_2_AREA_MANAGER
+  "Level 3: Company administrator with user management rights"
+  LEVEL_3_COMPANY_ADMIN
+  "Level 4: Estate manager with monitoring and reporting access"
+  LEVEL_4_MANAGER
+  "Level 5: Assistant manager who approves/rejects harvest records"
+  LEVEL_5_ASISTEN
+  "Level 6: Field supervisor responsible for harvest data input"
+  LEVEL_6_MANDOR
+  "Level 7: Security personnel managing gate check operations"
+  LEVEL_7_SATPAM
+}
+
+"""
+RoleInfo contains comprehensive information about a role including its hierarchical level and permissions.
+"""
+type RoleInfo {
+  "The user role"
+  role: UserRole!
+  "Hierarchical level (1 = highest authority)"
+  level: Int!
+  "Human-readable name"
+  name: String!
+  "Role description"
+  description: String!
+  "List of permissions assigned to this role"
+  permissions: [String!]!
+  "Whether this role has web dashboard access"
+  webAccess: Boolean!
+  "Whether this role has mobile application access"
+  mobileAccess: Boolean!
+}
+
+"""
+RoleHierarchyTree represents the complete role hierarchy organized by levels.
+"""
+type RoleHierarchyTree {
+  "Level number (1 = highest authority)"
+  level: Int!
+  "Roles at this hierarchical level"
+  roles: [RoleInfo!]!
+}
+
+"""
+RolePermissionCheck represents the result of a permission check.
+"""
+type RolePermissionCheck {
+  "Whether the requester has the permission"
+  hasPermission: Boolean!
+  "The specific permission that was checked"
+  permission: String!
+  "Reason why permission was granted or denied"
+  reason: String
+}
+
+"""
+RoleAccessCheck represents the result of a role access check.
+"""
+type RoleAccessCheck {
+  "Whether the requester can access the target role"
+  canAccess: Boolean!
+  "Whether the requester can manage the target role"
+  canManage: Boolean!
+  "Whether the requester can assign the target role"
+  canAssignRole: Boolean!
+  "The requester's role"
+  requesterRole: UserRole!
+  "The target role being checked"
+  targetRole: UserRole!
+  "Explanation of the access decision"
+  explanation: String
+}
+
+type Company {
+  id: ID!
+  nama: String!
+  alamat: String
+  telepon: String
+  status: CompanyStatus!
+  users: [User!]!
+  estates: [Estate!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+enum CompanyStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+type Estate {
+  id: ID!
+  nama: String!
+  lokasi: String
+  luasHa: Float
+  companyId: String!
+  company: Company!
+  blocks: [Block!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type Block {
+  id: ID!
+  kodeBlok: String!
+  nama: String!
+  luasHa: Float
+  jenisTanaman: String
+  tahunTanam: Int
+  estateId: String!
+  estate: Estate!
+  harvestRecords: [HarvestRecord!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type HarvestRecord {
+  id: ID!
+  tanggal: Time!
+  mandorId: String!
+  mandor: User!
+  blockId: String!
+  block: Block!
+  karyawan: String!
+  beratTbs: Float!
+  jumlahJanjang: Int!
+  status: HarvestStatus!
+  approvedBy: String
+  approvedAt: Time
+  rejectedReason: String
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+enum HarvestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+type GateCheckRecord {
+  id: ID!
+  satpamId: String!
+  satpam: User!
+  nomorPolisi: String!
+  namaSupir: String!
+  blockId: String
+  block: Block
+  intent: GateIntent!
+  status: GateStatus!
+  waktuMasuk: Time
+  waktuKeluar: Time
+  muatan: String
+  nomorDo: String
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+enum GateIntent {
+  ENTRY
+  EXIT
+}
+
+enum GateStatus {
+  PENDING
+  APPROVED
+  COMPLETED
+}
+
+"""
+Root Query type providing read access to all system data.
+Supports filtering and single entity lookups across all domains.
+"""
+type Query {
+  # Authentication Queries
+  "Get current authenticated user information with session validation"
+  me: User
+  "Get current user with full company context and permissions"
+  currentUser: WebLoginPayload
+  
+  # User Management Queries
+  "Retrieve all users in the system"
+  users: [User!]!
+  "Get a specific user by ID"
+  user(id: ID!): User
+  
+  # Role Hierarchy Queries
+  "Get information about a specific role"
+  roleInfo(role: UserRole!): RoleInfo
+  "Get all roles in hierarchical order"
+  allRoles: [RoleInfo!]!
+  "Get the complete role hierarchy tree organized by levels"
+  roleHierarchyTree: [RoleHierarchyTree!]!
+  "Check if a role can access another role"
+  checkRoleAccess(requesterRole: UserRole!, targetRole: UserRole!): RoleAccessCheck!
+  "Check if a role has a specific permission"
+  checkRolePermission(role: UserRole!, permission: String!): RolePermissionCheck!
+  "Get all roles that a requester can access"
+  getAccessibleRoles(requesterRole: UserRole!): [UserRole!]!
+  "Get all roles that a requester can manage"
+  getManageableRoles(requesterRole: UserRole!): [UserRole!]!
+  "Get all roles that a requester can assign"
+  getAssignableRoles(requesterRole: UserRole!): [UserRole!]!
+  "Get all roles hierarchically superior to a given role"
+  getHierarchicalSuperiors(role: UserRole!): [UserRole!]!
+  "Get all roles hierarchically subordinate to a given role" 
+  getHierarchicalSubordinates(role: UserRole!): [UserRole!]!
+  
+  # Company Management Queries
+  "Retrieve all companies"
+  companies: [Company!]!
+  "Get a specific company by ID"
+  company(id: ID!): Company
+  
+  # Estate Management Queries
+  "Retrieve all estates across companies"
+  estates: [Estate!]!
+  "Get a specific estate by ID"
+  estate(id: ID!): Estate
+  
+  # Block Management Queries
+  "Retrieve all plantation blocks"
+  blocks: [Block!]!
+  "Get a specific block by ID"
+  block(id: ID!): Block
+  
+  # Harvest Data Queries
+  "Retrieve all harvest records"
+  harvestRecords: [HarvestRecord!]!
+  "Get a specific harvest record by ID"
+  harvestRecord(id: ID!): HarvestRecord
+  "Filter harvest records by approval status"
+  harvestRecordsByStatus(status: HarvestStatus!): [HarvestRecord!]!
+  
+  # Security Gate Check Queries
+  "Retrieve all gate check records"
+  gateCheckRecords: [GateCheckRecord!]!
+  "Get a specific gate check record by ID"
+  gateCheckRecord(id: ID!): GateCheckRecord
+  "Filter gate check records by processing status"
+  gateCheckRecordsByStatus(status: GateStatus!): [GateCheckRecord!]!
+}
+
+input CreateUserInput {
+  username: String!
+  nama: String!
+  email: String
+  role: UserRole!
+  companyId: String!
+  password: String!
+}
+
+input UpdateUserInput {
+  id: ID!
+  username: String
+  nama: String
+  email: String
+  role: UserRole
+  companyId: String
+}
+
+input CreateCompanyInput {
+  nama: String!
+  alamat: String
+  telepon: String
+}
+
+input UpdateCompanyInput {
+  id: ID!
+  nama: String
+  alamat: String
+  telepon: String
+  status: CompanyStatus
+}
+
+input CreateEstateInput {
+  nama: String!
+  lokasi: String
+  luasHa: Float
+  companyId: String!
+}
+
+input UpdateEstateInput {
+  id: ID!
+  nama: String
+  lokasi: String
+  luasHa: Float
+}
+
+input CreateBlockInput {
+  kodeBlok: String!
+  nama: String!
+  luasHa: Float
+  jenisTanaman: String
+  tahunTanam: Int
+  estateId: String!
+}
+
+input UpdateBlockInput {
+  id: ID!
+  kodeBlok: String
+  nama: String
+  luasHa: Float
+  jenisTanaman: String
+  tahunTanam: Int
+}
+
+input CreateHarvestRecordInput {
+  tanggal: Time!
+  mandorId: String!
+  blockId: String!
+  karyawan: String!
+  beratTbs: Float!
+  jumlahJanjang: Int!
+}
+
+input UpdateHarvestRecordInput {
+  id: ID!
+  beratTbs: Float
+  jumlahJanjang: Int
+  karyawan: String
+}
+
+input ApproveHarvestInput {
+  id: ID!
+  approvedBy: String!
+}
+
+input RejectHarvestInput {
+  id: ID!
+  rejectedReason: String!
+}
+
+input CreateGateCheckInput {
+  satpamId: String!
+  nomorPolisi: String!
+  namaSupir: String!
+  blockId: String
+  intent: GateIntent!
+  muatan: String
+  nomorDo: String
+}
+
+input UpdateGateCheckInput {
+  id: ID!
+  nomorPolisi: String
+  namaSupir: String
+  blockId: String
+  muatan: String
+  nomorDo: String
+}
+
+type Mutation {
+  # Authentication mutations
+  "Web authentication with cookie-based session management"
+  webLogin(input: WebLoginInput!): WebLoginPayload!
+  "Simplified mobile authentication with auto role detection"
+  mobileLogin(input: MobileLoginInput!): AuthPayload!
+  "Refresh access token using standard AuthPayload"
+  refreshToken(input: RefreshTokenInput!): AuthPayload!
+  "Logout from current session"
+  logout: Boolean!
+  "Logout from all devices"
+  logoutAllDevices: Boolean!
+  "Change user password"
+  changePassword(input: ChangePasswordInput!): Boolean!
+  "Bind device to user account"
+  bindDevice(input: DeviceBindInput!): DeviceResponse!
+  "Unbind device from user account"
+  unbindDevice(deviceId: String!): Boolean!
+  
+  # User mutations
+  createUser(input: CreateUserInput!): User!
+  updateUser(input: UpdateUserInput!): User!
+  deleteUser(id: ID!): Boolean!
+  
+  # Company mutations
+  createCompany(input: CreateCompanyInput!): Company!
+  updateCompany(input: UpdateCompanyInput!): Company!
+  deleteCompany(id: ID!): Boolean!
+  
+  # Estate mutations
+  createEstate(input: CreateEstateInput!): Estate!
+  updateEstate(input: UpdateEstateInput!): Estate!
+  deleteEstate(id: ID!): Boolean!
+  
+  # Block mutations
+  createBlock(input: CreateBlockInput!): Block!
+  updateBlock(input: UpdateBlockInput!): Block!
+  deleteBlock(id: ID!): Boolean!
+  
+  # Harvest mutations
+  createHarvestRecord(input: CreateHarvestRecordInput!): HarvestRecord!
+  updateHarvestRecord(input: UpdateHarvestRecordInput!): HarvestRecord!
+  approveHarvestRecord(input: ApproveHarvestInput!): HarvestRecord!
+  rejectHarvestRecord(input: RejectHarvestInput!): HarvestRecord!
+  deleteHarvestRecord(id: ID!): Boolean!
+  
+  # Gate check mutations
+  createGateCheck(input: CreateGateCheckInput!): GateCheckRecord!
+  updateGateCheck(input: UpdateGateCheckInput!): GateCheckRecord!
+  completeGateCheck(id: ID!): GateCheckRecord!
+  deleteGateCheck(id: ID!): Boolean!
+}
+
+type Subscription {
+  # Real-time harvest updates
+  harvestRecordCreated: HarvestRecord!
+  harvestRecordApproved: HarvestRecord!
+  harvestRecordRejected: HarvestRecord!
+  
+  # Real-time gate check updates
+  gateCheckCreated: GateCheckRecord!
+  gateCheckCompleted: GateCheckRecord!
+}

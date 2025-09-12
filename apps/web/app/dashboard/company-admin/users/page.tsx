@@ -131,6 +131,8 @@ function UserCard({
 
   const getRoleColor = (role: UserRole) => {
     const colors = {
+      'super_admin': 'bg-purple-100 text-purple-800 border-purple-200',
+      'company_admin': 'bg-blue-100 text-blue-800 border-blue-200',
       'area_manager': 'bg-indigo-100 text-indigo-800 border-indigo-200',
       'manager': 'bg-green-100 text-green-800 border-green-200',
       'asisten': 'bg-yellow-100 text-yellow-800 border-yellow-200',
@@ -147,7 +149,7 @@ function UserCard({
   };
 
   const getAssignmentSummary = () => {
-    const parts = [];
+    const parts: string[] = [];
     
     if (user.assignedCompanyNames && user.assignedCompanyNames.length > 0) {
       parts.push(`${user.assignedCompanyNames.length} Companies`);
@@ -379,12 +381,14 @@ function SmartFilters({
   filters, 
   onFiltersChange, 
   users, 
-  manageableRoles 
+  manageableRoles,
+  currentUser
 }: {
   filters: FilterState;
   onFiltersChange: (filters: FilterState) => void;
   users: User[];
   manageableRoles: UserRole[];
+  currentUser: User | null;
 }) {
   const getUniqueValues = (field: keyof User) => {
     const values = new Set<string>();
@@ -442,7 +446,14 @@ function SmartFilters({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Roles</SelectItem>
-                {(manageableRoles || []).map(role => (
+                {(manageableRoles || []).filter(role => {
+                  // Additional frontend filtering for company admin - exclude roles they shouldn't manage
+                  if (currentUser?.role === 'company_admin') {
+                    const allowedRoles: UserRole[] = ['manager', 'asisten', 'mandor', 'satpam'];
+                    return allowedRoles.includes(role);
+                  }
+                  return true;
+                }).map(role => (
                   <SelectItem key={role} value={role}>
                     {USER_ROLE_LABELS[role]}
                   </SelectItem>
@@ -672,6 +683,14 @@ function CompanyAdminUsersContent() {
 
   const applyFilters = () => {
     let filtered = [...users];
+
+    // Additional safety layer: Filter out users that company admins should not see
+    if (currentUser?.role === 'company_admin') {
+      filtered = filtered.filter(user => {
+        const allowedRoles: UserRole[] = ['manager', 'asisten', 'mandor', 'satpam'];
+        return allowedRoles.includes(user.role);
+      });
+    }
 
     // Smart search with natural language support
     if (filters.search) {
@@ -1064,6 +1083,7 @@ function CompanyAdminUsersContent() {
             onFiltersChange={setFilters}
             users={users}
             manageableRoles={manageableRoles}
+            currentUser={currentUser}
           />
 
           {/* Bulk Operations Bar */}

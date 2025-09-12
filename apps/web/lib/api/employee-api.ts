@@ -1,77 +1,14 @@
-import { EmployeeType } from '@prisma/client';
-import { apiClient } from './client';
-
-export interface Employee {
-  id: string;
-  companyId: string;
-  employeeId: string;
-  fullName: string;
-  position?: string;
-  department?: string;
-  phone?: string;
-  address?: string;
-  birthDate?: string;
-  hireDate?: string;
-  isActive: boolean;
-  employeeType: EmployeeType;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface CreateEmployeeRequest {
-  employeeId: string;
-  fullName: string;
-  position?: string;
-  department?: string;
-  phone?: string;
-  address?: string;
-  birthDate?: string;
-  hireDate?: string;
-  isActive?: boolean;
-  employeeType?: EmployeeType;
-}
-
-export interface UpdateEmployeeRequest extends Partial<CreateEmployeeRequest> {}
-
-export interface EmployeeFilters {
-  page?: number;
-  limit?: number;
-  search?: string;
-  employeeType?: EmployeeType;
-  department?: string;
-  position?: string;
-  isActive?: boolean;
-  sortBy?: string;
-  sortOrder?: 'asc' | 'desc';
-}
-
-export interface EmployeesResponse {
-  data: Employee[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
-}
-
-export interface EmployeeStatistics {
-  total: number;
-  active: number;
-  inactive: number;
-  recentHires: number;
-  byType: Record<string, number>;
-  byDepartment: Record<string, number>;
-}
-
-export interface BulkUpdateRequest {
-  ids: string[];
-  updates: Partial<UpdateEmployeeRequest>;
-}
-
-export interface BulkUpdateResponse {
-  updated: number;
-}
+import cookieApiClient from './cookie-client';
+import type {
+  Employee,
+  CreateEmployeeRequest,
+  UpdateEmployeeRequest,
+  EmployeeFilters,
+  EmployeesResponse,
+  EmployeeStatistics,
+  BulkUpdateRequest,
+  BulkUpdateResponse,
+} from '@/types/employee';
 
 export class EmployeeAPI {
   private static baseUrl = '/employees';
@@ -92,48 +29,55 @@ export class EmployeeAPI {
     const queryString = params.toString();
     const url = queryString ? `${this.baseUrl}?${queryString}` : this.baseUrl;
     
-    const response = await apiClient.get<EmployeesResponse>(url);
+    const response = await cookieApiClient.get<EmployeesResponse>(url);
     return response.data || response as any;
   }
 
   static async getEmployeeById(id: string): Promise<Employee> {
-    const response = await apiClient.get<Employee>(`${this.baseUrl}/${id}`);
+    const response = await cookieApiClient.get<Employee>(`${this.baseUrl}/${id}`);
     return response.data || response as any;
   }
 
   static async getEmployeeByEmployeeId(employeeId: string): Promise<Employee> {
-    const response = await apiClient.get<Employee>(`${this.baseUrl}/by-employee-id/${employeeId}`);
+    const response = await cookieApiClient.get<Employee>(`${this.baseUrl}/by-employee-id/${employeeId}`);
     return response.data || response as any;
   }
 
   static async createEmployee(data: CreateEmployeeRequest): Promise<Employee> {
-    const response = await apiClient.post<Employee>(this.baseUrl, data);
+    const response = await cookieApiClient.post<Employee>(this.baseUrl, data);
     return response.data || response as any;
   }
 
   static async updateEmployee(id: string, data: UpdateEmployeeRequest): Promise<Employee> {
-    const response = await apiClient.patch<Employee>(`${this.baseUrl}/${id}`, data);
+    const response = await cookieApiClient.patch<Employee>(`${this.baseUrl}/${id}`, data);
     return response.data || response as any;
   }
 
   static async deleteEmployee(id: string): Promise<void> {
-    await apiClient.delete(`${this.baseUrl}/${id}`);
+    await cookieApiClient.delete(`${this.baseUrl}/${id}`);
   }
 
   static async getEmployeeStatistics(): Promise<EmployeeStatistics> {
-    const response = await apiClient.get<EmployeeStatistics>(`${this.baseUrl}/statistics`);
+    const response = await cookieApiClient.get<EmployeeStatistics>(`${this.baseUrl}/statistics`);
     return response.data || response as any;
   }
 
   static async bulkUpdateEmployees(data: BulkUpdateRequest): Promise<BulkUpdateResponse> {
-    const response = await apiClient.patch<BulkUpdateResponse>(`${this.baseUrl}/bulk-update`, data);
+    const response = await cookieApiClient.patch<BulkUpdateResponse>(`${this.baseUrl}/bulk-update`, data);
     return response.data || response as any;
   }
 }
 
-export const EMPLOYEE_TYPE_LABELS: Record<EmployeeType, string> = {
-  BULANAN: 'Karyawan Bulanan',
-  KHT: 'Karyawan Harian Tetap',
-  BORONGAN: 'Karyawan Borongan',
-  KHL: 'Karyawan Harian Lepas',
-};
+// Re-export types and constants from the types module
+export type {
+  Employee,
+  CreateEmployeeRequest,
+  UpdateEmployeeRequest,
+  EmployeeFilters,
+  EmployeesResponse,
+  EmployeeStatistics,
+  BulkUpdateRequest,
+  BulkUpdateResponse,
+} from '@/types/employee';
+
+export { EmployeeType, EMPLOYEE_TYPE_LABELS } from '@/types/employee';

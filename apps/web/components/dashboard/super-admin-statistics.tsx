@@ -93,7 +93,7 @@ interface SuperAdminStatisticsProps {
   onRefresh?: () => void;
 }
 
-export function SuperAdminStatistics({ data, loading = false, onRefresh }: SuperAdminStatisticsProps) {
+export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ data, loading = false, onRefresh }: SuperAdminStatisticsProps) {
   const [refreshing, setRefreshing] = useState(false);
   
   const handleRefresh = async () => {
@@ -466,4 +466,4 @@ export function SuperAdminStatistics({ data, loading = false, onRefresh }: Super
       </Card>
     </div>
   );
-}
+});

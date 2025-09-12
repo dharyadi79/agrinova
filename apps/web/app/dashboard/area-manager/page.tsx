@@ -37,7 +37,8 @@ import {
   Layers,
   Grid3x3,
   Building,
-  Factory
+  Factory,
+  WifiOff
 } from 'lucide-react';
 
 import { ProtectedRoute } from '@/components/auth/protected-route';
@@ -56,6 +57,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { Progress } from '@/components/ui/progress';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { useRoleDashboardPerformance } from '@/hooks/use-role-dashboard-performance';
 
 // Enhanced mock data for redesigned Area Manager dashboard
 // Multi-company metrics with detailed breakdowns
@@ -146,15 +148,33 @@ function AreaManagerDashboardContent() {
   const { user } = useAuth();
   const [selectedCompany, setSelectedCompany] = React.useState<string>('all');
   const [timeRange, setTimeRange] = React.useState<string>('30d');
-  const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [viewMode, setViewMode] = React.useState<'overview' | 'detailed' | 'comparison'>('overview');
   
-  const handleRefresh = React.useCallback(async () => {
-    setIsRefreshing(true);
-    // Simulate API call
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    setIsRefreshing(false);
+  // Enhanced dashboard data loader with performance tracking
+  const loadDashboardData = React.useCallback(async () => {
+    // Simulate loading multi-company data
+    await new Promise(resolve => setTimeout(resolve, 800));
+    
+    // In a real application, this would load:
+    // - Multi-company performance metrics
+    // - Direct reports data
+    // - Cross-company analytics
+    // - Real-time operational status
   }, []);
+
+  // Use enhanced dashboard performance hook
+  const dashboard = useRoleDashboardPerformance(loadDashboardData, {
+    role: 'area_manager',
+    pollingInterval: 90000, // 1.5 minutes for strategic overview
+    websocketChannels: ['WEB_DASHBOARD', 'AREA_MANAGER', 'MULTI_COMPANY', 'REPORTING'],
+    enableRealTimeUpdates: true,
+    maxRetries: 3,
+    performanceLogging: true,
+  });
+  
+  const handleRefresh = React.useCallback(async () => {
+    await dashboard.refresh();
+  }, [dashboard]);
   
   const overviewStats = [
     {
@@ -301,9 +321,22 @@ function AreaManagerDashboardContent() {
                       </Badge>
                     )}
                   </div>
-                  <div className="flex items-center text-sm text-gray-500">
-                    <Clock className="h-4 w-4 mr-1" />
-                    Last sync: {mockData.multiCompanyOverview.lastSyncTime.toLocaleTimeString()}
+                  <div className="flex items-center space-x-4">
+                    <div className="flex items-center text-sm text-gray-500">
+                      <Clock className="h-4 w-4 mr-1" />
+                      Last sync: {dashboard.lastUpdate?.toLocaleTimeString() || mockData.multiCompanyOverview.lastSyncTime.toLocaleTimeString()}
+                    </div>
+                    {dashboard.isWebSocketConnected ? (
+                      <Badge variant="outline" className="text-green-600 border-green-300 bg-green-50">
+                        <Activity className="h-3 w-3 mr-1" />
+                        Live Updates
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-yellow-600 border-yellow-300 bg-yellow-50">
+                        <WifiOff className="h-3 w-3 mr-1" />
+                        Offline Mode
+                      </Badge>
+                    )}
                   </div>
                 </div>
               )}
@@ -396,9 +429,9 @@ function AreaManagerDashboardContent() {
             variant="outline" 
             size="sm"
             onClick={handleRefresh}
-            disabled={isRefreshing}
+            disabled={dashboard.refreshing}
           >
-            <RefreshCw className={cn("h-4 w-4 mr-2", isRefreshing && "animate-spin")} />
+            <RefreshCw className={cn("h-4 w-4 mr-2", dashboard.refreshing && "animate-spin")} />
             Refresh
           </Button>
           <Button variant="outline" size="sm">
@@ -412,6 +445,15 @@ function AreaManagerDashboardContent() {
           <Button variant="outline" size="sm">
             <Settings className="h-4 w-4 mr-2" />
             Settings
+          </Button>
+          <Button 
+            onClick={() => console.log(dashboard.generatePerformanceReport())}
+            variant="ghost"
+            size="sm"
+            className="text-xs"
+          >
+            <BarChart3 className="h-3 w-3 mr-1" />
+            Performance
           </Button>
         </div>
       </div>

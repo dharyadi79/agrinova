@@ -46,6 +46,8 @@ import { StatCard } from '@/components/dashboard/stat-card';
 import { ActivityFeed, ActivityItem } from '@/components/dashboard/activity-feed';
 import { ActionGrid } from '@/components/dashboard/action-grid';
 import { cn } from '@/lib/utils';
+import { useRoleDashboardPerformance } from '@/hooks/use-role-dashboard-performance';
+import { RefreshCw, BarChart3, Wifi, WifiOff } from 'lucide-react';
 
 // Mock data for Asisten dashboard
 const mockData = {
@@ -170,6 +172,28 @@ function AsistenDashboardContent() {
   const [approvalAction, setApprovalAction] = React.useState<'approve' | 'reject' | null>(null);
   const [comment, setComment] = React.useState('');
   const [searchFilter, setSearchFilter] = React.useState('');
+  
+  // Enhanced dashboard data loader with performance tracking
+  const loadDashboardData = React.useCallback(async () => {
+    // Simulate loading approval workflow data
+    await new Promise(resolve => setTimeout(resolve, 500));
+    
+    // In a real application, this would load:
+    // - Pending approvals from database
+    // - Approval statistics and metrics
+    // - Recent approval activities
+    // - Quality control data
+  }, []);
+
+  // Use enhanced dashboard performance hook for approval workflow
+  const dashboard = useRoleDashboardPerformance(loadDashboardData, {
+    role: 'asisten',
+    pollingInterval: 45000, // 45 seconds - approval workflow needs quick updates
+    websocketChannels: ['WEB_DASHBOARD', 'ASISTEN', 'APPROVAL_WORKFLOW', 'PANEN_APPROVAL'],
+    enableRealTimeUpdates: true,
+    maxRetries: 3,
+    performanceLogging: true,
+  });
   
   const stats = [
     {
@@ -347,8 +371,80 @@ function AsistenDashboardContent() {
     approval.panenNumber.toLowerCase().includes(searchFilter.toLowerCase())
   );
 
+  if (dashboard.loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+        <span className="ml-3 text-gray-600">Loading approval workflow...</span>
+      </div>
+    );
+  }
+
+  if (dashboard.error) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="text-center">
+          <div className="text-red-600 mb-2">Error loading dashboard</div>
+          <div className="text-sm text-gray-600 mb-4">{dashboard.error}</div>
+          <Button onClick={dashboard.forceRefresh} variant="outline">
+            <RefreshCw className="h-4 w-4 mr-2" />
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
       <div className="space-y-8">
+        {/* Enhanced Header with real-time status */}
+        <div className="flex justify-between items-center">
+          <div>
+            <div className="flex items-center space-x-3">
+              <h1 className="text-3xl font-bold text-gray-900">Asisten Dashboard</h1>
+              <div className="flex items-center space-x-2">
+                {dashboard.isWebSocketConnected ? (
+                  <Badge variant="outline" className="text-green-600 border-green-300 bg-green-50">
+                    <Wifi className="h-3 w-3 mr-1" />
+                    Live Approvals
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="text-yellow-600 border-yellow-300 bg-yellow-50">
+                    <WifiOff className="h-3 w-3 mr-1" />
+                    Offline Mode
+                  </Badge>
+                )}
+              </div>
+            </div>
+            <p className="text-gray-600 mt-1">Approval workflow and quality control</p>
+            {dashboard.lastUpdate && (
+              <p className="text-xs text-gray-500 mt-1 flex items-center">
+                <Clock className="h-3 w-3 mr-1" />
+                Last updated: {dashboard.lastUpdate.toLocaleTimeString()}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center space-x-2">
+            <Button 
+              onClick={dashboard.refresh} 
+              disabled={dashboard.refreshing}
+              variant="outline"
+              size="sm"
+            >
+              <RefreshCw className={cn("h-4 w-4 mr-2", dashboard.refreshing && "animate-spin")} />
+              Refresh
+            </Button>
+            <Button 
+              onClick={() => console.log(dashboard.generatePerformanceReport())}
+              variant="ghost"
+              size="sm"
+              className="text-xs"
+            >
+              <BarChart3 className="h-3 w-3 mr-1" />
+              Performance
+            </Button>
+          </div>
+        </div>
         {/* Statistics Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
           {stats.map((stat, index) => (

@@ -1,6 +1,19 @@
-import { apiClient } from './client';
+import { GraphQLAssignmentService } from '@/lib/apollo/services/assignment-service';
+import type {
+  AssignmentFilters as GraphQLAssignmentFilters,
+  AssignmentInput,
+  BulkAssignmentUpdateRequest,
+  AnalyticsFilters,
+  ExportFilters,
+  ImportOptions,
+  AssignmentValidationInput,
+  Assignment as GraphQLAssignment,
+  AssignmentConflict as GraphQLAssignmentConflict,
+  AssignmentAnalytics
+} from '@/lib/apollo/queries/assignments';
 import { User, Company, Estate, Divisi } from '@/types/auth';
 
+// Legacy interface - preserved for backward compatibility
 export interface AssignmentFilters {
   role?: string;
   company?: string;
@@ -8,6 +21,10 @@ export interface AssignmentFilters {
   search?: string;
   dateRange?: string;
 }
+
+// Re-export GraphQL types for new implementation
+export type GraphQLFilters = GraphQLAssignmentFilters;
+export type Assignment = GraphQLAssignment;
 
 export interface AssignmentStats {
   totalAssignments: number;
@@ -30,6 +47,7 @@ export interface BulkAssignmentRequest {
   assignments: string[];
 }
 
+// Legacy interface - preserved for backward compatibility
 export interface AssignmentConflict {
   id: string;
   type: 'duplicate' | 'overlap' | 'unauthorized';
@@ -39,6 +57,9 @@ export interface AssignmentConflict {
   recommendations: string[];
 }
 
+// Re-export GraphQL conflict type
+export type GraphQLConflict = GraphQLAssignmentConflict;
+
 export interface AssignmentExportRequest {
   format: 'csv' | 'xlsx' | 'json';
   filters?: AssignmentFilters;
@@ -47,7 +68,7 @@ export interface AssignmentExportRequest {
 
 export class AssignmentAPI {
   /**
-   * Get all users with their assignments
+   * Get all users with their assignments - Now using GraphQL
    */
   static async getAssignments(filters: AssignmentFilters = {}): Promise<{
     users: User[];
@@ -57,92 +78,102 @@ export class AssignmentAPI {
     stats: AssignmentStats;
   }> {
     try {
-      const params = new URLSearchParams();
+      // Convert legacy filters to GraphQL format
+      const graphqlFilters: GraphQLAssignmentFilters = {
+        search: filters.search,
+        role: filters.role !== 'all' ? filters.role : undefined,
+        companyId: filters.company !== 'all' ? filters.company : undefined,
+        isActive: filters.status !== 'inactive',
+        page: 1,
+        limit: 100
+      };
+
+      // Use GraphQL service for assignments
+      const response = await GraphQLAssignmentService.getAssignments(graphqlFilters);
       
-      if (filters.role && filters.role !== 'all') params.append('role', filters.role);
-      if (filters.company && filters.company !== 'all') params.append('companyId', filters.company);
-      if (filters.status && filters.status !== 'all') params.append('status', filters.status);
-      if (filters.search) params.append('search', filters.search);
-      if (filters.dateRange && filters.dateRange !== 'all') params.append('dateRange', filters.dateRange);
-
-      // Try the dedicated assignments endpoint first
-      try {
-        const response = await apiClient.get(`/assignments?${params.toString()}`);
-        return response.data;
-      } catch (error) {
-        // Fallback: Fetch from existing endpoints
-        console.warn('Assignments endpoint not available, using fallback method');
-        
-        const [usersResponse, companiesResponse, estatesResponse] = await Promise.all([
-          apiClient.get(`/users?limit=100&${params.toString()}`),
-          apiClient.get('/companies'),
-          apiClient.get('/estates')
-        ]);
-
-        const users = usersResponse.data?.data || usersResponse.data || [];
-        const companies = companiesResponse.data || [];
-        const estates = estatesResponse.data || [];
-        
-        // Get divisions for all estates
-        const divisionsPromises = estates.map((estate: Estate) => 
-          apiClient.get(`/estates/${estate.id}/divisions`).catch(() => [])
-        );
-        const divisionsResults = await Promise.all(divisionsPromises);
-        const divisions = divisionsResults.flat();
-
-        // Calculate stats
-        const stats = this.calculateAssignmentStats(users, companies);
-
-        return {
-          users,
-          companies,
-          estates,
-          divisions,
-          stats
-        };
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to fetch assignments');
       }
+
+      const assignments = response.data.data || [];
+      
+      // Get additional data needed for legacy interface
+      const [companiesResponse, estatesResponse] = await Promise.all([
+        GraphQLAssignmentService.getAvailableCompanies(),
+        GraphQLAssignmentService.getAvailableEstates()
+      ]);
+
+      const companies = companiesResponse.data || [];
+      const estates = estatesResponse.data || [];
+      
+      // Extract users from assignments
+      const users = assignments.map(assignment => ({
+        ...assignment.user,
+        assignedCompanies: assignment.assignedCompanyIds || [],
+        assignedEstates: assignment.estateIds || [],
+        assignedDivisions: assignment.divisionIds || []
+      }));
+
+      // Extract divisions from assignments
+      const divisions = assignments.flatMap(assignment => assignment.divisions || []);
+
+      // Calculate stats using existing method
+      const stats = this.calculateAssignmentStats(users, companies);
+
+      return {
+        users,
+        companies,
+        estates,
+        divisions,
+        stats
+      };
     } catch (error) {
-      console.error('Failed to get assignments:', error);
+      console.error('Failed to get assignments via GraphQL:', error);
       throw error;
     }
   }
 
   /**
-   * Update user assignment
+   * Update user assignment - Now using GraphQL
    */
   static async updateAssignment(userId: string, assignmentType: 'companies' | 'estates' | 'divisions', assignments: string[]): Promise<User> {
     try {
-      // Try the dedicated assignment update endpoint
-      const response = await apiClient.put(`/assignments/${userId}`, {
-        assignmentType,
-        assignments
-      });
-      return response.data;
-    } catch (error) {
-      // Fallback: Update via user endpoint
-      console.warn('Assignment update endpoint not available, using user update fallback');
-      
-      const updateData: any = {};
-      
-      switch (assignmentType) {
-        case 'companies':
-          updateData.assignedCompanyIds = assignments;
-          break;
-        case 'estates':
-          updateData.assignedEstateIds = assignments;
-          break;
-        case 'divisions':
-          updateData.assignedDivisionIds = assignments;
-          break;
+      // Convert to GraphQL format
+      const assignmentInput: AssignmentInput = {
+        companyId: '', // Will be set based on assignment type
+        estateIds: assignmentType === 'estates' ? assignments : undefined,
+        divisionIds: assignmentType === 'divisions' ? assignments : undefined,
+        assignedCompanyIds: assignmentType === 'companies' ? assignments : undefined
+      };
+
+      // Set primary company ID (use first assigned company or current one)
+      if (assignmentType === 'companies' && assignments.length > 0) {
+        assignmentInput.companyId = assignments[0];
+        assignmentInput.assignedCompanyIds = assignments.length > 1 ? assignments.slice(1) : [];
       }
 
-      const response = await apiClient.put(`/users/${userId}`, updateData);
-      return response.data;
+      const response = await GraphQLAssignmentService.updateUserAssignment(userId, assignmentInput);
+      
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to update assignment');
+      }
+
+      // Convert GraphQL assignment back to User format for compatibility
+      const assignment = response.data;
+      return {
+        ...assignment.user,
+        assignedCompanies: assignment.assignedCompanyIds || [],
+        assignedEstates: assignment.estateIds || [],
+        assignedDivisions: assignment.divisionIds || []
+      } as User;
+    } catch (error) {
+      console.error('Failed to update assignment via GraphQL:', error);
+      throw error;
     }
   }
 
   /**
-   * Bulk update assignments
+   * Bulk update assignments - Now using GraphQL
    */
   static async bulkUpdateAssignments(request: BulkAssignmentRequest): Promise<{
     success: boolean;
@@ -151,49 +182,88 @@ export class AssignmentAPI {
     errors?: Array<{ userId: string; error: string }>;
   }> {
     try {
-      const response = await apiClient.post('/assignments/bulk-update', request);
-      return response.data;
-    } catch (error) {
-      // Fallback: Update users individually
-      console.warn('Bulk assignment endpoint not available, updating users individually');
-      
-      const results: User[] = [];
-      const errors: Array<{ userId: string; error: string }> = [];
+      // Convert legacy request to GraphQL format
+      const updates = request.userIds.map(userId => {
+        const assignmentInput: AssignmentInput = {
+          companyId: '',
+          estateIds: request.assignmentType === 'estates' ? request.assignments : undefined,
+          divisionIds: request.assignmentType === 'divisions' ? request.assignments : undefined,
+          assignedCompanyIds: request.assignmentType === 'companies' ? request.assignments : undefined
+        };
 
-      for (const userId of request.userIds) {
-        try {
-          const user = await this.updateAssignment(userId, request.assignmentType, request.assignments);
-          results.push(user);
-        } catch (err: any) {
-          errors.push({ userId, error: err.message || 'Failed to update assignment' });
+        if (request.assignmentType === 'companies' && request.assignments.length > 0) {
+          assignmentInput.companyId = request.assignments[0];
+          assignmentInput.assignedCompanyIds = request.assignments.length > 1 ? request.assignments.slice(1) : [];
         }
+
+        return { userId, assignment: assignmentInput };
+      });
+
+      const bulkRequest: BulkAssignmentUpdateRequest = {
+        updates,
+        reason: 'Bulk assignment update'
+      };
+
+      const response = await GraphQLAssignmentService.bulkUpdateAssignments(bulkRequest);
+      
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to bulk update assignments');
       }
 
+      const result = response.data;
+      
+      // Convert to legacy format
+      const updatedUsers = result.successful.map(success => ({
+        id: success.userId,
+        name: success.message || 'Updated successfully'
+      })) as User[];
+
+      const errors = result.failed.map(failure => ({
+        userId: failure.userId,
+        error: failure.error || failure.message || 'Update failed'
+      }));
+
       return {
-        success: errors.length === 0,
-        message: `Updated ${results.length} users, ${errors.length} errors`,
-        updatedUsers: results,
+        success: result.summary.failed === 0,
+        message: `Updated ${result.summary.successful} users, ${result.summary.failed} errors`,
+        updatedUsers,
         errors: errors.length > 0 ? errors : undefined
       };
+    } catch (error: any) {
+      console.error('Failed to bulk update assignments via GraphQL:', error);
+      throw error;
     }
   }
 
   /**
-   * Get assignment conflicts
+   * Get assignment conflicts - Now using GraphQL
    */
   static async getAssignmentConflicts(): Promise<AssignmentConflict[]> {
     try {
-      const response = await apiClient.get('/assignments/conflicts');
-      return response.data;
+      const response = await GraphQLAssignmentService.getAssignmentConflicts();
+      
+      if (!response.success) {
+        console.warn('Failed to get assignment conflicts via GraphQL:', response.message);
+        return [];
+      }
+
+      // Convert GraphQL conflicts to legacy format
+      return response.data.map((conflict: GraphQLAssignmentConflict) => ({
+        id: conflict.id,
+        type: conflict.type as 'duplicate' | 'overlap' | 'unauthorized',
+        severity: conflict.severity as 'high' | 'medium' | 'low',
+        description: conflict.description,
+        affectedUsers: conflict.affectedUsers.map(user => user.id),
+        recommendations: conflict.suggestions || []
+      }));
     } catch (error) {
-      console.warn('Assignment conflicts endpoint not available');
-      // Return empty array as fallback
+      console.error('Error fetching assignment conflicts via GraphQL:', error);
       return [];
     }
   }
 
   /**
-   * Get assignment analytics
+   * Get assignment analytics - Now using GraphQL
    */
   static async getAssignmentAnalytics(filters: AssignmentFilters = {}): Promise<{
     totalAssignments: number;
@@ -204,59 +274,60 @@ export class AssignmentAPI {
     recommendations: string[];
   }> {
     try {
-      const params = new URLSearchParams();
-      
-      if (filters.role && filters.role !== 'all') params.append('role', filters.role);
-      if (filters.company && filters.company !== 'all') params.append('companyId', filters.company);
-      if (filters.dateRange && filters.dateRange !== 'all') params.append('dateRange', filters.dateRange);
+      // Convert legacy filters to GraphQL format
+      const analyticsFilters: AnalyticsFilters = {
+        role: filters.role !== 'all' ? filters.role : undefined,
+        companyId: filters.company !== 'all' ? filters.company : undefined,
+        startDate: filters.dateRange === 'thisMonth' ? new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString() : undefined,
+        endDate: filters.dateRange === 'thisMonth' ? new Date().toISOString() : undefined
+      };
 
-      const response = await apiClient.get(`/assignments/analytics?${params.toString()}`);
-      return response.data;
-    } catch (error) {
-      console.warn('Assignment analytics endpoint not available, generating mock data');
+      const response = await GraphQLAssignmentService.getAssignmentAnalytics(analyticsFilters);
       
-      // Fallback: Generate basic analytics from current data
-      const assignmentData = await this.getAssignments(filters);
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to fetch assignment analytics');
+      }
+
+      const analytics: AssignmentAnalytics = response.data;
       
+      // Convert GraphQL analytics to legacy format
       return {
-        totalAssignments: assignmentData.stats.totalAssignments,
-        multiAssignmentTrends: [
-          { date: '2024-01-01', count: 10 },
-          { date: '2024-02-01', count: 12 },
-          { date: '2024-03-01', count: 15 }
-        ],
-        roleDistribution: [
-          { role: 'area_manager', singleAssigned: 3, multiAssigned: 2 },
-          { role: 'manager', singleAssigned: 8, multiAssigned: 3 },
-          { role: 'asisten', singleAssigned: 12, multiAssigned: 4 }
-        ],
-        companyGoverage: assignmentData.companies.map(company => ({
-          companyId: company.id,
-          companyName: company.name,
-          coverage: Math.floor(Math.random() * 40) + 60, // 60-100%
-          gaps: ['Need more area managers', 'Missing estate coverage']
+        totalAssignments: analytics.summary.totalAssignments,
+        multiAssignmentTrends: analytics.trends.map(trend => ({
+          date: trend.date,
+          count: trend.assignments
         })),
-        workloadDistribution: assignmentData.users
-          .filter(user => ['area_manager', 'manager', 'asisten'].includes(user.role))
-          .map(user => ({
-            userId: user.id,
-            userName: user.name,
-            workload: Math.floor(Math.random() * 40) + 50, // 50-90%
-            assignments: (user.assignedCompanies?.length || 0) + 
-                        (user.assignedEstates?.length || 0) + 
-                        (user.assignedDivisions?.length || 0)
-          })),
+        roleDistribution: analytics.byRole.map(roleData => ({
+          role: roleData.role,
+          singleAssigned: Math.floor(roleData.count * 0.7), // Estimate
+          multiAssigned: Math.floor(roleData.count * 0.3)
+        })),
+        companyGoverage: analytics.byCompany.map(companyData => ({
+          companyId: companyData.companyId,
+          companyName: companyData.companyName,
+          coverage: companyData.percentage,
+          gaps: ['Analysis pending'] // TODO: Implement gap analysis
+        })),
+        workloadDistribution: analytics.byEstate.map(estateData => ({
+          userId: estateData.estateId,
+          userName: estateData.estateName,
+          workload: estateData.percentage,
+          assignments: estateData.count
+        })),
         recommendations: [
           'Consider redistributing workload for overloaded users',
           'Add more area managers for better company coverage',
           'Review estate assignments for optimal distribution'
         ]
       };
+    } catch (error) {
+      console.error('Failed to get assignment analytics via GraphQL:', error);
+      throw error;
     }
   }
 
   /**
-   * Export assignments data
+   * Export assignments data - Now using GraphQL
    */
   static async exportAssignments(request: AssignmentExportRequest): Promise<{
     downloadUrl: string;
@@ -264,28 +335,37 @@ export class AssignmentAPI {
     recordCount: number;
   }> {
     try {
-      const params = new URLSearchParams();
-      params.append('format', request.format);
+      const exportFilters: ExportFilters = {
+        format: request.format,
+        filters: {
+          search: request.filters?.search,
+          role: request.filters?.role !== 'all' ? request.filters.role : undefined,
+          companyId: request.filters?.company !== 'all' ? request.filters.company : undefined,
+          isActive: request.filters?.status !== 'inactive'
+        }
+      };
+
+      const response = await GraphQLAssignmentService.exportAssignments(exportFilters);
       
-      if (request.includeStats) params.append('includeStats', 'true');
-      if (request.filters) {
-        Object.entries(request.filters).forEach(([key, value]) => {
-          if (value && value !== 'all') {
-            params.append(key, value);
-          }
-        });
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to export assignments');
       }
 
-      const response = await apiClient.post(`/assignments/export?${params.toString()}`);
-      return response.data;
+      const exportData = response.data;
+      
+      return {
+        downloadUrl: exportData.downloadUrl,
+        fileName: `assignments_export.${request.format}`,
+        recordCount: 0 // Will be provided by GraphQL response
+      };
     } catch (error) {
-      console.warn('Assignment export endpoint not available');
-      throw new Error('Export functionality is not available at this time');
+      console.error('Failed to export assignments via GraphQL:', error);
+      throw error;
     }
   }
 
   /**
-   * Import assignments from file
+   * Import assignments from file - Now using GraphQL
    */
   static async importAssignments(file: File): Promise<{
     success: boolean;
@@ -295,18 +375,32 @@ export class AssignmentAPI {
     preview?: User[];
   }> {
     try {
-      const formData = new FormData();
-      formData.append('file', file);
+      const importOptions: ImportOptions = {
+        validateOnly: false,
+        overwriteExisting: true,
+        skipInvalid: true
+      };
 
-      const response = await apiClient.post('/assignments/import', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data'
-        }
-      });
-      return response.data;
+      const response = await GraphQLAssignmentService.importAssignments(file, importOptions);
+      
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to import assignments');
+      }
+
+      const importData = response.data;
+      
+      return {
+        success: importData.success,
+        message: importData.message,
+        imported: importData.summary.imported,
+        errors: importData.errors.map(error => ({
+          row: error.row,
+          error: error.error
+        }))
+      };
     } catch (error) {
-      console.warn('Assignment import endpoint not available');
-      throw new Error('Import functionality is not available at this time');
+      console.error('Failed to import assignments via GraphQL:', error);
+      throw error;
     }
   }
 
@@ -327,7 +421,7 @@ export class AssignmentAPI {
     }>;
   }> {
     try {
-      const response = await apiClient.post('/assignments/validate', { assignments });
+      const response = await cookieApiClient.post('/assignments/validate', { assignments });
       return response.data;
     } catch (error) {
       console.warn('Assignment validation endpoint not available');
@@ -342,7 +436,7 @@ export class AssignmentAPI {
   }
 
   /**
-   * Get assignment history for a user
+   * Get assignment history for a user - Now using GraphQL
    */
   static async getAssignmentHistory(userId: string): Promise<Array<{
     id: string;
@@ -355,13 +449,34 @@ export class AssignmentAPI {
     reason?: string;
   }>> {
     try {
-      const response = await apiClient.get(`/assignments/history/${userId}`);
-      return response.data.map((item: any) => ({
-        ...item,
-        changedAt: new Date(item.changedAt)
+      const response = await GraphQLAssignmentService.getAssignmentHistory(userId);
+      
+      if (!response.success) {
+        console.warn('Failed to get assignment history via GraphQL:', response.message);
+        return [];
+      }
+
+      // Convert GraphQL history to legacy format
+      return response.data.map(history => ({
+        id: history.id,
+        userId: history.userId,
+        assignmentType: history.action,
+        previousAssignments: [
+          ...(history.previousAssignments.companyId ? [history.previousAssignments.companyId] : []),
+          ...(history.previousAssignments.estateIds || []),
+          ...(history.previousAssignments.divisionIds || [])
+        ],
+        newAssignments: [
+          ...(history.newAssignments.companyId ? [history.newAssignments.companyId] : []),
+          ...(history.newAssignments.estateIds || []),
+          ...(history.newAssignments.divisionIds || [])
+        ],
+        changedBy: history.changedBy.username,
+        changedAt: new Date(history.createdAt),
+        reason: history.reason
       }));
     } catch (error) {
-      console.warn('Assignment history endpoint not available');
+      console.error('Error fetching assignment history via GraphQL:', error);
       return [];
     }
   }

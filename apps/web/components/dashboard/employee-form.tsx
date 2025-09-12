@@ -16,8 +16,7 @@ import { format } from 'date-fns';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
-import { Employee, CreateEmployeeRequest, UpdateEmployeeRequest, EMPLOYEE_TYPE_LABELS } from '@/lib/api/employee-api';
-import { EmployeeType } from '@prisma/client';
+import { Employee, CreateEmployeeRequest, UpdateEmployeeRequest, EmployeeType, EMPLOYEE_TYPE_LABELS } from '@/lib/api/employee-api';
 
 // Form validation schema
 const employeeFormSchema = z.object({

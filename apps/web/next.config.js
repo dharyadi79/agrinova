@@ -68,8 +68,8 @@ const nextConfig = {
     optimizeCss: true,
   },
   
-  // Server external packages
-  serverExternalPackages: ['@prisma/client'],
+  // Server external packages (removed @prisma/client as it's not used in frontend)
+  serverExternalPackages: [],
   
   // Webpack fallback (for production builds if needed)
   webpack: (config, { buildId, dev, isServer, defaultLoaders, webpack }) => {

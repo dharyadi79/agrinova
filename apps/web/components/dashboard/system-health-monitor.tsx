@@ -154,28 +154,62 @@ interface SystemHealthMonitorProps {
   autoRefresh?: boolean;
   refreshInterval?: number;
   className?: string;
+  enableSmartPolling?: boolean;
 }
 
 export function SystemHealthMonitor({
   data,
   onRefresh,
-  autoRefresh = true,
-  refreshInterval = 30000,
-  className = ""
+  autoRefresh = false, // Changed to false by default
+  refreshInterval = 60000, // Increased to 60 seconds
+  className = "",
+  enableSmartPolling = true
 }: SystemHealthMonitorProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
   
+  // Smart polling with better performance
   useEffect(() => {
-    if (!autoRefresh || !onRefresh) return;
+    if (!autoRefresh || !onRefresh || !enableSmartPolling) return;
     
-    const interval = setInterval(() => {
-      onRefresh();
-      setLastRefresh(new Date());
-    }, refreshInterval);
+    // Only refresh if tab is visible and online
+    const shouldRefresh = () => {
+      return !document.hidden && navigator.onLine;
+    };
     
-    return () => clearInterval(interval);
-  }, [autoRefresh, onRefresh, refreshInterval]);
+    const performRefresh = () => {
+      if (shouldRefresh()) {
+        onRefresh();
+        setLastRefresh(new Date());
+      }
+    };
+    
+    // Set up intelligent interval
+    const interval = setInterval(performRefresh, refreshInterval);
+    
+    // Handle visibility change - refresh when tab becomes visible
+    const handleVisibilityChange = () => {
+      if (!document.hidden && shouldRefresh()) {
+        performRefresh();
+      }
+    };
+    
+    // Handle online/offline status
+    const handleOnlineStatus = () => {
+      if (navigator.onLine && shouldRefresh()) {
+        performRefresh();
+      }
+    };
+    
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnlineStatus);
+    
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleOnlineStatus);
+    };
+  }, [autoRefresh, onRefresh, refreshInterval, enableSmartPolling]);
   
   const handleManualRefresh = async () => {
     if (!onRefresh || refreshing) return;
@@ -256,10 +290,18 @@ export function SystemHealthMonitor({
       {/* Header */}
       <div className="flex justify-between items-center">
         <div>
-          <h2 className="text-2xl font-bold text-gray-900">System Health Monitor</h2>
-          <p className="text-gray-600">
-            Last updated: {lastRefresh.toLocaleString('id-ID')}
-          </p>
+          <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">System Health Monitor</h2>
+          <div className="flex items-center gap-4 mt-1">
+            <p className="text-gray-600 dark:text-gray-400">
+              Last updated: {lastRefresh.toLocaleString('id-ID')}
+            </p>
+            {enableSmartPolling && autoRefresh && (
+              <Badge variant="outline" className="flex items-center gap-1">
+                <Activity className="h-3 w-3 animate-pulse text-green-600" />
+                <span className="text-xs">Smart Polling Active</span>
+              </Badge>
+            )}
+          </div>
         </div>
         
         <div className="flex items-center space-x-4">
@@ -277,7 +319,7 @@ export function SystemHealthMonitor({
             size="sm"
           >
             <RefreshCw className={`h-4 w-4 mr-1 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
+            {refreshing ? 'Refreshing...' : 'Refresh'}
           </Button>
         </div>
       </div>
@@ -365,65 +407,6 @@ export function SystemHealthMonitor({
 
       {/* Service Status */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center space-x-2">
-              <Database className="h-5 w-5" />
-              <span>Database Health</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex justify-between items-center">
-              <span className="text-sm font-medium">Connection Status</span>
-              <Badge className={getStatusColor(data.database.status)}>
-                {React.createElement(getStatusIcon(data.database.status), {
-                  className: "h-3 w-3 mr-1"
-                })}
-                {data.database.status}
-              </Badge>
-            </div>
-            
-            <div className="space-y-2">
-              <div className="flex justify-between text-sm">
-                <span>Active Connections</span>
-                <span className="font-medium">
-                  {data.database.connectionPool.active}/{data.database.connectionPool.max}
-                </span>
-              </div>
-              <div className="w-full bg-gray-200 rounded-full h-2">
-                <div 
-                  className="bg-blue-600 h-2 rounded-full" 
-                  style={{ 
-                    width: `${(data.database.connectionPool.active / data.database.connectionPool.max) * 100}%` 
-                  }}
-                />
-              </div>
-            </div>
-            
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <div>
-                <span className="text-gray-600">Avg Response</span>
-                <div className="font-medium">{data.database.queryMetrics.avgResponseTime}ms</div>
-              </div>
-              <div>
-                <span className="text-gray-600">Error Rate</span>
-                <div className="font-medium">{data.database.queryMetrics.errorRate.toFixed(2)}%</div>
-              </div>
-              <div>
-                <span className="text-gray-600">Storage Used</span>
-                <div className="font-medium">
-                  {formatBytes(data.database.storage.used)} / {formatBytes(data.database.storage.total)}
-                </div>
-              </div>
-              <div>
-                <span className="text-gray-600">Growth Rate</span>
-                <div className={`font-medium ${getTrendColor(data.database.storage.growth, { good: 5, warning: 10 })}`}>
-                  {data.database.storage.growth.toFixed(1)}%/month
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
 
         <Card>
           <CardHeader>

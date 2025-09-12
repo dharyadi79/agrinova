@@ -17,6 +17,9 @@ module.exports = {
       },
     },
     extend: {
+      screens: {
+        'xs': '475px',  // Custom extra small breakpoint for mobile-first responsive design
+      },
       colors: {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",

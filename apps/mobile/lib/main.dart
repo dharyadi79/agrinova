@@ -3,174 +3,101 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:hydrated_bloc/hydrated_bloc.dart';
-import 'package:path_provider/path_provider.dart';
 
-import 'app/app.dart';
-import 'core/di/dependency_injection.dart';
 import 'core/config/app_config.dart';
-import 'core/services/notification_service.dart';
-import 'core/services/database_service.dart';
-import 'core/services/sync_service.dart';
-import 'core/utils/logger.dart';
-import 'firebase_options.dart';
-
-// Background message handler
-@pragma('vm:entry-point')
-Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  AppLogger.info('Background message received: ${message.messageId}');
-}
+import 'core/di/service_locator.dart';
+import 'core/services/config_service.dart';
+import 'core/services/auth_service.dart';
+import 'core/constants/api_constants.dart';
+import 'features/auth/presentation/blocs/auth_bloc.dart';
+import 'core/theme/app_theme.dart';
+import 'core/routes/app_routes.dart';
+import 'features/auth/presentation/pages/auth_wrapper.dart';
+import 'shared/widgets/app_bloc_observer.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  
+  // Initialize Firebase
+  await Firebase.initializeApp();
+  
+  // Initialize Hive for local storage
+  await Hive.initFlutter();
+  
+  // Initialize configuration service
+  print('🚀 Initializing Agrinova Mobile App...');
+  await _initializeConfiguration();
+  
+  // Initialize dependency injection
+  await ServiceLocator.initialize();
+  
+  // Set preferred orientations
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+    DeviceOrientation.portraitDown,
+  ]);
+  
+  // Set BLoC observer for debugging
+  Bloc.observer = AppBlocObserver();
+  
+  runApp(const AgrinovaApp());
+}
 
-  // Initialize logger
-  AppLogger.init();
-
+/// Initialize configuration service
+Future<void> _initializeConfiguration() async {
   try {
-    // Set preferred orientations
-    await SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.portraitDown,
-    ]);
-
-    // Initialize Firebase
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-
-    // Set background message handler
-    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-
-    // Initialize Hive for local storage
-    await Hive.initFlutter();
-
-    // Initialize HydratedBloc storage
-    final storage = await HydratedStorage.build(
-      storageDirectory: await getApplicationDocumentsDirectory(),
-    );
-    HydratedBloc.storage = storage;
-
-    // Initialize app configuration
-    await AppConfig.init();
-
-    // Initialize dependency injection
-    await DependencyInjection.init();
-
-    // Initialize local database
-    final databaseService = DependencyInjection.get<DatabaseService>();
-    await databaseService.initialize();
-
-    // Initialize notification service
-    final notificationService = DependencyInjection.get<NotificationService>();
-    await notificationService.initialize();
-
-    // Initialize sync service
-    final syncService = DependencyInjection.get<SyncService>();
-    await syncService.initialize();
-
-    AppLogger.info('App initialization completed successfully');
-
-    runApp(
-      MultiBlocProvider(
-        providers: DependencyInjection.getBlocProviders(),
-        child: const AgrinovaApp(),
-      ),
-    );
-  } catch (error, stackTrace) {
-    AppLogger.error('Failed to initialize app', error, stackTrace);
+    print('🔧 Starting configuration initialization...');
     
-    // Run minimal app with error screen
-    runApp(
-      MaterialApp(
-        home: AppInitializationErrorScreen(error: error.toString()),
-      ),
-    );
+    // Initialize ConfigService (manual configuration only)
+    final config = await ConfigService.initialize();
+    
+    // Update ApiConstants with configuration
+    print('📡 Setting ApiConstants base URL from: ${ApiConstants.baseUrl}');
+    ApiConstants.setBaseUrl(config.baseUrl);
+    print('📡 ApiConstants base URL updated to: ${ApiConstants.baseUrl}');
+    
+    print('✅ Configuration initialization completed');
+    print('   Environment: ${config.environment.name}');
+    print('   Base URL: ${config.baseUrl}');
+    print('   Configuration Mode: Manual Only');
+    print('   Online Status: ${config.isOnline ? 'Connected' : 'Offline'}');
+    
+    // Add a small delay to ensure config is fully propagated
+    await Future.delayed(const Duration(milliseconds: 100));
+    
+  } catch (e) {
+    print('❌ Configuration initialization failed: $e');
+    print('🔄 Using fallback configuration...');
+    
+    // Fallback to default configuration
+    ApiConstants.resetBaseUrl();
+    print('📡 ApiConstants reset to fallback: ${ApiConstants.baseUrl}');
   }
 }
 
-class AppInitializationErrorScreen extends StatelessWidget {
-  final String error;
-
-  const AppInitializationErrorScreen({
-    Key? key,
-    required this.error,
-  }) : super(key: key);
+class AgrinovaApp extends StatelessWidget {
+  const AgrinovaApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.red.shade50,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.error_outline,
-                size: 80,
-                color: Colors.red.shade400,
-              ),
-              const SizedBox(height: 24),
-              Text(
-                'Gagal Memulai Aplikasi',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.red.shade700,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Terjadi kesalahan saat memulai aplikasi. Silakan restart aplikasi atau hubungi tim IT.',
-                style: TextStyle(
-                  fontSize: 16,
-                  color: Colors.red.shade600,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 24),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.red.shade100,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  'Error: $error',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontFamily: 'monospace',
-                    color: Colors.red.shade800,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 32),
-              ElevatedButton(
-                onPressed: () {
-                  // Restart app by exiting (user can reopen)
-                  SystemNavigator.pop();
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red.shade600,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 32,
-                    vertical: 16,
-                  ),
-                ),
-                child: const Text(
-                  'Keluar Aplikasi',
-                  style: TextStyle(fontSize: 16),
-                ),
-              ),
-            ],
-          ),
-        ),
+    return BlocProvider(
+      create: (context) => ServiceLocator.get<AuthBloc>()..add(const AuthCheckRequested()),
+      child: MaterialApp(
+        title: AppConfig.appName,
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        themeMode: ThemeMode.system,
+        home: const AuthWrapper(),
+        onGenerateRoute: AppRoutes.generateRoute,
+        builder: (context, child) {
+          return MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(1.0),
+            ),
+            child: child!,
+          );
+        },
       ),
     );
   }

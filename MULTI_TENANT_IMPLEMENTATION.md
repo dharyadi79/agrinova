@@ -307,7 +307,7 @@ Company → Estate → Divisi → Block
 ## 📚 Documentation References
 
 ### Key Files
-- `/infra/prisma/schema.prisma` - Database schema
+- `/apps/api/prisma/schema.prisma` - Database schema
 - `/apps/web/types/auth.ts` - Type definitions
 - `/apps/web/lib/auth/permissions.ts` - Permission system
 - `/apps/web/lib/data/mock-company-data.ts` - Mock data service

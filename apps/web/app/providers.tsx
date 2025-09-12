@@ -4,9 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { ThemeProvider } from '@/components/providers/theme-provider';
-import { SocketProvider } from '@/lib/socket/socket-provider';
+import { PureWebSocketProvider } from '@/lib/socket/pure-websocket-provider';
 import { AuthProvider } from '@/lib/auth/auth-provider';
 import { NotificationProvider } from '@/lib/notifications/notification-provider';
+import { GraphQLProvider } from '@/lib/apollo/provider';
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -30,13 +31,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <SocketProvider>
-            <NotificationProvider>
-              {children}
-            </NotificationProvider>
-          </SocketProvider>
-        </AuthProvider>
+        <GraphQLProvider>
+          <AuthProvider>
+            <PureWebSocketProvider>
+              <NotificationProvider>
+                {children}
+              </NotificationProvider>
+            </PureWebSocketProvider>
+          </AuthProvider>
+        </GraphQLProvider>
       </QueryClientProvider>
     </ThemeProvider>
   );

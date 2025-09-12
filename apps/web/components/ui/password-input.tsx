@@ -28,15 +28,15 @@ const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
           type="button"
           variant="ghost"
           size="sm"
-          className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+          className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent min-w-[44px] sm:min-w-[36px] touch-manipulation"
           onClick={() => setShowPassword(!showPassword)}
           disabled={props.disabled}
           tabIndex={-1}
         >
           {showPassword ? (
-            <EyeOff className="h-4 w-4 text-muted-foreground" />
+            <EyeOff className="h-4 w-4 sm:h-4 sm:w-4 text-muted-foreground" />
           ) : (
-            <Eye className="h-4 w-4 text-muted-foreground" />
+            <Eye className="h-4 w-4 sm:h-4 sm:w-4 text-muted-foreground" />
           )}
           <span className="sr-only">
             {showPassword ? 'Sembunyikan password' : 'Tampilkan password'}

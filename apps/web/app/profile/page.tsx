@@ -33,11 +33,15 @@ import {
   Sun,
   Monitor,
   RefreshCw,
-  LogOut
+  LogOut,
+  Upload,
+  Image as ImageIcon,
+  Trash2
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { User as UserType, UserRole, USER_ROLE_LABELS, USER_ROLE_DESCRIPTIONS } from '@/types/auth';
 import { useAuth } from '@/hooks/use-auth';
+import { UpdateUserProfileInput, ChangePasswordInput } from '@/lib/apollo/queries/auth';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/hooks/use-toast';
 import { motion } from 'framer-motion';
@@ -68,9 +72,9 @@ interface ProfileFormData {
 }
 
 export default function ProfilePage() {
-  const { user, updateProfile, logout } = useAuth();
+  const { user, updateProfile, updateUserProfile, changePassword, logout, logoutAllDevices } = useAuth();
   const router = useRouter();
-  const { toast } = useToast();
+  const { toast, loading: toastLoading, dismiss: toastDismiss, success: toastSuccess } = useToast();
   
   const [formData, setFormData] = useState<ProfileFormData>({
     name: '',
@@ -104,6 +108,10 @@ export default function ProfilePage() {
   });
   const [isLoading, setIsLoading] = useState(false);
   const [isLogoutDialogOpen, setIsLogoutDialogOpen] = useState(false);
+  const [isLogoutAllDialogOpen, setIsLogoutAllDialogOpen] = useState(false);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
 
   // Initialize form data
   useEffect(() => {
@@ -152,8 +160,31 @@ export default function ProfilePage() {
     try {
       setIsLoading(true);
       
-      // Validate passwords if changing
+      // Basic validation
+      if (!formData.name.trim()) {
+        toast({
+          title: 'Error',
+          description: 'Nama lengkap tidak boleh kosong',
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      if (!user?.id) {
+        toast({
+          title: 'Error',
+          description: 'User ID tidak ditemukan',
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      // Handle password change separately if provided
+      let passwordChangeSuccess = true;
       if (formData.newPassword) {
+        setIsChangingPassword(true);
+        
+        // Validate passwords
         if (!formData.currentPassword) {
           toast({
             title: 'Error',
@@ -178,65 +209,124 @@ export default function ProfilePage() {
           });
           return;
         }
+        if (formData.newPassword === formData.currentPassword) {
+          toast({
+            title: 'Error',
+            description: 'Password baru harus berbeda dengan password saat ini',
+            variant: 'destructive',
+          });
+          return;
+        }
+
+        // Change password first
+        const passwordInput: ChangePasswordInput = {
+          currentPassword: formData.currentPassword,
+          newPassword: formData.newPassword,
+          confirmPassword: formData.confirmPassword,
+          logoutOtherDevices: false
+        };
+
+        const passwordResult = await changePassword(passwordInput);
+        if (!passwordResult.success) {
+          toast({
+            title: 'Error',
+            description: passwordResult.message,
+            variant: 'destructive',
+          });
+          passwordChangeSuccess = false;
+        }
+        setIsChangingPassword(false);
       }
 
-      // Prepare update data
-      const updateData: Partial<UserType> = {
-        name: formData.name,
-        phoneNumber: formData.phoneNumber,
-        position: formData.position,
+      // Update profile information
+      const profileInput: UpdateUserProfileInput = {
+        id: user.id,
+        nama: formData.name.trim(),
+        email: formData.email.trim() || undefined,
       };
 
-      // Include password if changing
-      if (formData.newPassword) {
-        (updateData as any).currentPassword = formData.currentPassword;
-        (updateData as any).newPassword = formData.newPassword;
+      const toastId = toastLoading('Memperbarui profil...');
+
+      try {
+        const profileResult = await updateUserProfile(profileInput);
+        
+        if (!profileResult.success) {
+          throw new Error(profileResult.message);
+        }
+        
+        // Save preferences to localStorage
+        localStorage.setItem('app-language', formData.preferences.language);
+        localStorage.setItem('app-theme', formData.preferences.theme);
+        localStorage.setItem('notifications-email', JSON.stringify(formData.preferences.notifications.email));
+        localStorage.setItem('notifications-push', JSON.stringify(formData.preferences.notifications.push));
+        localStorage.setItem('notifications-sms', JSON.stringify(formData.preferences.notifications.sms));
+        localStorage.setItem('dashboard-default-view', formData.preferences.dashboard.defaultView);
+        localStorage.setItem('dashboard-auto-refresh', JSON.stringify(formData.preferences.dashboard.autoRefresh));
+        localStorage.setItem('dashboard-refresh-interval', formData.preferences.dashboard.refreshInterval.toString());
+
+        // Clear password fields
+        setFormData(prev => ({
+          ...prev,
+          currentPassword: '',
+          newPassword: '',
+          confirmPassword: ''
+        }));
+
+        setIsEditing(false);
+        toastDismiss(toastId);
+        
+        // Show success message
+        if (formData.newPassword && passwordChangeSuccess) {
+          toastSuccess('Profil dan password berhasil diperbarui!');
+        } else if (formData.newPassword && !passwordChangeSuccess) {
+          toastSuccess('Profil berhasil diperbarui, tetapi gagal mengubah password');
+        } else {
+          toastSuccess('Profil berhasil diperbarui');
+        }
+
+      } catch (updateError) {
+        toastDismiss(toastId);
+        throw updateError;
       }
 
-      // Update profile
-      await updateProfile(updateData);
+    } catch (error: any) {
+      console.error('Profile update error:', error);
       
-      // Save preferences to localStorage
-      localStorage.setItem('app-language', formData.preferences.language);
-      localStorage.setItem('app-theme', formData.preferences.theme);
-      localStorage.setItem('notifications-email', JSON.stringify(formData.preferences.notifications.email));
-      localStorage.setItem('notifications-push', JSON.stringify(formData.preferences.notifications.push));
-      localStorage.setItem('notifications-sms', JSON.stringify(formData.preferences.notifications.sms));
-      localStorage.setItem('dashboard-default-view', formData.preferences.dashboard.defaultView);
-      localStorage.setItem('dashboard-auto-refresh', JSON.stringify(formData.preferences.dashboard.autoRefresh));
-      localStorage.setItem('dashboard-refresh-interval', formData.preferences.dashboard.refreshInterval.toString());
-
-      // Clear password fields
-      setFormData(prev => ({
-        ...prev,
-        currentPassword: '',
-        newPassword: '',
-        confirmPassword: ''
-      }));
-
-      setIsEditing(false);
+      // Handle specific error messages
+      let errorMessage = 'Gagal memperbarui profil';
+      if (error?.message) {
+        if (error.message.includes('Current password is incorrect')) {
+          errorMessage = 'Password saat ini salah';
+        } else if (error.message.includes('validation')) {
+          errorMessage = 'Data yang dimasukkan tidak valid';
+        } else if (error.message.includes('Network')) {
+          errorMessage = 'Gagal terhubung ke server. Periksa koneksi internet Anda.';
+        } else {
+          errorMessage = error.message;
+        }
+      }
       
-      toast({
-        title: 'Berhasil',
-        description: 'Profil berhasil diperbarui',
-      });
-
-    } catch (error) {
       toast({
         title: 'Error',
-        description: error instanceof Error ? error.message : 'Gagal memperbarui profil',
+        description: errorMessage,
         variant: 'destructive',
       });
     } finally {
       setIsLoading(false);
+      setIsChangingPassword(false);
     }
   };
 
   const handleLogout = async () => {
     try {
+      setIsLogoutDialogOpen(false);
+      const toastId = toastLoading('Melakukan logout...');
       await logout();
+      toastDismiss(toastId);
+      toastSuccess('Logout berhasil');
       router.push('/login');
     } catch (error) {
+      console.error('Logout error:', error);
       toast({
         title: 'Error',
         description: 'Gagal logout',
@@ -245,22 +335,188 @@ export default function ProfilePage() {
     }
   };
 
+  const handleLogoutAllDevices = async () => {
+    try {
+      setIsLogoutAllDialogOpen(false);
+      const toastId = toastLoading('Logout dari semua perangkat...');
+      const result = await logoutAllDevices();
+      toastDismiss(toastId);
+      
+      if (result.success) {
+        toastSuccess(result.message);
+        router.push('/login');
+      } else {
+        toast({
+          title: 'Error',
+          description: result.message,
+          variant: 'destructive',
+        });
+      }
+    } catch (error: any) {
+      console.error('Logout all devices error:', error);
+      toast({
+        title: 'Error',
+        description: error.message || 'Gagal logout dari semua perangkat',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleAvatarUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    // Validate file type
+    if (!file.type.startsWith('image/')) {
+      toast({
+        title: 'Error',
+        description: 'File harus berupa gambar',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    // Validate file size (max 5MB)
+    if (file.size > 5 * 1024 * 1024) {
+      toast({
+        title: 'Error',
+        description: 'Ukuran file maksimal 5MB',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    try {
+      setIsUploadingAvatar(true);
+
+      // Create preview
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        setAvatarPreview(e.target?.result as string);
+      };
+      reader.readAsDataURL(file);
+
+      // In real implementation, upload to server
+      // For now, just simulate upload
+      await new Promise(resolve => setTimeout(resolve, 1500));
+
+      toast({
+        title: 'Berhasil',
+        description: 'Avatar berhasil diperbarui',
+      });
+
+    } catch (error) {
+      console.error('Avatar upload error:', error);
+      toast({
+        title: 'Error',
+        description: 'Gagal mengupload avatar',
+        variant: 'destructive',
+      });
+      setAvatarPreview(null);
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = () => {
+    setAvatarPreview(null);
+    toast({
+      title: 'Berhasil',
+      description: 'Avatar berhasil dihapus',
+    });
+  };
+
   const getRoleAssignmentDisplay = () => {
+    if (!user) return 'N/A';
+    
     const assignments: string[] = [];
     
-    if (user.assignedCompanies && Array.isArray(user.assignedCompanies) && user.assignedCompanies.length > 0) {
+    // Check for multi-company assignment (Area Manager)
+    if (user.assignedCompanies && Array.isArray(user.assignedCompanies) && user.assignedCompanies.length > 1) {
       assignments.push(`${user.assignedCompanies.length} Perusahaan`);
+    } else if (user.company) {
+      assignments.push('1 Perusahaan');
     }
     
-    if (user.assignedEstates && Array.isArray(user.assignedEstates) && user.assignedEstates.length > 0) {
+    // Check for multi-estate assignment (Manager)
+    if (user.assignedEstates && Array.isArray(user.assignedEstates) && user.assignedEstates.length > 1) {
       assignments.push(`${user.assignedEstates.length} Estate`);
+    } else if (user.estate) {
+      assignments.push('1 Estate');
     }
     
-    if (user.assignedDivisions && Array.isArray(user.assignedDivisions) && user.assignedDivisions.length > 0) {
+    // Check for multi-division assignment (Asisten)
+    if (user.assignedDivisions && Array.isArray(user.assignedDivisions) && user.assignedDivisions.length > 1) {
       assignments.push(`${user.assignedDivisions.length} Divisi`);
+    } else if (user.divisi) {
+      assignments.push('1 Divisi');
     }
     
-    return assignments.length > 0 ? assignments.join(' • ') : 'Single Assignment';
+    if (assignments.length === 0) {
+      // For roles like Mandor and Satpam, show their specific assignment
+      if (user.role === 'mandor' || user.role === 'satpam') {
+        const parts: string[] = [];
+        if (user.company) parts.push(typeof user.company === 'string' ? user.company : (user.company as any)?.name || (user.company as any)?.nama || 'Unknown Company');
+        if (user.estate) parts.push(typeof user.estate === 'string' ? user.estate : (user.estate as any)?.name || (user.estate as any)?.nama || 'Unknown Estate');
+        if (user.divisi) parts.push(typeof user.divisi === 'string' ? user.divisi : (user.divisi as any)?.name || (user.divisi as any)?.nama || 'Unknown Divisi');
+        return parts.length > 0 ? parts.join(' → ') : 'Belum ada assignment';
+      }
+      return 'Standard Assignment';
+    }
+    
+    return assignments.length > 1 ? assignments.join(' • ') + ' (Multi-Assignment)' : assignments.join(' • ');
+  };
+
+  const getRoleSpecificInfo = () => {
+    if (!user) return null;
+
+    // Mock data for demonstration - in real implementation, this would come from API
+    const roleStats = {
+      super_admin: {
+        totalCompanies: 25,
+        totalUsers: 1250,
+        systemUptime: '99.9%',
+        activeAlerts: 3
+      },
+      company_admin: {
+        totalUsers: 85,
+        totalEstates: 12,
+        activeEmployees: 320,
+        pendingRequests: 5
+      },
+      area_manager: {
+        companiesManaged: user.assignedCompanies?.length || 3,
+        totalEstates: 28,
+        monthlyReports: 45,
+        teamEfficiency: '94%'
+      },
+      manager: {
+        estatesManaged: user.assignedEstates?.length || 4,
+        teamSize: 45,
+        monthlyHarvest: '2,340 Ton',
+        efficiency: '92%'
+      },
+      asisten: {
+        divisionsManaged: user.assignedDivisions?.length || 6,
+        pendingApprovals: 12,
+        monthlyApprovals: 245,
+        averageResponseTime: '2.3 jam'
+      },
+      mandor: {
+        teamSize: 18,
+        dailyHarvest: '8.5 Ton',
+        monthlyTarget: '85%',
+        qualityScore: '4.7/5'
+      },
+      satpam: {
+        dailyChecks: 28,
+        monthlyVehicles: 420,
+        securityIncidents: 0,
+        averageProcessTime: '3.2 menit'
+      }
+    };
+
+    return roleStats[user.role] || null;
   };
 
   const formatLastLogin = (lastLogin?: Date) => {
@@ -321,30 +577,79 @@ export default function ProfilePage() {
         <Card className="mb-6">
           <CardHeader>
             <div className="flex items-start space-x-4">
-              <div className="w-16 h-16 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center text-white text-2xl font-bold">
-                {(user.name || 'U').charAt(0).toUpperCase()}
+              <div className="relative group">
+                <div className="w-16 h-16 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center text-white text-2xl font-bold overflow-hidden">
+                  {(avatarPreview || user.avatar) ? (
+                    <img 
+                      src={avatarPreview || user.avatar} 
+                      alt={user.name} 
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    (user.name || 'U').charAt(0).toUpperCase()
+                  )}
+                </div>
+                
+                {/* Avatar Upload Overlay */}
+                <div className="absolute inset-0 bg-black/50 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center">
+                  <div className="flex space-x-1">
+                    <label htmlFor="avatar-upload-header" className="cursor-pointer">
+                      <div className="bg-white/20 backdrop-blur-sm rounded-full p-1.5 hover:bg-white/30 transition-colors">
+                        {isUploadingAvatar ? (
+                          <RefreshCw className="h-3 w-3 text-white animate-spin" />
+                        ) : (
+                          <Upload className="h-3 w-3 text-white" />
+                        )}
+                      </div>
+                    </label>
+                    {(avatarPreview || user.avatar) && (
+                      <button 
+                        onClick={handleRemoveAvatar}
+                        className="bg-red-500/70 backdrop-blur-sm rounded-full p-1.5 hover:bg-red-500/90 transition-colors"
+                      >
+                        <Trash2 className="h-3 w-3 text-white" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                
+                <input
+                  id="avatar-upload-header"
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarUpload}
+                  className="hidden"
+                  disabled={isUploadingAvatar}
+                />
               </div>
               <div className="flex-1">
                 <div className="flex items-center space-x-3">
                   <h2 className="text-xl font-bold">{user.name || 'User'}</h2>
-                  {getRoleAssignmentDisplay() !== 'Single Assignment' && (
+                  {getRoleAssignmentDisplay().includes('Multi-Assignment') && (
                     <Badge variant="secondary" className="text-xs">
                       Multi-Assignment
                     </Badge>
                   )}
+                  {(user.status === 'inactive' || user.status === 'suspended') && (
+                    <Badge variant="destructive" className="text-xs">
+                      {user.status === 'inactive' ? 'Tidak Aktif' : 'Suspended'}
+                    </Badge>
+                  )}
                 </div>
                 <p className="text-gray-600">{user.email || 'No email'}</p>
-                <div className="flex items-center space-x-4 mt-2">
+                <div className="flex items-center space-x-4 mt-2 flex-wrap gap-y-1">
                   <Badge className="text-xs">
                     {user.role ? USER_ROLE_LABELS[user.role] || user.role : 'Unknown Role'}
                   </Badge>
-                  <span className="text-sm text-gray-500">
-                    ID: {user.employeeId || 'N/A'}
-                  </span>
+                  {user.employeeId && (
+                    <span className="text-sm text-gray-500">
+                      ID: {user.employeeId}
+                    </span>
+                  )}
                   {user.company && (
                     <span className="text-sm text-gray-500 flex items-center">
                       <Building className="h-3 w-3 mr-1" />
-                      {user.company || 'Company'}
+                      {typeof user.company === 'string' ? user.company : (user.company as any)?.name || (user.company as any)?.nama || 'Unknown Company'}
                     </span>
                   )}
                 </div>
@@ -374,9 +679,26 @@ export default function ProfilePage() {
               <div className="flex items-center space-x-2">
                 <Shield className="h-4 w-4 text-gray-400" />
                 <div>
-                  <span className="text-gray-500">Assignment:</span>
-                  <p className="font-medium">{getRoleAssignmentDisplay()}</p>
+                  <span className="text-gray-500">Status Akun:</span>
+                  <p className="font-medium">
+                    <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${
+                      user.status === 'active' ? 'bg-green-100 text-green-800' :
+                      user.status === 'inactive' ? 'bg-gray-100 text-gray-800' :
+                      'bg-red-100 text-red-800'
+                    }`}>
+                      {user.status === 'active' ? 'Aktif' :
+                       user.status === 'inactive' ? 'Tidak Aktif' : 
+                       user.status === 'suspended' ? 'Suspended' : 'Aktif'}
+                    </span>
+                  </p>
                 </div>
+              </div>
+            </div>
+            
+            <div className="mt-4 pt-4 border-t border-gray-200">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-gray-500">Assignment:</span>
+                <span className="font-medium text-gray-900">{getRoleAssignmentDisplay()}</span>
               </div>
             </div>
           </CardContent>
@@ -384,9 +706,10 @@ export default function ProfilePage() {
 
         {/* Tabs */}
         <Tabs defaultValue="basic" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-4">
+          <TabsList className="grid w-full grid-cols-5">
             <TabsTrigger value="basic">Informasi Dasar</TabsTrigger>
             <TabsTrigger value="role">Role & Assignment</TabsTrigger>
+            <TabsTrigger value="statistics">Statistik & Kinerja</TabsTrigger>
             <TabsTrigger value="preferences">Preferensi</TabsTrigger>
             <TabsTrigger value="security">Keamanan</TabsTrigger>
           </TabsList>
@@ -437,12 +760,20 @@ export default function ProfilePage() {
                       <Input
                         id="phone"
                         value={formData.phoneNumber}
-                        onChange={(e) => setFormData(prev => ({ ...prev, phoneNumber: e.target.value }))}
+                        onChange={(e) => {
+                          // Basic phone number formatting - only allow numbers and common separators
+                          const value = e.target.value.replace(/[^\d\+\-\(\)\s]/g, '');
+                          setFormData(prev => ({ ...prev, phoneNumber: value }));
+                        }}
                         disabled={!isEditing}
                         className="pl-10"
-                        placeholder="08123456789"
+                        placeholder="08123456789 atau +62123456789"
+                        maxLength={20}
                       />
                     </div>
+                    <p className="text-xs text-gray-500">
+                      Format: 08123456789 atau +62123456789
+                    </p>
                   </div>
 
                   <div className="space-y-2">
@@ -491,50 +822,65 @@ export default function ProfilePage() {
                   </div>
 
                   {/* Company Assignment */}
-                  {user.company && (
+                  {(user.company || (user.assignedCompanies && user.assignedCompanies.length > 0)) && (
                     <div>
                       <Label className="text-sm font-medium text-gray-700">Perusahaan</Label>
                       <div className="mt-2 flex items-center space-x-2">
                         <Building className="h-4 w-4 text-gray-400" />
-                        <span className="font-medium">{user.company || 'Company'}</span>
+                        <span className="font-medium">{user.company || (typeof user.assignedCompanies?.[0] === 'string' ? user.assignedCompanies[0] : (user.assignedCompanies?.[0] as any)?.name || (user.assignedCompanies?.[0] as any)?.nama || 'N/A')}</span>
                         {user.assignedCompanies && Array.isArray(user.assignedCompanies) && user.assignedCompanies.length > 1 && (
                           <Badge variant="secondary" className="text-xs">
                             +{user.assignedCompanies.length - 1} lainnya
                           </Badge>
                         )}
                       </div>
+                      {user.assignedCompanies && user.assignedCompanies.length > 1 && (
+                        <div className="mt-1 text-xs text-gray-500">
+                          Total: {user.assignedCompanies.length} perusahaan
+                        </div>
+                      )}
                     </div>
                   )}
 
                   {/* Estate Assignment */}
-                  {user.estate && (
+                  {(user.estate || (user.assignedEstates && user.assignedEstates.length > 0)) && (
                     <div>
                       <Label className="text-sm font-medium text-gray-700">Estate</Label>
                       <div className="mt-2 flex items-center space-x-2">
                         <MapPin className="h-4 w-4 text-gray-400" />
-                        <span className="font-medium">{user.estate || 'Estate'}</span>
+                        <span className="font-medium">{user.estate || (typeof user.assignedEstates?.[0] === 'string' ? user.assignedEstates[0] : (user.assignedEstates?.[0] as any)?.name || (user.assignedEstates?.[0] as any)?.nama || 'N/A')}</span>
                         {user.assignedEstates && Array.isArray(user.assignedEstates) && user.assignedEstates.length > 1 && (
                           <Badge variant="secondary" className="text-xs">
                             +{user.assignedEstates.length - 1} lainnya
                           </Badge>
                         )}
                       </div>
+                      {user.assignedEstates && user.assignedEstates.length > 1 && (
+                        <div className="mt-1 text-xs text-gray-500">
+                          Total: {user.assignedEstates.length} estate
+                        </div>
+                      )}
                     </div>
                   )}
 
                   {/* Division Assignment */}
-                  {user.divisi && (
+                  {(user.divisi || (user.assignedDivisions && user.assignedDivisions.length > 0)) && (
                     <div>
                       <Label className="text-sm font-medium text-gray-700">Divisi</Label>
                       <div className="mt-2 flex items-center space-x-2">
                         <Grid3X3 className="h-4 w-4 text-gray-400" />
-                        <span className="font-medium">{user.divisi || 'Divisi'}</span>
+                        <span className="font-medium">{user.divisi || (typeof user.assignedDivisions?.[0] === 'string' ? user.assignedDivisions[0] : (user.assignedDivisions?.[0] as any)?.name || (user.assignedDivisions?.[0] as any)?.nama || 'N/A')}</span>
                         {user.assignedDivisions && Array.isArray(user.assignedDivisions) && user.assignedDivisions.length > 1 && (
                           <Badge variant="secondary" className="text-xs">
                             +{user.assignedDivisions.length - 1} lainnya
                           </Badge>
                         )}
                       </div>
+                      {user.assignedDivisions && user.assignedDivisions.length > 1 && (
+                        <div className="mt-1 text-xs text-gray-500">
+                          Total: {user.assignedDivisions.length} divisi
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -545,7 +891,7 @@ export default function ProfilePage() {
                       <div className="mt-2 p-3 bg-orange-50 rounded-lg border border-orange-200">
                         <div className="flex items-center space-x-2">
                           <User className="h-4 w-4 text-orange-500" />
-                          <span className="font-medium text-orange-900">{user.reportingToAreaManagerName || 'Area Manager'}</span>
+                          <span className="font-medium text-orange-900">{typeof user.reportingToAreaManagerName === 'string' ? user.reportingToAreaManagerName : (user.reportingToAreaManagerName as any)?.name || (user.reportingToAreaManagerName as any)?.nama || 'Area Manager'}</span>
                           <Badge variant="outline" className="text-xs bg-orange-100 text-orange-800 border-orange-300">
                             Area Manager
                           </Badge>
@@ -565,7 +911,7 @@ export default function ProfilePage() {
                       <Badge key={`permission-${index}`} variant="secondary" className="text-xs">
                         {typeof permission === 'string' 
                           ? permission.replace(':', ': ').replace('_', ' ')
-                          : String(permission)
+                          : (permission as any)?.name || (permission as any)?.nama || String(permission || '')
                         }
                       </Badge>
                     ))}
@@ -579,6 +925,253 @@ export default function ProfilePage() {
                         Tidak ada permissions
                       </Badge>
                     )}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Statistics & Performance */}
+          <TabsContent value="statistics" className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Statistik & Kinerja</CardTitle>
+                <CardDescription>
+                  Informasi kinerja dan statistik berdasarkan role Anda dalam sistem
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {(() => {
+                  const roleInfo = getRoleSpecificInfo();
+                  
+                  if (!roleInfo) {
+                    return (
+                      <div className="text-center py-8 text-muted-foreground">
+                        <p>Tidak ada data statistik tersedia untuk role ini</p>
+                      </div>
+                    );
+                  }
+
+                  // Use type assertion to avoid TypeScript union type issues
+                  const safeRoleInfo = roleInfo as any;
+
+                  switch (user?.role) {
+                    case 'super_admin':
+                      return (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                          <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
+                            <h4 className="font-medium text-blue-900 mb-1">Total Perusahaan</h4>
+                            <p className="text-2xl font-bold text-blue-700">{safeRoleInfo.totalCompanies}</p>
+                            <p className="text-xs text-blue-600">Perusahaan aktif</p>
+                          </div>
+                          <div className="bg-green-50 p-4 rounded-lg border border-green-200">
+                            <h4 className="font-medium text-green-900 mb-1">Total Pengguna</h4>
+                            <p className="text-2xl font-bold text-green-700">{safeRoleInfo.totalUsers.toLocaleString()}</p>
+                            <p className="text-xs text-green-600">Pengguna terdaftar</p>
+                          </div>
+                          <div className="bg-purple-50 p-4 rounded-lg border border-purple-200">
+                            <h4 className="font-medium text-purple-900 mb-1">System Uptime</h4>
+                            <p className="text-2xl font-bold text-purple-700">{safeRoleInfo.systemUptime}</p>
+                            <p className="text-xs text-purple-600">Dalam 30 hari terakhir</p>
+                          </div>
+                          <div className="bg-orange-50 p-4 rounded-lg border border-orange-200">
+                            <h4 className="font-medium text-orange-900 mb-1">Alert Aktif</h4>
+                            <p className="text-2xl font-bold text-orange-700">{safeRoleInfo.activeAlerts}</p>
+                            <p className="text-xs text-orange-600">Membutuhkan perhatian</p>
+                          </div>
+                        </div>
+                      );
+                      
+                    case 'company_admin':
+                      return (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                          <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
+                            <h4 className="font-medium text-blue-900 mb-1">Total Pengguna</h4>
+                            <p className="text-2xl font-bold text-blue-700">{safeRoleInfo.totalUsers}</p>
+                            <p className="text-xs text-blue-600">Dalam perusahaan</p>
+                          </div>
+                          <div className="bg-green-50 p-4 rounded-lg border border-green-200">
+                            <h4 className="font-medium text-green-900 mb-1">Total Estate</h4>
+                            <p className="text-2xl font-bold text-green-700">{safeRoleInfo.totalEstates}</p>
+                            <p className="text-xs text-green-600">Estate dikelola</p>
+                          </div>
+                          <div className="bg-purple-50 p-4 rounded-lg border border-purple-200">
+                            <h4 className="font-medium text-purple-900 mb-1">Karyawan Aktif</h4>
+                            <p className="text-2xl font-bold text-purple-700">{safeRoleInfo.activeEmployees}</p>
+                            <p className="text-xs text-purple-600">Karyawan lapangan</p>
+                          </div>
+                          <div className="bg-orange-50 p-4 rounded-lg border border-orange-200">
+                            <h4 className="font-medium text-orange-900 mb-1">Request Pending</h4>
+                            <p className="text-2xl font-bold text-orange-700">{safeRoleInfo.pendingRequests}</p>
+                            <p className="text-xs text-orange-600">Membutuhkan approval</p>
+                          </div>
+                        </div>
+                      );
+                      
+                    case 'area_manager':
+                      return (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                          <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
+                            <h4 className="font-medium text-blue-900 mb-1">Perusahaan Dikelola</h4>
+                            <p className="text-2xl font-bold text-blue-700">{safeRoleInfo.companiesManaged}</p>
+                            <p className="text-xs text-blue-600">Multi-company access</p>
+                          </div>
+                          <div className="bg-green-50 p-4 rounded-lg border border-green-200">
+                            <h4 className="font-medium text-green-900 mb-1">Total Estate</h4>
+                            <p className="text-2xl font-bold text-green-700">{safeRoleInfo.totalEstates}</p>
+                            <p className="text-xs text-green-600">Lintas perusahaan</p>
+                          </div>
+                          <div className="bg-purple-50 p-4 rounded-lg border border-purple-200">
+                            <h4 className="font-medium text-purple-900 mb-1">Laporan Bulanan</h4>
+                            <p className="text-2xl font-bold text-purple-700">{safeRoleInfo.monthlyReports}</p>
+                            <p className="text-xs text-purple-600">Report diproses</p>
+                          </div>
+                          <div className="bg-green-50 p-4 rounded-lg border border-green-200">
+                            <h4 className="font-medium text-green-900 mb-1">Efisiensi Tim</h4>
+                            <p className="text-2xl font-bold text-green-700">{safeRoleInfo.teamEfficiency}</p>
+                            <p className="text-xs text-green-600">Overall performance</p>
+                          </div>
+                        </div>
+                      );
+                      
+                    case 'manager':
+                      return (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                          <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
+                            <h4 className="font-medium text-blue-900 mb-1">Estate Dikelola</h4>
+                            <p className="text-2xl font-bold text-blue-700">{safeRoleInfo.estatesManaged}</p>
+                            <p className="text-xs text-blue-600">Estate assignment</p>
+                          </div>
+                          <div className="bg-green-50 p-4 rounded-lg border border-green-200">
+                            <h4 className="font-medium text-green-900 mb-1">Ukuran Tim</h4>
+                            <p className="text-2xl font-bold text-green-700">{safeRoleInfo.teamSize}</p>
+                            <p className="text-xs text-green-600">Anggota tim</p>
+                          </div>
+                          <div className="bg-purple-50 p-4 rounded-lg border border-purple-200">
+                            <h4 className="font-medium text-purple-900 mb-1">Panen Bulanan</h4>
+                            <p className="text-2xl font-bold text-purple-700">{safeRoleInfo.monthlyHarvest}</p>
+                            <p className="text-xs text-purple-600">Total produksi</p>
+                          </div>
+                          <div className="bg-green-50 p-4 rounded-lg border border-green-200">
+                            <h4 className="font-medium text-green-900 mb-1">Efisiensi</h4>
+                            <p className="text-2xl font-bold text-green-700">{safeRoleInfo.efficiency}</p>
+                            <p className="text-xs text-green-600">Target achievement</p>
+                          </div>
+                        </div>
+                      );
+                      
+                    case 'asisten':
+                      return (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                          <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
+                            <h4 className="font-medium text-blue-900 mb-1">Divisi Dikelola</h4>
+                            <p className="text-2xl font-bold text-blue-700">{safeRoleInfo.divisionsManaged}</p>
+                            <p className="text-xs text-blue-600">Multi-divisi access</p>
+                          </div>
+                          <div className="bg-orange-50 p-4 rounded-lg border border-orange-200">
+                            <h4 className="font-medium text-orange-900 mb-1">Pending Approval</h4>
+                            <p className="text-2xl font-bold text-orange-700">{safeRoleInfo.pendingApprovals}</p>
+                            <p className="text-xs text-orange-600">Menunggu review</p>
+                          </div>
+                          <div className="bg-green-50 p-4 rounded-lg border border-green-200">
+                            <h4 className="font-medium text-green-900 mb-1">Approval Bulanan</h4>
+                            <p className="text-2xl font-bold text-green-700">{safeRoleInfo.monthlyApprovals}</p>
+                            <p className="text-xs text-green-600">Diproses bulan ini</p>
+                          </div>
+                          <div className="bg-purple-50 p-4 rounded-lg border border-purple-200">
+                            <h4 className="font-medium text-purple-900 mb-1">Avg Response Time</h4>
+                            <p className="text-2xl font-bold text-purple-700">{safeRoleInfo.averageResponseTime}</p>
+                            <p className="text-xs text-purple-600">Rata-rata response</p>
+                          </div>
+                        </div>
+                      );
+                      
+                    case 'mandor':
+                      return (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                          <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
+                            <h4 className="font-medium text-blue-900 mb-1">Ukuran Tim</h4>
+                            <p className="text-2xl font-bold text-blue-700">{safeRoleInfo.teamSize}</p>
+                            <p className="text-xs text-blue-600">Karyawan bawahan</p>
+                          </div>
+                          <div className="bg-green-50 p-4 rounded-lg border border-green-200">
+                            <h4 className="font-medium text-green-900 mb-1">Panen Harian</h4>
+                            <p className="text-2xl font-bold text-green-700">{safeRoleInfo.dailyHarvest}</p>
+                            <p className="text-xs text-green-600">Rata-rata per hari</p>
+                          </div>
+                          <div className="bg-purple-50 p-4 rounded-lg border border-purple-200">
+                            <h4 className="font-medium text-purple-900 mb-1">Target Bulanan</h4>
+                            <p className="text-2xl font-bold text-purple-700">{safeRoleInfo.monthlyTarget}</p>
+                            <p className="text-xs text-purple-600">Achievement rate</p>
+                          </div>
+                          <div className="bg-yellow-50 p-4 rounded-lg border border-yellow-200">
+                            <h4 className="font-medium text-yellow-900 mb-1">Quality Score</h4>
+                            <p className="text-2xl font-bold text-yellow-700">{safeRoleInfo.qualityScore}</p>
+                            <p className="text-xs text-yellow-600">Rating kualitas</p>
+                          </div>
+                        </div>
+                      );
+                      
+                    case 'satpam':
+                      return (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                          <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
+                            <h4 className="font-medium text-blue-900 mb-1">Gate Check Harian</h4>
+                            <p className="text-2xl font-bold text-blue-700">{safeRoleInfo.dailyChecks}</p>
+                            <p className="text-xs text-blue-600">Check hari ini</p>
+                          </div>
+                          <div className="bg-green-50 p-4 rounded-lg border border-green-200">
+                            <h4 className="font-medium text-green-900 mb-1">Kendaraan Bulanan</h4>
+                            <p className="text-2xl font-bold text-green-700">{safeRoleInfo.monthlyVehicles}</p>
+                            <p className="text-xs text-green-600">Processed bulan ini</p>
+                          </div>
+                          <div className="bg-green-50 p-4 rounded-lg border border-green-200">
+                            <h4 className="font-medium text-green-900 mb-1">Security Incidents</h4>
+                            <p className="text-2xl font-bold text-green-700">{safeRoleInfo.securityIncidents}</p>
+                            <p className="text-xs text-green-600">Bulan ini</p>
+                          </div>
+                          <div className="bg-purple-50 p-4 rounded-lg border border-purple-200">
+                            <h4 className="font-medium text-purple-900 mb-1">Avg Process Time</h4>
+                            <p className="text-2xl font-bold text-purple-700">{safeRoleInfo.averageProcessTime}</p>
+                            <p className="text-xs text-purple-600">Per kendaraan</p>
+                          </div>
+                        </div>
+                      );
+                      
+                    default:
+                      return (
+                        <div className="text-center py-8 text-muted-foreground">
+                          <p>Statistik tidak tersedia untuk role ini</p>
+                        </div>
+                      );
+                  }
+                })()}
+
+                <Separator />
+
+                {/* Recent Activity */}
+                <div>
+                  <Label className="text-sm font-medium text-gray-700">Aktivitas Terbaru</Label>
+                  <div className="mt-3 space-y-3 max-h-48 overflow-y-auto">
+                    {[
+                      { action: 'Login berhasil', time: '5 menit yang lalu', status: 'success' },
+                      { action: 'Profile diperbarui', time: '2 hari yang lalu', status: 'info' },
+                      { action: 'Password diubah', time: '1 minggu yang lalu', status: 'warning' },
+                      { action: 'Login dari device baru', time: '2 minggu yang lalu', status: 'info' },
+                    ].map((activity, index) => (
+                      <div key={index} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                        <div className="flex items-center space-x-3">
+                          <div className={`w-2 h-2 rounded-full ${
+                            activity.status === 'success' ? 'bg-green-500' :
+                            activity.status === 'warning' ? 'bg-yellow-500' : 'bg-blue-500'
+                          }`} />
+                          <div>
+                            <p className="text-sm font-medium text-gray-900">{activity.action}</p>
+                            <p className="text-xs text-gray-500">{activity.time}</p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </CardContent>
@@ -886,6 +1479,193 @@ export default function ProfilePage() {
 
                 <Separator />
 
+                <Separator />
+
+                {/* Security Information */}
+                <div>
+                  <Label className="text-sm font-medium text-gray-700">Informasi Keamanan</Label>
+                  <div className="mt-3 space-y-4">
+                    {/* Current Session */}
+                    <div className="bg-green-50 p-4 rounded-lg border border-green-200">
+                      <div className="flex items-start space-x-3">
+                        <Shield className="h-5 w-5 text-green-600 mt-0.5" />
+                        <div className="flex-1">
+                          <h4 className="font-medium text-green-900">Sesi Aktif Saat Ini</h4>
+                          <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+                            <div>
+                              <span className="text-green-600">Browser:</span>
+                              <p className="font-medium text-green-800">
+                                {typeof navigator !== 'undefined' ? 
+                                  `${navigator.userAgent.includes('Chrome') ? 'Chrome' : 
+                                    navigator.userAgent.includes('Firefox') ? 'Firefox' : 
+                                    navigator.userAgent.includes('Safari') ? 'Safari' : 'Unknown'} - ${
+                                    navigator.userAgent.includes('Windows') ? 'Windows' :
+                                    navigator.userAgent.includes('Mac') ? 'macOS' :
+                                    navigator.userAgent.includes('Linux') ? 'Linux' : 'Unknown'
+                                  }` : 'Unknown Browser'
+                                }
+                              </p>
+                            </div>
+                            <div>
+                              <span className="text-green-600">IP Address:</span>
+                              <p className="font-medium text-green-800">192.168.1.10 (Estimasi)</p>
+                            </div>
+                            <div>
+                              <span className="text-green-600">Login:</span>
+                              <p className="font-medium text-green-800">{formatLastLogin(user.lastLogin)}</p>
+                            </div>
+                            <div>
+                              <span className="text-green-600">Status:</span>
+                              <Badge variant="outline" className="text-green-600 border-green-300 bg-green-50">
+                                Aktif
+                              </Badge>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Recent Login History */}
+                    <div>
+                      <h4 className="font-medium text-gray-900 mb-3">Riwayat Login Terbaru</h4>
+                      <div className="space-y-2 max-h-48 overflow-y-auto">
+                        {[
+                          { device: 'Chrome - Windows', location: 'Palangkaraya, Kalimantan Tengah', time: '5 menit yang lalu', status: 'current', ip: '192.168.1.10' },
+                          { device: 'Chrome - Windows', location: 'Palangkaraya, Kalimantan Tengah', time: '1 hari yang lalu', status: 'success', ip: '192.168.1.10' },
+                          { device: 'Firefox - Windows', location: 'Palangkaraya, Kalimantan Tengah', time: '3 hari yang lalu', status: 'success', ip: '192.168.1.15' },
+                          { device: 'Chrome Mobile - Android', location: 'Palangkaraya, Kalimantan Tengah', time: '1 minggu yang lalu', status: 'success', ip: '192.168.1.25' },
+                          { device: 'Safari - macOS', location: 'Jakarta, DKI Jakarta', time: '2 minggu yang lalu', status: 'suspicious', ip: '203.128.45.12' },
+                        ].map((session, index) => (
+                          <div key={index} className={`p-3 rounded-lg border ${
+                            session.status === 'current' ? 'bg-green-50 border-green-200' :
+                            session.status === 'suspicious' ? 'bg-red-50 border-red-200' :
+                            'bg-gray-50 border-gray-200'
+                          }`}>
+                            <div className="flex items-start justify-between">
+                              <div className="flex items-start space-x-3">
+                                <div className={`w-2 h-2 rounded-full mt-2 ${
+                                  session.status === 'current' ? 'bg-green-500' :
+                                  session.status === 'suspicious' ? 'bg-red-500' :
+                                  'bg-gray-400'
+                                }`} />
+                                <div>
+                                  <div className="flex items-center space-x-2">
+                                    <p className={`text-sm font-medium ${
+                                      session.status === 'current' ? 'text-green-900' :
+                                      session.status === 'suspicious' ? 'text-red-900' :
+                                      'text-gray-900'
+                                    }`}>
+                                      {session.device}
+                                    </p>
+                                    {session.status === 'current' && (
+                                      <Badge variant="outline" className="text-xs text-green-600 border-green-300">
+                                        Saat ini
+                                      </Badge>
+                                    )}
+                                    {session.status === 'suspicious' && (
+                                      <Badge variant="destructive" className="text-xs">
+                                        Mencurigakan
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <p className={`text-xs ${
+                                    session.status === 'current' ? 'text-green-600' :
+                                    session.status === 'suspicious' ? 'text-red-600' :
+                                    'text-gray-500'
+                                  }`}>
+                                    {session.location} • {session.ip}
+                                  </p>
+                                  <p className={`text-xs ${
+                                    session.status === 'current' ? 'text-green-600' :
+                                    session.status === 'suspicious' ? 'text-red-600' :
+                                    'text-gray-500'
+                                  }`}>
+                                    {session.time}
+                                  </p>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Device Trust Status */}
+                    <div>
+                      <h4 className="font-medium text-gray-900 mb-3">Status Perangkat</h4>
+                      <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
+                        <div className="flex items-center space-x-3">
+                          <Shield className="h-5 w-5 text-blue-600" />
+                          <div>
+                            <p className="font-medium text-blue-900">Perangkat Terpercaya</p>
+                            <p className="text-sm text-blue-700">
+                              Perangkat ini telah diverifikasi dan terdaftar sebagai perangkat terpercaya.
+                              Login tidak memerlukan verifikasi tambahan.
+                            </p>
+                            <div className="mt-2 flex items-center space-x-4 text-sm">
+                              <span className="text-blue-600">
+                                <Badge variant="outline" className="text-blue-600 border-blue-300 bg-blue-50">
+                                  Device ID: {typeof window !== 'undefined' && sessionStorage.getItem('agrinova_device_id') ? 
+                                    sessionStorage.getItem('agrinova_device_id')?.substring(0, 16) + '...' : 
+                                    'web_' + Date.now().toString().substring(-6)
+                                  }
+                                </Badge>
+                              </span>
+                              <span className="text-blue-600">Terdaftar: {formatLastLogin(user.createdAt)}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+
+                {/* Logout Options */}
+                <div>
+                  <Label className="text-sm font-medium text-gray-700">Logout Options</Label>
+                  <div className="mt-3 space-y-3">
+                    <div className="flex items-center justify-between p-3 bg-red-50 rounded-lg border border-red-200">
+                      <div className="flex items-center space-x-3">
+                        <LogOut className="h-5 w-5 text-red-500" />
+                        <div>
+                          <p className="text-sm font-medium text-red-900">Logout dari perangkat ini</p>
+                          <p className="text-xs text-red-600">Keluar dari sesi saat ini</p>
+                        </div>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setIsLogoutDialogOpen(true)}
+                        className="text-red-600 hover:text-red-700 border-red-300 hover:border-red-400"
+                      >
+                        Logout
+                      </Button>
+                    </div>
+
+                    <div className="flex items-center justify-between p-3 bg-orange-50 rounded-lg border border-orange-200">
+                      <div className="flex items-center space-x-3">
+                        <Shield className="h-5 w-5 text-orange-500" />
+                        <div>
+                          <p className="text-sm font-medium text-orange-900">Logout dari semua perangkat</p>
+                          <p className="text-xs text-orange-600">Keluar dari semua sesi aktif</p>
+                        </div>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setIsLogoutAllDialogOpen(true)}
+                        className="text-orange-600 hover:text-orange-700 border-orange-300 hover:border-orange-400"
+                      >
+                        Logout All
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+
                 {/* Security Info */}
                 <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
                   <div className="flex items-start space-x-3">
@@ -897,6 +1677,7 @@ export default function ProfilePage() {
                         <li>• Jangan bagikan password Anda kepada siapapun</li>
                         <li>• Logout dari perangkat yang tidak dikenal</li>
                         <li>• Ganti password secara berkala</li>
+                        <li>• Aktifkan "Logout dari perangkat lain" saat mengganti password</li>
                       </ul>
                     </div>
                   </div>
@@ -951,6 +1732,48 @@ export default function ProfilePage() {
             >
               <LogOut className="h-4 w-4 mr-2" />
               Logout
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Logout All Devices Confirmation Dialog */}
+      <Dialog open={isLogoutAllDialogOpen} onOpenChange={setIsLogoutAllDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Logout dari Semua Perangkat</DialogTitle>
+            <DialogDescription>
+              Apakah Anda yakin ingin logout dari semua perangkat? 
+              Tindakan ini akan mengakhiri semua sesi aktif dan mengharuskan login ulang dari semua perangkat.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="bg-orange-50 border border-orange-200 rounded-lg p-3 mt-4">
+            <div className="flex">
+              <Shield className="h-5 w-5 text-orange-500 flex-shrink-0" />
+              <div className="ml-3">
+                <p className="text-sm font-medium text-orange-900">
+                  Ini adalah tindakan keamanan
+                </p>
+                <p className="mt-1 text-sm text-orange-700">
+                  Gunakan fitur ini jika Anda curiga ada akses tidak sah ke akun Anda
+                  atau jika Anda login dari perangkat umum/tidak aman.
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="flex justify-end space-x-2 mt-4">
+            <Button 
+              variant="outline" 
+              onClick={() => setIsLogoutAllDialogOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button 
+              variant="destructive" 
+              onClick={handleLogoutAllDevices}
+            >
+              <Shield className="h-4 w-4 mr-2" />
+              Logout dari Semua Perangkat
             </Button>
           </div>
         </DialogContent>

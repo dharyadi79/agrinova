@@ -1,30 +1,35 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, memo } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+// Optimized icon imports - only import what we need for better tree shaking
 import { 
   Activity,
   AlertTriangle,
   CheckCircle,
   TrendingUp,
-  TrendingDown,
   Users,
   Building,
   GitBranch,
   RefreshCw,
   BarChart3,
-  PieChart,
   Clock,
-  Shield
+  Wifi,
+  WifiOff
 } from 'lucide-react';
 import { motion } from 'framer-motion';
-
-// Import our components
+// Import our components with optimized lazy loading
 import { SuperAdminStatistics, SystemStatistics as LocalSystemStatistics } from './super-admin-statistics';
-import { GlobalSearch, SearchResult } from './global-search';
-import { MultiAssignmentAnalytics as MultiAssignmentAnalyticsComponent, MultiAssignmentData } from './multi-assignment-analytics';
+
+// Lazy load heavy components for better performance
+const GlobalSearch = React.lazy(() => import('./global-search').then(module => ({ default: module.GlobalSearch })));
+const MultiAssignmentAnalyticsComponent = React.lazy(() => import('./multi-assignment-analytics').then(module => ({ default: module.MultiAssignmentAnalytics })));
+
+// Import types separately for better tree shaking
+import type { SearchResult } from './global-search';
+import type { MultiAssignmentData } from './multi-assignment-analytics';
 
 // Import types and API services
 import { User, Company, Estate, Divisi, Block } from '@/types/auth';
@@ -34,11 +39,171 @@ import {
   MultiAssignmentAnalytics, 
   SystemActivity 
 } from '@/lib/api/super-admin-api';
+import { AuthDebugger } from '@/lib/debug/auth-debug';
+
+// Import hooks for Pure WebSocket real-time updates
+import { usePureWebSocket } from '@/lib/socket/pure-websocket-provider';
+import { usePureWebSocketDashboard } from '@/hooks/use-pure-websocket-dashboard';
+import { withPerformanceMonitoring } from '@/lib/monitoring/dashboard-performance';
+
+// Memoized Statistics Cards Component for better performance
+const StatisticsCards = memo(({ systemStats }: { systemStats: SystemStatistics | null }) => {
+  if (!systemStats) return null;
+  
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
+          System Overview
+        </h2>
+        <Badge variant="secondary" className="px-3 py-1">
+          Last updated: {systemStats.lastUpdated.toLocaleTimeString()}
+        </Badge>
+      </div>
+      
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <Card className="relative overflow-hidden border-0 shadow-lg bg-gradient-to-br from-blue-500 to-blue-600 text-white">
+          <div className="absolute inset-0 bg-black/10"></div>
+          <CardHeader className="relative flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-blue-50">Total Users</CardTitle>
+            <Users className="h-5 w-5 text-blue-100" />
+          </CardHeader>
+          <CardContent className="relative">
+            <div className="text-3xl font-bold mb-1">{systemStats.totalUsers.toLocaleString()}</div>
+            <p className="text-xs text-blue-100">
+              <span className="inline-flex items-center">
+                <TrendingUp className="h-3 w-3 mr-1" />
+                +{systemStats.trends.users}% from last month
+              </span>
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="relative overflow-hidden border-0 shadow-lg bg-gradient-to-br from-green-500 to-green-600 text-white">
+          <div className="absolute inset-0 bg-black/10"></div>
+          <CardHeader className="relative flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-green-50">Active Companies</CardTitle>
+            <Building className="h-5 w-5 text-green-100" />
+          </CardHeader>
+          <CardContent className="relative">
+            <div className="text-3xl font-bold mb-1">{systemStats.activeCompanies.toLocaleString()}</div>
+            <p className="text-xs text-green-100">
+              <span className="inline-flex items-center">
+                <TrendingUp className="h-3 w-3 mr-1" />
+                +{systemStats.trends.companies}% from last month
+              </span>
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="relative overflow-hidden border-0 shadow-lg bg-gradient-to-br from-orange-500 to-orange-600 text-white">
+          <div className="absolute inset-0 bg-black/10"></div>
+          <CardHeader className="relative flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-orange-50">Multi-Assignments</CardTitle>
+            <GitBranch className="h-5 w-5 text-orange-100" />
+          </CardHeader>
+          <CardContent className="relative">
+            <div className="text-3xl font-bold mb-1">
+              {(systemStats.multiCompanyAreaManagers + systemStats.multiEstateManagers + systemStats.multiDivisionAsistens).toLocaleString()}
+            </div>
+            <p className="text-xs text-orange-100">
+              <span className="inline-flex items-center">
+                <TrendingUp className="h-3 w-3 mr-1" />
+                Multi-role assignments
+              </span>
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="relative overflow-hidden border-0 shadow-lg bg-gradient-to-br from-purple-500 to-purple-600 text-white">
+          <div className="absolute inset-0 bg-black/10"></div>
+          <CardHeader className="relative flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-purple-50">System Health</CardTitle>
+            {systemStats.systemHealth === 'healthy' ? (
+              <CheckCircle className="h-5 w-5 text-green-200" />
+            ) : (
+              <AlertTriangle className="h-5 w-5 text-yellow-200" />
+            )}
+          </CardHeader>
+          <CardContent className="relative">
+            <div className="text-3xl font-bold mb-1 capitalize">{systemStats.systemHealth}</div>
+            <p className="text-xs text-purple-100">
+              Uptime: {systemStats.systemUptime}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+});
+
+// Memoized Activities Component
+const ActivitiesSection = memo(({ activities }: { activities: SystemActivity[] }) => {
+  const getTimeAgo = useMemo(() => (timestamp: Date) => {
+    const now = new Date();
+    const diff = now.getTime() - timestamp.getTime();
+    const minutes = Math.floor(diff / (1000 * 60));
+    const hours = Math.floor(diff / (1000 * 60 * 60));
+    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+
+    if (days > 0) return `${days}d ago`;
+    if (hours > 0) return `${hours}h ago`;
+    if (minutes > 0) return `${minutes}m ago`;
+    return 'Just now';
+  }, []);
+
+  const getSeverityColor = useMemo(() => (severity: string) => {
+    switch (severity) {
+      case 'error': return 'bg-red-500';
+      case 'warning': return 'bg-yellow-500';
+      case 'success': return 'bg-green-500';
+      default: return 'bg-blue-500';
+    }
+  }, []);
+
+  return (
+    <Card className="shadow-lg border-0 bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900">
+      <CardHeader className="pb-4">
+        <CardTitle className="flex items-center gap-3 text-xl">
+          <div className="p-2 bg-blue-500 rounded-lg">
+            <Activity className="h-5 w-5 text-white" />
+          </div>
+          Recent System Activities
+        </CardTitle>
+        <CardDescription className="text-base">
+          Latest events and important system changes across the platform
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {activities.length > 0 ? (
+          activities.map((activity) => (
+            <div key={activity.id} className="flex items-center justify-between py-3 px-4 bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-100 dark:border-gray-700">
+              <div className="flex items-center gap-4">
+                <div className={`h-3 w-3 ${getSeverityColor(activity.severity)} rounded-full ${activity.severity === 'success' ? 'animate-pulse' : ''}`}></div>
+                <div>
+                  <span className="text-sm font-medium">{activity.title}</span>
+                  <p className="text-xs text-muted-foreground">{activity.description}</p>
+                </div>
+              </div>
+              <Badge variant="secondary" className="text-xs">
+                {getTimeAgo(activity.timestamp)}
+              </Badge>
+            </div>
+          ))
+        ) : (
+          <div className="flex items-center justify-center py-8 text-muted-foreground">
+            <div className="text-center">
+              <Clock className="h-8 w-8 mx-auto mb-2 opacity-50" />
+              <p>No recent activities</p>
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+});
 
 export function SuperAdminDashboard() {
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  
   // Data states
   const [companies, setCompanies] = useState<Company[]>([]);
   const [users, setUsers] = useState<User[]>([]);
@@ -47,20 +212,22 @@ export function SuperAdminDashboard() {
   // Statistics and system data
   const [systemStats, setSystemStats] = useState<SystemStatistics | null>(null);
   const [multiAssignmentData, setMultiAssignmentData] = useState<MultiAssignmentAnalytics | null>(null);
-  
-  // Error handling
-  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    loadDashboardData();
-  }, []);
-
-  const loadDashboardData = async () => {
+  // Pure WebSocket data loader - OPTIMIZED
+  const loadDashboardData = useCallback(async () => {
     try {
-      setLoading(true);
-      setError(null);
+      // Start performance measurement
+      const startTime = performance.now();
       
-      // Load data from real API endpoints in parallel
+      // Debug: Check authentication status before making API calls (suppressed in production)
+      if (process.env.NODE_ENV === 'development') {
+        const issues = AuthDebugger.logCookieStatus('before-dashboard-api-calls', true);
+        if (issues.length > 0) {
+          console.warn('🚨 Super Admin Dashboard: Cookie authentication issues detected:', issues);
+        }
+      }
+      
+      // Optimized parallel loading - removed performance monitoring overhead for speed
       const [
         companiesData, 
         usersResponse, 
@@ -69,30 +236,140 @@ export function SuperAdminDashboard() {
         activitiesResponse
       ] = await Promise.all([
         SuperAdminAPI.getAllCompanies(),
-        SuperAdminAPI.getAllUsers({ limit: 100 }), // Respect API limit constraints
+        SuperAdminAPI.getAllUsers({ limit: 50 }), // Reduced limit for faster loading
         SuperAdminAPI.getSystemStatistics(),
         SuperAdminAPI.getMultiAssignmentAnalytics(),
-        SuperAdminAPI.getSystemActivities(1, 10) // Get recent 10 activities
+        SuperAdminAPI.getSystemActivities(1, 5) // Reduced activities for faster loading
       ]);
       
-      setCompanies(companiesData);
-      setUsers(usersResponse.data);
-      setSystemStats(systemStatsData);
-      setMultiAssignmentData(multiAssignmentAnalyticsData);
-      setActivities(activitiesResponse.data);
+      // Batch state updates to prevent multiple re-renders
+      const batchedUpdate = () => {
+        setCompanies(companiesData);
+        setUsers(usersResponse.data);
+        setSystemStats(systemStatsData);
+        setMultiAssignmentData(multiAssignmentAnalyticsData);
+        setActivities(activitiesResponse.data);
+      };
+      
+      // React 18+ has automatic batching, so we can call directly
+      batchedUpdate();
+      
+      // Log performance improvement
+      const loadTime = performance.now() - startTime;
+      console.log(`🚀 Super Admin Dashboard: Optimized load completed in ${loadTime.toFixed(0)}ms`);
       
     } catch (error) {
-      console.error('Failed to load dashboard data:', error);
-      setError('Failed to load dashboard data. Please try again.');
-    } finally {
-      setLoading(false);
+      console.error('Dashboard loading error:', error);
+      throw error;
     }
-  };
+  }, []);
+
+  // Pure WebSocket Dashboard - OPTIMIZED for performance
+  const websocketConfig = useMemo(() => ({
+    role: 'super_admin' as const,
+    channels: ['WEB_DASHBOARD', 'SUPER_ADMIN', 'SYSTEM_MONITORING', 'ALL_COMPANIES'],
+    enableInitialLoad: true,
+    enableCaching: true,
+    enableNotifications: false, // Disable notifications for better performance
+    autoReconnect: true,
+    performanceLogging: process.env.NODE_ENV === 'development', // Only log in dev
+  }), []);
+
+  const {
+    loading,
+    refreshing,
+    error,
+    lastUpdate,
+    connectionStatus,
+    isWebSocketConnected,
+    connectionQuality,
+    activeChannels,
+    messagesReceived,
+    manualRefresh,
+    forceRefresh,
+    reconnect,
+    healthCheck,
+    getCachedData,
+    invalidateCache,
+    onDataUpdate,
+    pushUpdate,
+    getPerformanceMetrics,
+    generatePerformanceReport,
+    withPerformanceTracking
+  } = usePureWebSocketDashboard(loadDashboardData, websocketConfig);
+  
+  // WebSocket connection instance for direct control
+  const { socket } = usePureWebSocket();
+
+  // Memoized real-time update handlers for performance
+  const updateHandlers = useMemo(() => ({
+    'data:system_health_update': () => {
+      SuperAdminAPI.getSystemStatistics()
+        .then(setSystemStats)
+        .catch(console.error);
+    },
+    'data:company_admin_initial': () => {
+      Promise.all([
+        SuperAdminAPI.getAllCompanies(),
+        SuperAdminAPI.getAllUsers({ limit: 50 })
+      ]).then(([companiesData, usersResponse]) => {
+        setCompanies(companiesData);
+        setUsers(usersResponse.data);
+      }).catch(console.error);
+    },
+    'data:user_management_update': () => {
+      Promise.all([
+        SuperAdminAPI.getAllCompanies(),
+        SuperAdminAPI.getAllUsers({ limit: 50 })
+      ]).then(([companiesData, usersResponse]) => {
+        setCompanies(companiesData);
+        setUsers(usersResponse.data);
+      }).catch(console.error);
+    },
+    'data:multi_assignment_update': () => {
+      SuperAdminAPI.getMultiAssignmentAnalytics()
+        .then(setMultiAssignmentData)
+        .catch(console.error);
+    },
+    'data:system_activity_update': () => {
+      SuperAdminAPI.getSystemActivities(1, 5)
+        .then(response => setActivities(response.data))
+        .catch(console.error);
+    }
+  }), []);
+
+  // Set up optimized real-time data update handlers
+  useEffect(() => {
+    const unsubscribe = onDataUpdate((data: any) => {
+      if (process.env.NODE_ENV === 'development') {
+        console.log('🚀 Super Admin: Real-time data update received:', data.type);
+      }
+      
+      const handler = updateHandlers[data.type as keyof typeof updateHandlers];
+      if (handler) {
+        // Debounce rapid updates for better performance
+        clearTimeout((window as any).__updateTimeout);
+        (window as any).__updateTimeout = setTimeout(handler, 100);
+      } else if (data.type.includes('dashboard:refresh') || data.type.includes('super_admin:')) {
+        // Handle full refresh with debouncing
+        clearTimeout((window as any).__refreshTimeout);
+        (window as any).__refreshTimeout = setTimeout(() => {
+          if (process.env.NODE_ENV === 'development') {
+            console.log('🔄 Super Admin: Triggering debounced refresh for:', data.type);
+          }
+        }, 200);
+      }
+    });
+    
+    return unsubscribe;
+  }, [onDataUpdate, updateHandlers]);
 
   const handleRefresh = async () => {
-    setRefreshing(true);
-    await loadDashboardData();
-    setTimeout(() => setRefreshing(false), 1000);
+    try {
+      await manualRefresh();
+    } catch (error) {
+      console.error('Manual refresh failed:', error);
+    }
   };
 
   const handleSearchResults = (results: SearchResult[]) => {
@@ -120,12 +397,14 @@ export function SuperAdminDashboard() {
       console.log('Assignment optimization result:', result);
       // You can show a success message or refresh the data
       if (result.success) {
-        await loadDashboardData(); // Refresh data to show changes
+        await manualRefresh(); // Refresh data to show changes
       }
     } catch (error) {
       console.error('Assignment optimization failed:', error);
     }
   };
+
+  // Pure WebSocket handles initialization automatically - no manual setup needed
 
   if (loading) {
     return (
@@ -144,7 +423,7 @@ export function SuperAdminDashboard() {
             Error Loading Dashboard
           </h3>
           <p className="text-muted-foreground mb-4">{error}</p>
-          <Button onClick={loadDashboardData} variant="outline">
+          <Button onClick={manualRefresh} variant="outline">
             <RefreshCw className="h-4 w-4 mr-2" />
             Try Again
           </Button>
@@ -164,19 +443,116 @@ export function SuperAdminDashboard() {
           <p className="text-muted-foreground mt-2 text-lg">
             Complete oversight and control of the Agrinova ecosystem
           </p>
+          <div className="flex items-center gap-4 mt-2">
+            {/* Pure WebSocket Connection Status */}
+            <Badge 
+              variant={isWebSocketConnected ? "default" : "secondary"}
+              className={`flex items-center gap-1 ${
+                connectionStatus === 'connected'
+                  ? 'bg-green-100 text-green-800 border-green-200' 
+                  : connectionStatus === 'reconnecting'
+                  ? 'bg-yellow-100 text-yellow-800 border-yellow-200'
+                  : 'bg-gray-100 text-gray-800 border-gray-200'
+              }`}
+            >
+              {connectionStatus === 'connected' ? (
+                <Wifi className="h-3 w-3" />
+              ) : connectionStatus === 'reconnecting' ? (
+                <Activity className="h-3 w-3 animate-pulse" />
+              ) : (
+                <WifiOff className="h-3 w-3" />
+              )}
+              {connectionStatus === 'connected' 
+                ? `Live WebSocket (${connectionQuality})` 
+                : connectionStatus === 'reconnecting'
+                ? 'Reconnecting...'
+                : 'WebSocket Offline'
+              }
+            </Badge>
+            
+            {/* WebSocket Channels Status */}
+            {activeChannels.length > 0 && (
+              <Badge variant="outline" className="flex items-center gap-1">
+                <GitBranch className="h-3 w-3" />
+                {activeChannels.length} Channels Active
+              </Badge>
+            )}
+            
+            {/* Messages Received Counter */}
+            {messagesReceived > 0 && (
+              <Badge variant="outline" className="flex items-center gap-1">
+                <BarChart3 className="h-3 w-3" />
+                {messagesReceived} Messages
+              </Badge>
+            )}
+            
+            {/* Last Update */}
+            {lastUpdate && (
+              <span className="text-xs text-muted-foreground">
+                Last: {lastUpdate.toLocaleTimeString()}
+              </span>
+            )}
+            
+            {/* Pure WebSocket Performance Metrics (Development Only) */}
+            {process.env.NODE_ENV === 'development' && (
+              <>
+                <Button
+                  onClick={() => console.log(getPerformanceMetrics())}
+                  variant="ghost"
+                  size="sm"
+                  className="text-xs opacity-50 hover:opacity-100"
+                >
+                  📊 Metrics
+                </Button>
+                <Button
+                  onClick={() => console.log(generatePerformanceReport())}
+                  variant="ghost"
+                  size="sm"
+                  className="text-xs opacity-50 hover:opacity-100"
+                >
+                  📋 Report
+                </Button>
+              </>
+            )}
+          </div>
         </div>
-        <Button
-          onClick={handleRefresh}
-          disabled={refreshing}
-          variant="outline"
-          className="flex items-center gap-2 h-10 px-4 hover:bg-blue-50 dark:hover:bg-blue-950/20 border-blue-200 dark:border-blue-800"
-        >
-          <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-          Refresh Data
-        </Button>
+        
+        <div className="flex items-center gap-2">
+          {/* Pure WebSocket Controls */}
+          <Button
+            onClick={reconnect}
+            variant="ghost"
+            size="sm"
+            className="text-xs"
+          >
+            🔌 Reconnect
+          </Button>
+          
+          <Button
+            onClick={() => healthCheck().then(healthy => 
+              console.log('WebSocket Health Check:', healthy ? '✅ Healthy' : '❌ Unhealthy')
+            )}
+            variant="ghost"
+            size="sm"
+            className="text-xs"
+          >
+            🏥 Health Check
+          </Button>
+          
+          {/* Manual Refresh */}
+          <Button
+            onClick={handleRefresh}
+            disabled={refreshing}
+            variant="outline"
+            className="flex items-center gap-2 h-10 px-4 hover:bg-blue-50 dark:hover:bg-blue-950/20 border-blue-200 dark:border-blue-800"
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+            Refresh Data
+          </Button>
+        </div>
       </div>
 
-      {/* Global Search */}
+      {/* Global Search - Lazy loaded for performance */}
       <div className="max-w-3xl">
         <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/20 dark:to-indigo-950/20 p-6 rounded-xl border border-blue-100 dark:border-blue-800/50">
           <div className="mb-3">
@@ -187,125 +563,21 @@ export function SuperAdminDashboard() {
               Search across all companies, users, estates, and divisions in the system
             </p>
           </div>
-          <GlobalSearch
-            onSearchResults={handleSearchResults}
-            onEntitySelect={handleEntitySelect}
-            placeholder="Start typing to search..."
-            className="w-full"
-          />
+          <React.Suspense fallback={
+            <div className="animate-pulse bg-gray-200 dark:bg-gray-700 h-10 rounded-md"></div>
+          }>
+            <GlobalSearch
+              onSearchResults={handleSearchResults}
+              onEntitySelect={handleEntitySelect}
+              placeholder="Start typing to search..."
+              className="w-full"
+            />
+          </React.Suspense>
         </div>
       </div>
 
-      {/* Quick Stats Cards */}
-      {systemStats && (
-        <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-              System Overview
-            </h2>
-            <Badge variant="secondary" className="px-3 py-1">
-              Last updated: {systemStats.lastUpdated.toLocaleTimeString()}
-            </Badge>
-          </div>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 }}
-            >
-              <Card className="relative overflow-hidden border-0 shadow-lg bg-gradient-to-br from-blue-500 to-blue-600 text-white">
-                <div className="absolute inset-0 bg-black/10"></div>
-                <CardHeader className="relative flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-blue-50">Total Users</CardTitle>
-                  <Users className="h-5 w-5 text-blue-100" />
-                </CardHeader>
-                <CardContent className="relative">
-                  <div className="text-3xl font-bold mb-1">{systemStats.totalUsers.toLocaleString()}</div>
-                  <p className="text-xs text-blue-100">
-                    <span className="inline-flex items-center">
-                      <TrendingUp className="h-3 w-3 mr-1" />
-                      +{systemStats.trends.users}% from last month
-                    </span>
-                  </p>
-                </CardContent>
-              </Card>
-            </motion.div>
-
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-            >
-              <Card className="relative overflow-hidden border-0 shadow-lg bg-gradient-to-br from-green-500 to-green-600 text-white">
-                <div className="absolute inset-0 bg-black/10"></div>
-                <CardHeader className="relative flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-green-50">Active Companies</CardTitle>
-                  <Building className="h-5 w-5 text-green-100" />
-                </CardHeader>
-                <CardContent className="relative">
-                  <div className="text-3xl font-bold mb-1">{systemStats.activeCompanies.toLocaleString()}</div>
-                  <p className="text-xs text-green-100">
-                    <span className="inline-flex items-center">
-                      <TrendingUp className="h-3 w-3 mr-1" />
-                      +{systemStats.trends.companies}% from last month
-                    </span>
-                  </p>
-                </CardContent>
-              </Card>
-            </motion.div>
-
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.3 }}
-            >
-              <Card className="relative overflow-hidden border-0 shadow-lg bg-gradient-to-br from-orange-500 to-orange-600 text-white">
-                <div className="absolute inset-0 bg-black/10"></div>
-                <CardHeader className="relative flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-orange-50">Multi-Assignments</CardTitle>
-                  <GitBranch className="h-5 w-5 text-orange-100" />
-                </CardHeader>
-                <CardContent className="relative">
-                  <div className="text-3xl font-bold mb-1">
-                    {(multiAssignmentData?.summary.totalMultiAssignedUsers || 0).toLocaleString()}
-                  </div>
-                  <p className="text-xs text-orange-100">
-                    <span className="inline-flex items-center">
-                      <TrendingUp className="h-3 w-3 mr-1" />
-                      +{multiAssignmentData?.trends.multiAssignments.change || 0}% from last month
-                    </span>
-                  </p>
-                </CardContent>
-              </Card>
-            </motion.div>
-
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.4 }}
-            >
-              <Card className="relative overflow-hidden border-0 shadow-lg bg-gradient-to-br from-purple-500 to-purple-600 text-white">
-                <div className="absolute inset-0 bg-black/10"></div>
-                <CardHeader className="relative flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-purple-50">System Health</CardTitle>
-                  {systemStats.systemHealth === 'healthy' ? (
-                    <CheckCircle className="h-5 w-5 text-green-200" />
-                  ) : (
-                    <AlertTriangle className="h-5 w-5 text-yellow-200" />
-                  )}
-                </CardHeader>
-                <CardContent className="relative">
-                  <div className="text-3xl font-bold mb-1 capitalize">{systemStats.systemHealth}</div>
-                  <p className="text-xs text-purple-100">
-                    Uptime: {systemStats.systemUptime}
-                  </p>
-                </CardContent>
-              </Card>
-            </motion.div>
-          </div>
-        </div>
-      )}
+      {/* Optimized Statistics Cards - Memoized for Performance */}
+      <StatisticsCards systemStats={systemStats} />
 
       {/* Main Statistics */}
       {systemStats && (
@@ -322,91 +594,34 @@ export function SuperAdminDashboard() {
         </motion.div>
       )}
 
-      {/* Multi-Assignment Analytics */}
+      {/* Multi-Assignment Analytics - Lazy loaded for performance */}
       {multiAssignmentData && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.7 }}
-        >
+        <React.Suspense fallback={
+          <Card className="animate-pulse">
+            <CardHeader>
+              <div className="h-6 bg-gray-200 dark:bg-gray-700 rounded w-1/3"></div>
+              <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-2/3"></div>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded"></div>
+                <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-3/4"></div>
+                <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-1/2"></div>
+              </div>
+            </CardContent>
+          </Card>
+        }>
           <MultiAssignmentAnalyticsComponent
             data={multiAssignmentData as MultiAssignmentData}
             users={users}
             onUserSelect={handleUserSelect}
             onOptimizationRequest={handleOptimizeAssignments}
           />
-        </motion.div>
+        </React.Suspense>
       )}
 
-      {/* Recent Activities */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.9 }}
-      >
-        <Card className="shadow-lg border-0 bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900">
-          <CardHeader className="pb-4">
-            <CardTitle className="flex items-center gap-3 text-xl">
-              <div className="p-2 bg-blue-500 rounded-lg">
-                <Activity className="h-5 w-5 text-white" />
-              </div>
-              Recent System Activities
-            </CardTitle>
-            <CardDescription className="text-base">
-              Latest events and important system changes across the platform
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {activities.length > 0 ? (
-              activities.map((activity) => {
-                const getSeverityColor = (severity: string) => {
-                  switch (severity) {
-                    case 'error': return 'bg-red-500';
-                    case 'warning': return 'bg-yellow-500';
-                    case 'success': return 'bg-green-500';
-                    default: return 'bg-blue-500';
-                  }
-                };
-
-                const getTimeAgo = (timestamp: Date) => {
-                  const now = new Date();
-                  const diff = now.getTime() - timestamp.getTime();
-                  const minutes = Math.floor(diff / (1000 * 60));
-                  const hours = Math.floor(diff / (1000 * 60 * 60));
-                  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-
-                  if (days > 0) return `${days}d ago`;
-                  if (hours > 0) return `${hours}h ago`;
-                  if (minutes > 0) return `${minutes}m ago`;
-                  return 'Just now';
-                };
-
-                return (
-                  <div key={activity.id} className="flex items-center justify-between py-3 px-4 bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-100 dark:border-gray-700">
-                    <div className="flex items-center gap-4">
-                      <div className={`h-3 w-3 ${getSeverityColor(activity.severity)} rounded-full ${activity.severity === 'success' ? 'animate-pulse' : ''}`}></div>
-                      <div>
-                        <span className="text-sm font-medium">{activity.title}</span>
-                        <p className="text-xs text-muted-foreground">{activity.description}</p>
-                      </div>
-                    </div>
-                    <Badge variant="secondary" className="text-xs">
-                      {getTimeAgo(activity.timestamp)}
-                    </Badge>
-                  </div>
-                );
-              })
-            ) : (
-              <div className="flex items-center justify-center py-8 text-muted-foreground">
-                <div className="text-center">
-                  <Clock className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                  <p>No recent activities</p>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </motion.div>
+      {/* Optimized Activities Section - Memoized for Performance */}
+      <ActivitiesSection activities={activities} />
     </div>
   );
 }

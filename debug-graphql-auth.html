@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Debug GraphQL Authentication Issue</title>
+    <style>
+        body { font-family: monospace; padding: 20px; background: #f5f5f5; }
+        .test { margin: 20px 0; padding: 15px; background: white; border: 1px solid #ddd; border-radius: 8px; }
+        .success { border-color: #4caf50; background: #f1f8e9; }
+        .error { border-color: #f44336; background: #ffebee; }
+        .loading { border-color: #2196f3; background: #e3f2fd; }
+        pre { overflow-x: auto; white-space: pre-wrap; word-wrap: break-word; }
+        button { padding: 8px 16px; margin: 5px; cursor: pointer; border: none; border-radius: 4px; }
+        .btn-primary { background: #2196f3; color: white; }
+        .btn-success { background: #4caf50; color: white; }
+        .btn-warning { background: #ff9800; color: white; }
+        .logs { height: 300px; overflow-y: auto; border: 1px solid #ddd; padding: 10px; background: #fafafa; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Debug GraphQL Authentication Issue</h1>
+    <p>Testing the exact issue between Frontend Apollo Client and Go GraphQL Server</p>
+    
+    <div class="test">
+        <h3>Environment Check</h3>
+        <div id="env-check">
+            <p>NEXT_PUBLIC_GRAPHQL_URL: <code id="graphql-url">Loading...</code></p>
+            <p>Current Origin: <code id="current-origin">Loading...</code></p>
+            <p>User Agent: <code id="user-agent">Loading...</code></p>
+        </div>
+    </div>
+    
+    <div class="test" id="test1">
+        <h3>Test 1: Direct GraphQL Query (Baseline)</h3>
+        <p>Testing direct fetch to GraphQL endpoint with webLogin mutation</p>
+        <button class="btn-primary" onclick="testDirectGraphQL()">Run Direct GraphQL Test</button>
+        <pre id="test1-result">Click the button to test...</pre>
+    </div>
+    
+    <div class="test" id="test2">
+        <h3>Test 2: Apollo Client Configuration Test</h3>
+        <p>Testing if Apollo Client can make basic queries</p>
+        <button class="btn-primary" onclick="testApolloClient()">Run Apollo Client Test</button>
+        <pre id="test2-result">Click the button to test...</pre>
+    </div>
+    
+    <div class="test" id="test3">
+        <h3>Test 3: Frontend Cookie Client Test</h3>
+        <p>Testing the actual cookieApiClient.login() method</p>
+        <button class="btn-primary" onclick="testCookieClient()">Run Cookie Client Test</button>
+        <pre id="test3-result">Click the button to test...</pre>
+    </div>
+    
+    <div class="test" id="test4">
+        <h3>Test 4: CORS and Headers Check</h3>
+        <p>Checking CORS policies and request headers</p>
+        <button class="btn-warning" onclick="testCORSAndHeaders()">Run CORS Test</button>
+        <pre id="test4-result">Click the button to test...</pre>
+    </div>
+    
+    <div class="test">
+        <h3>🔧 Quick Fixes</h3>
+        <button class="btn-success" onclick="testWithValidCredentials()">Test with Valid Credentials (asisten:demo123)</button>
+        <button class="btn-warning" onclick="clearAllStorage()">Clear All Storage</button>
+        <button class="btn-primary" onclick="clearLogs()">Clear Logs</button>
+    </div>
+    
+    <div class="test">
+        <h3>📋 Debug Logs</h3>
+        <div id="debug-logs" class="logs">
+            <p>Debug logs will appear here...</p>
+        </div>
+    </div>
+    
+    <script>
+        // Constants
+        const GRAPHQL_URL = 'http://localhost:8080/graphql';
+        const WEB_URL = 'http://localhost:3000';
+        
+        // Logging function
+        function log(message, type = 'info') {
+            const timestamp = new Date().toISOString().split('T')[1].split('.')[0];
+            const logs = document.getElementById('debug-logs');
+            const color = type === 'error' ? 'red' : type === 'success' ? 'green' : type === 'warning' ? 'orange' : 'black';
+            logs.innerHTML += `<div style="color: ${color};">[${timestamp}] ${message}</div>`;
+            logs.scrollTop = logs.scrollHeight;
+            console.log(`[${timestamp}] ${message}`);
+        }
+        
+        // Initialize environment info
+        function initializeEnvironment() {
+            document.getElementById('graphql-url').textContent = GRAPHQL_URL;
+            document.getElementById('current-origin').textContent = window.location.origin;
+            document.getElementById('user-agent').textContent = navigator.userAgent;
+            log('Environment initialized', 'success');
+        }
+        
+        // Test 1: Direct GraphQL Query
+        async function testDirectGraphQL() {
+            const resultElement = document.getElementById('test1-result');
+            const testElement = document.getElementById('test1');
+            
+            testElement.className = 'test loading';
+            resultElement.textContent = 'Testing direct GraphQL query...';
+            log('Starting direct GraphQL test...');
+            
+            try {
+                const query = `
+                    mutation {
+                        webLogin(input: {identifier: "asisten", password: "demo123"}) {
+                            success
+                            message
+                            user {
+                                id
+                                username
+                                nama
+                                role
+                            }
+                            companies {
+                                id
+                                nama
+                            }
+                            sessionId
+                        }
+                    }
+                `;
+                
+                const response = await fetch(GRAPHQL_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({ query })
+                });
+                
+                log(`Direct GraphQL Response Status: ${response.status}`, response.ok ? 'success' : 'error');
+                log(`Direct GraphQL Response Headers: ${JSON.stringify([...response.headers.entries()])}`, 'info');
+                
+                const data = await response.json();
+                
+                if (response.ok && data.data && data.data.webLogin) {
+                    testElement.className = 'test success';
+                    resultElement.textContent = JSON.stringify(data, null, 2);
+                    log('✅ Direct GraphQL test successful', 'success');
+                    log(`User: ${data.data.webLogin.user?.nama} (${data.data.webLogin.user?.role})`, 'success');
+                } else if (data.errors) {
+                    testElement.className = 'test error';
+                    resultElement.textContent = `GraphQL Errors:\\n${JSON.stringify(data.errors, null, 2)}`;
+                    log('❌ Direct GraphQL test failed with errors', 'error');
+                    log(`Errors: ${JSON.stringify(data.errors)}`, 'error');
+                } else {
+                    testElement.className = 'test error';
+                    resultElement.textContent = `Unexpected response:\\n${JSON.stringify(data, null, 2)}`;
+                    log('❌ Direct GraphQL test failed with unexpected response', 'error');
+                }
+            } catch (error) {
+                testElement.className = 'test error';
+                resultElement.textContent = `Network Error: ${error.message}`;
+                log(`❌ Direct GraphQL test failed with network error: ${error.message}`, 'error');
+            }
+        }
+        
+        // Test 2: Apollo Client Test
+        async function testApolloClient() {
+            const resultElement = document.getElementById('test2-result');
+            const testElement = document.getElementById('test2');
+            
+            testElement.className = 'test loading';
+            resultElement.textContent = 'Testing Apollo Client configuration...';
+            log('Starting Apollo Client test...');
+            
+            try {
+                // Try to access the Apollo Client from the window object if available
+                if (typeof window.apolloClient === 'undefined') {
+                    testElement.className = 'test error';
+                    resultElement.textContent = 'Apollo Client not available on window object. Need to test from Next.js context.';
+                    log('❌ Apollo Client not available', 'warning');
+                    
+                    // Try to make a request to the Next.js app to test the Apollo Client
+                    const testResponse = await fetch(`${WEB_URL}/api/test-apollo`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ test: 'apollo' })
+                    });
+                    
+                    if (testResponse.ok) {
+                        const testData = await testResponse.json();
+                        testElement.className = 'test success';
+                        resultElement.textContent = JSON.stringify(testData, null, 2);
+                        log('✅ Apollo Client test via Next.js successful', 'success');
+                    } else {
+                        testElement.className = 'test error';
+                        resultElement.textContent = `Next.js test failed: ${testResponse.status} ${testResponse.statusText}`;
+                        log(`❌ Next.js Apollo test failed: ${testResponse.status}`, 'error');
+                    }
+                } else {
+                    testElement.className = 'test success';
+                    resultElement.textContent = 'Apollo Client is available. Ready for GraphQL operations.';
+                    log('✅ Apollo Client available', 'success');
+                }
+            } catch (error) {
+                testElement.className = 'test error';
+                resultElement.textContent = `Apollo Client Error: ${error.message}`;
+                log(`❌ Apollo Client test failed: ${error.message}`, 'error');
+            }
+        }
+        
+        // Test 3: Frontend Cookie Client Test
+        async function testCookieClient() {
+            const resultElement = document.getElementById('test3-result');
+            const testElement = document.getElementById('test3');
+            
+            testElement.className = 'test loading';
+            resultElement.textContent = 'Testing frontend cookie client...';
+            log('Starting Cookie Client test...');
+            
+            try {
+                // Simulate the cookie client login request
+                const loginData = {
+                    username: 'asisten',
+                    password: 'demo123',
+                    platform: 'WEB',
+                    rememberMe: false
+                };
+                
+                const response = await fetch(`${WEB_URL}/api/auth/login-test`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify(loginData)
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    testElement.className = 'test success';
+                    resultElement.textContent = JSON.stringify(data, null, 2);
+                    log('✅ Cookie Client test successful', 'success');
+                } else {
+                    const errorText = await response.text();
+                    testElement.className = 'test error';
+                    resultElement.textContent = `Cookie Client Error (${response.status}): ${errorText}`;
+                    log(`❌ Cookie Client test failed: ${response.status}`, 'error');
+                }
+            } catch (error) {
+                testElement.className = 'test error';
+                resultElement.textContent = `Cookie Client Network Error: ${error.message}`;
+                log(`❌ Cookie Client test network error: ${error.message}`, 'error');
+            }
+        }
+        
+        // Test 4: CORS and Headers Check
+        async function testCORSAndHeaders() {
+            const resultElement = document.getElementById('test4-result');
+            const testElement = document.getElementById('test4');
+            
+            testElement.className = 'test loading';
+            resultElement.textContent = 'Testing CORS policies and headers...';
+            log('Starting CORS and headers test...');
+            
+            try {
+                const response = await fetch(GRAPHQL_URL, {
+                    method: 'OPTIONS',
+                    headers: {
+                        'Origin': window.location.origin,
+                        'Access-Control-Request-Method': 'POST',
+                        'Access-Control-Request-Headers': 'Content-Type, Authorization'
+                    }
+                });
+                
+                const corsHeaders = {
+                    'Access-Control-Allow-Origin': response.headers.get('Access-Control-Allow-Origin'),
+                    'Access-Control-Allow-Methods': response.headers.get('Access-Control-Allow-Methods'),
+                    'Access-Control-Allow-Headers': response.headers.get('Access-Control-Allow-Headers'),
+                    'Access-Control-Allow-Credentials': response.headers.get('Access-Control-Allow-Credentials')
+                };
+                
+                testElement.className = response.ok ? 'test success' : 'test error';
+                resultElement.textContent = `CORS Status: ${response.status}\\n${JSON.stringify(corsHeaders, null, 2)}`;
+                
+                if (response.ok) {
+                    log('✅ CORS preflight successful', 'success');
+                } else {
+                    log(`❌ CORS preflight failed: ${response.status}`, 'error');
+                }
+                
+                log(`CORS Headers: ${JSON.stringify(corsHeaders)}`, 'info');
+                
+            } catch (error) {
+                testElement.className = 'test error';
+                resultElement.textContent = `CORS Test Error: ${error.message}`;
+                log(`❌ CORS test error: ${error.message}`, 'error');
+            }
+        }
+        
+        // Quick fix: Test with valid credentials
+        async function testWithValidCredentials() {
+            log('🚀 Testing with valid credentials (asisten:demo123)...', 'info');
+            await testDirectGraphQL();
+        }
+        
+        // Clear all storage
+        function clearAllStorage() {
+            localStorage.clear();
+            sessionStorage.clear();
+            log('🗑️ Cleared all localStorage and sessionStorage', 'warning');
+        }
+        
+        // Clear logs
+        function clearLogs() {
+            document.getElementById('debug-logs').innerHTML = '<p>Debug logs cleared...</p>';
+        }
+        
+        // Initialize on load
+        window.addEventListener('load', () => {
+            initializeEnvironment();
+            log('🔍 GraphQL Authentication Debugger loaded', 'success');
+            log('Ready to debug authentication issues!', 'info');
+            
+            // Auto-run the direct GraphQL test
+            setTimeout(() => {
+                log('Auto-running direct GraphQL test...', 'info');
+                testDirectGraphQL();
+            }, 1000);
+        });
+        
+    </script>
+</body>
+</html>

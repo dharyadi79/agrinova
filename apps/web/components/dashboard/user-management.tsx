@@ -31,7 +31,7 @@ import { UserForm } from './user-form';
 import { useAuth } from '@/hooks/use-auth';
 import { User, UserRole, PERMISSIONS, USER_ROLE_LABELS } from '@/types/auth';
 import { PermissionManager } from '@/lib/auth/permissions';
-import { mockAuthService } from '@/lib/auth/mock-auth';
+import { UserManagementAPI } from '@/lib/api/user-management-api';
 import { formatDate } from '@/lib/utils';
 
 interface UserManagementProps {
@@ -69,11 +69,9 @@ export function UserManagement({ showMultiEstate = false }: UserManagementProps)
     const loadUsers = async () => {
       setLoading(true);
       try {
-        // Simulate API call
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        const mockUsers = await mockAuthService.getAllUsers();
-        setUsers(mockUsers);
-        setFilteredUsers(mockUsers);
+        const response = await UserManagementAPI.getUsers({ limit: 100 });
+        setUsers(response.data);
+        setFilteredUsers(response.data);
       } catch (error) {
         console.error('Failed to load users:', error);
       } finally {
@@ -113,7 +111,20 @@ export function UserManagement({ showMultiEstate = false }: UserManagementProps)
 
   const handleAddUser = async (userData: Partial<User>) => {
     try {
-      const newUser = await mockAuthService.createUser(userData);
+      // Map form data to API request format
+      const createUserRequest = {
+        username: userData.username || '',
+        email: userData.email || '',
+        fullName: userData.name || '',
+        password: (userData as any).password || '',
+        role: userData.role,
+        companyId: user?.companyId || 'PT Agrinova Sentosa',
+        phone: userData.phoneNumber,
+        employeeId: userData.employeeId,
+        isActive: userData.status === 'active',
+      };
+      
+      const newUser = await UserManagementAPI.createUser(createUserRequest);
       setUsers(prev => [...prev, newUser]);
       setIsAddDialogOpen(false);
     } catch (error) {
@@ -123,7 +134,18 @@ export function UserManagement({ showMultiEstate = false }: UserManagementProps)
 
   const handleEditUser = async (userId: string, userData: Partial<User>) => {
     try {
-      const updatedUser = await mockAuthService.updateUser(userId, userData);
+      // Map form data to API request format
+      const updateUserRequest = {
+        username: userData.username,
+        email: userData.email,
+        fullName: userData.name,
+        role: userData.role,
+        phone: userData.phoneNumber,
+        employeeId: userData.employeeId,
+        isActive: userData.status === 'active',
+      };
+      
+      const updatedUser = await UserManagementAPI.updateUser(userId, updateUserRequest);
       setUsers(prev => prev.map(u => u.id === userId ? updatedUser : u));
       setIsEditDialogOpen(false);
       setSelectedUser(null);
@@ -138,7 +160,7 @@ export function UserManagement({ showMultiEstate = false }: UserManagementProps)
     }
 
     try {
-      await mockAuthService.deleteUser(userId);
+      await UserManagementAPI.deleteUser(userId);
       setUsers(prev => prev.filter(u => u.id !== userId));
     } catch (error) {
       console.error('Failed to delete user:', error);
@@ -147,7 +169,9 @@ export function UserManagement({ showMultiEstate = false }: UserManagementProps)
 
   const handleToggleUserStatus = async (userId: string, newStatus: 'active' | 'inactive' | 'suspended') => {
     try {
-      const updatedUser = await mockAuthService.updateUserStatus(userId, newStatus);
+      const updatedUser = await UserManagementAPI.updateUser(userId, { 
+        isActive: newStatus === 'active' 
+      });
       setUsers(prev => prev.map(u => u.id === userId ? updatedUser : u));
     } catch (error) {
       console.error('Failed to update user status:', error);
@@ -356,6 +380,7 @@ export function UserManagement({ showMultiEstate = false }: UserManagementProps)
                 <TableHeader>
                   <TableRow>
                     <TableHead>Nama</TableHead>
+                    <TableHead>Username</TableHead>
                     <TableHead>Role</TableHead>
                     {showMultiEstate && <TableHead>Estate</TableHead>}
                     <TableHead>Divisi</TableHead>
@@ -367,7 +392,7 @@ export function UserManagement({ showMultiEstate = false }: UserManagementProps)
                 <TableBody>
                   {filteredUsers.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={showMultiEstate ? 7 : 6} className="text-center py-8">
+                      <TableCell colSpan={showMultiEstate ? 8 : 7} className="text-center py-8">
                         <div className="flex flex-col items-center space-y-2">
                           <Users className="h-8 w-8 text-gray-400" />
                           <p className="text-gray-500">Tidak ada pengguna ditemukan</p>
@@ -395,6 +420,11 @@ export function UserManagement({ showMultiEstate = false }: UserManagementProps)
                               <p className="text-sm text-gray-500">{user.email}</p>
                             </div>
                           </div>
+                        </TableCell>
+                        <TableCell>
+                          <span className="text-sm text-gray-600 font-mono">
+                            {user.username || '-'}
+                          </span>
                         </TableCell>
                         <TableCell>
                           <Badge className={ROLE_COLORS[user.role]}>

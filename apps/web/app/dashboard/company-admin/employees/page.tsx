@@ -67,9 +67,9 @@ import {
   UpdateEmployeeRequest, 
   EmployeeFilters,
   EmployeeStatistics,
+  EmployeeType,
   EMPLOYEE_TYPE_LABELS 
 } from '@/lib/api/employee-api';
-import { EmployeeType } from '@prisma/client';
 import { EmployeeForm } from '@/components/dashboard/employee-form';
 
 interface FilterState {

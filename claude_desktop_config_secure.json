@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "postgres-agrinova": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-postgres",
+        "postgresql://agrinova:itBOSS@localhost:5432/agrinova_dev"
+      ]
+    },
+    "postgres-agrinova-env": {
+      "command": "npx",
+      "args": [
+        "-y", 
+        "@modelcontextprotocol/server-postgres"
+      ],
+      "env": {
+        "DATABASE_URL": "postgresql://agrinova:itBOSS@localhost:5432/agrinova_dev"
+      }
+    }
+  },
+  "globalShortcut": "CommandOrControl+Shift+Space"
+}

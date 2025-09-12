@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WebSocket Test - Agrinova GraphQL</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .container { max-width: 800px; margin: 0 auto; }
+        .section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .log { background: #f5f5f5; padding: 10px; border-radius: 3px; height: 300px; overflow-y: scroll; font-family: monospace; font-size: 12px; }
+        .button { padding: 10px 15px; margin: 5px; cursor: pointer; }
+        .input { padding: 8px; margin: 5px; width: 300px; }
+        .status-connected { color: green; }
+        .status-disconnected { color: red; }
+        .status-connecting { color: orange; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>WebSocket Test - Agrinova GraphQL</h1>
+        
+        <!-- Connection Status -->
+        <div class="section">
+            <h3>Connection Status</h3>
+            <div id="connectionStatus" class="status-disconnected">Disconnected</div>
+            <button class="button" onclick="connectWebSocket()">Connect to WebSocket</button>
+            <button class="button" onclick="disconnectWebSocket()">Disconnect</button>
+            <button class="button" onclick="testGraphQLSubscription()">Test GraphQL Subscription</button>
+        </div>
+        
+        <!-- Authentication -->
+        <div class="section">
+            <h3>Authentication</h3>
+            <input type="text" id="jwtToken" class="input" placeholder="JWT Token (Bearer token)" />
+            <button class="button" onclick="authenticate()">Authenticate</button>
+            <div id="authStatus"></div>
+        </div>
+        
+        <!-- Role-Based Channels -->
+        <div class="section">
+            <h3>Channel Testing</h3>
+            <select id="roleSelect" class="input">
+                <option value="MANDOR">Mandor</option>
+                <option value="ASISTEN">Asisten</option>
+                <option value="MANAGER">Manager</option>
+                <option value="AREA_MANAGER">Area Manager</option>
+                <option value="SATPAM">Satpam</option>
+                <option value="COMPANY_ADMIN">Company Admin</option>
+                <option value="SUPER_ADMIN">Super Admin</option>
+            </select>
+            <button class="button" onclick="simulateRoleEvent()">Simulate Role Event</button>
+        </div>
+        
+        <!-- Manual Message -->
+        <div class="section">
+            <h3>Send Manual Message</h3>
+            <select id="messageType" class="input">
+                <option value="heartbeat">Heartbeat</option>
+                <option value="subscription">Subscription</option>
+                <option value="auth">Authentication</option>
+            </select>
+            <textarea id="messageData" class="input" rows="3" placeholder='{"type": "test", "data": {}}'></textarea>
+            <br>
+            <button class="button" onclick="sendMessage()">Send Message</button>
+        </div>
+        
+        <!-- GraphQL Subscription Test -->
+        <div class="section">
+            <h3>GraphQL Subscription Test</h3>
+            <select id="subscriptionType" class="input">
+                <option value="harvestRecordCreated">Harvest Record Created</option>
+                <option value="harvestRecordApproved">Harvest Record Approved</option>
+                <option value="harvestRecordRejected">Harvest Record Rejected</option>
+                <option value="gateCheckCreated">Gate Check Created</option>
+                <option value="gateCheckCompleted">Gate Check Completed</option>
+            </select>
+            <button class="button" onclick="subscribeToEvent()">Subscribe</button>
+        </div>
+        
+        <!-- Message Log -->
+        <div class="section">
+            <h3>Message Log</h3>
+            <button class="button" onclick="clearLog()">Clear Log</button>
+            <div id="messageLog" class="log"></div>
+        </div>
+    </div>
+
+    <script>
+        let ws = null;
+        let authenticated = false;
+        let subscriptions = {};
+
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const logElement = document.getElementById('messageLog');
+            const colorClass = type === 'error' ? 'color: red;' : type === 'success' ? 'color: green;' : 'color: blue;';
+            logElement.innerHTML += `<div style="${colorClass}">[${timestamp}] ${message}</div>`;
+            logElement.scrollTop = logElement.scrollHeight;
+        }
+
+        function updateConnectionStatus(status) {
+            const statusElement = document.getElementById('connectionStatus');
+            statusElement.textContent = status;
+            statusElement.className = 
+                status === 'Connected' ? 'status-connected' :
+                status === 'Connecting...' ? 'status-connecting' :
+                'status-disconnected';
+        }
+
+        function connectWebSocket() {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                log('WebSocket already connected', 'info');
+                return;
+            }
+
+            updateConnectionStatus('Connecting...');
+            log('Connecting to WebSocket at ws://localhost:8080/ws');
+
+            ws = new WebSocket('ws://localhost:8080/ws');
+
+            ws.onopen = function(event) {
+                updateConnectionStatus('Connected');
+                log('WebSocket connected successfully', 'success');
+                
+                // Send heartbeat every 30 seconds
+                setInterval(() => {
+                    if (ws && ws.readyState === WebSocket.OPEN) {
+                        const heartbeat = {
+                            type: 'heartbeat',
+                            timestamp: new Date().toISOString()
+                        };
+                        ws.send(JSON.stringify(heartbeat));
+                        log('Sent heartbeat', 'info');
+                    }
+                }, 30000);
+            };
+
+            ws.onmessage = function(event) {
+                try {
+                    const message = JSON.parse(event.data);
+                    log(`Received: ${JSON.stringify(message, null, 2)}`, 'success');
+                    
+                    // Handle specific message types
+                    if (message.type === 'auth' && message.data && message.data.success) {
+                        authenticated = true;
+                        document.getElementById('authStatus').innerHTML = `
+                            <div style="color: green;">
+                                Authenticated as: ${message.data.username} (${message.data.role})<br>
+                                Client ID: ${message.data.clientId}<br>
+                                Channels: ${message.data.channels.join(', ')}
+                            </div>
+                        `;
+                    }
+                } catch (e) {
+                    log(`Received non-JSON message: ${event.data}`, 'info');
+                }
+            };
+
+            ws.onclose = function(event) {
+                updateConnectionStatus('Disconnected');
+                authenticated = false;
+                document.getElementById('authStatus').innerHTML = '';
+                log(`WebSocket closed: ${event.code} ${event.reason}`, 'error');
+            };
+
+            ws.onerror = function(error) {
+                log(`WebSocket error: ${error}`, 'error');
+                updateConnectionStatus('Error');
+            };
+        }
+
+        function disconnectWebSocket() {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+            updateConnectionStatus('Disconnected');
+            authenticated = false;
+            document.getElementById('authStatus').innerHTML = '';
+        }
+
+        function authenticate() {
+            const token = document.getElementById('jwtToken').value.trim();
+            
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                log('Please connect WebSocket first', 'error');
+                return;
+            }
+
+            if (!token) {
+                // Use a test token for demo
+                log('Using demo JWT token for testing', 'info');
+                const authMessage = {
+                    type: 'auth',
+                    data: {
+                        token: 'demo-jwt-token',
+                        platform: 'WEB',
+                        deviceId: 'test-device-' + Date.now()
+                    }
+                };
+                ws.send(JSON.stringify(authMessage));
+                log(`Sent auth: ${JSON.stringify(authMessage, null, 2)}`, 'info');
+            } else {
+                const authMessage = {
+                    type: 'auth',
+                    data: {
+                        token: token.replace('Bearer ', ''),
+                        platform: 'WEB',
+                        deviceId: 'browser-' + Date.now()
+                    }
+                };
+                ws.send(JSON.stringify(authMessage));
+                log(`Sent auth: ${JSON.stringify(authMessage, null, 2)}`, 'info');
+            }
+        }
+
+        function simulateRoleEvent() {
+            const role = document.getElementById('roleSelect').value;
+            const events = {
+                'MANDOR': 'harvestRecordCreated',
+                'ASISTEN': 'harvestRecordApproved',
+                'MANAGER': 'harvestRecordApproved',
+                'AREA_MANAGER': 'companyUpdate',
+                'SATPAM': 'gateCheckCreated',
+                'COMPANY_ADMIN': 'userStatusChange',
+                'SUPER_ADMIN': 'systemAlert'
+            };
+
+            const testData = {
+                role: role,
+                event: events[role],
+                data: {
+                    id: 'test-' + Date.now(),
+                    message: `Test event for ${role}`,
+                    timestamp: new Date().toISOString()
+                }
+            };
+
+            log(`Simulating event for role ${role}: ${JSON.stringify(testData, null, 2)}`, 'info');
+        }
+
+        function sendMessage() {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                log('WebSocket not connected', 'error');
+                return;
+            }
+
+            const type = document.getElementById('messageType').value;
+            const dataText = document.getElementById('messageData').value.trim();
+            
+            let data = {};
+            if (dataText) {
+                try {
+                    data = JSON.parse(dataText);
+                } catch (e) {
+                    data = { message: dataText };
+                }
+            }
+
+            const message = {
+                type: type,
+                data: data,
+                timestamp: new Date().toISOString()
+            };
+
+            ws.send(JSON.stringify(message));
+            log(`Sent: ${JSON.stringify(message, null, 2)}`, 'info');
+        }
+
+        function subscribeToEvent() {
+            const subscriptionType = document.getElementById('subscriptionType').value;
+            
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                log('WebSocket not connected', 'error');
+                return;
+            }
+
+            const subscriptionId = 'sub_' + Date.now();
+            const subscription = {
+                type: 'subscription',
+                data: {
+                    id: subscriptionId,
+                    type: 'start',
+                    query: `subscription { ${subscriptionType} { id createdAt } }`
+                }
+            };
+
+            subscriptions[subscriptionId] = subscriptionType;
+            ws.send(JSON.stringify(subscription));
+            log(`Started subscription: ${JSON.stringify(subscription, null, 2)}`, 'info');
+        }
+
+        function testGraphQLSubscription() {
+            log('Testing GraphQL WebSocket at ws://localhost:8080/graphql', 'info');
+            
+            const graphqlWs = new WebSocket('ws://localhost:8080/graphql', 'graphql-ws');
+            
+            graphqlWs.onopen = function() {
+                log('GraphQL WebSocket connected', 'success');
+                
+                // Send connection init
+                const initMessage = {
+                    type: 'connection_init',
+                    payload: {}
+                };
+                graphqlWs.send(JSON.stringify(initMessage));
+            };
+            
+            graphqlWs.onmessage = function(event) {
+                const message = JSON.parse(event.data);
+                log(`GraphQL WS: ${JSON.stringify(message, null, 2)}`, 'success');
+                
+                if (message.type === 'connection_ack') {
+                    // Start a subscription
+                    const startMessage = {
+                        id: 'test-subscription',
+                        type: 'start',
+                        payload: {
+                            query: 'subscription { harvestRecordCreated { id tanggal status } }'
+                        }
+                    };
+                    graphqlWs.send(JSON.stringify(startMessage));
+                    log('Started GraphQL subscription', 'info');
+                }
+            };
+            
+            graphqlWs.onclose = function() {
+                log('GraphQL WebSocket closed', 'info');
+            };
+        }
+
+        function clearLog() {
+            document.getElementById('messageLog').innerHTML = '';
+        }
+
+        // Auto-connect on load for testing
+        window.onload = function() {
+            log('WebSocket Test Page Loaded', 'info');
+            log('Click "Connect to WebSocket" to start testing', 'info');
+        };
+    </script>
+</body>
+</html>

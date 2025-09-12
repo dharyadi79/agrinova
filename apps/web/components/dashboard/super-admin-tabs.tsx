@@ -538,8 +538,9 @@ export function SuperAdminTabs({ initialTab = 'overview', className = '' }: Supe
               <SystemHealthMonitor
                 data={systemHealth}
                 onRefresh={handleRefresh}
-                autoRefresh={true}
-                refreshInterval={30000}
+                autoRefresh={false} // Disable continuous polling
+                refreshInterval={60000} // Increased interval if enabled
+                enableSmartPolling={true} // Enable intelligent polling features
               />
             )}
           </motion.div>

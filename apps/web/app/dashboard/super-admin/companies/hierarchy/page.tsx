@@ -63,9 +63,18 @@ function CompanyHierarchyContent() {
       ]);
 
       // Get companies
-      const companies: Company[] = companiesResponse.status === 'fulfilled' 
-        ? (companiesResponse.value.data || [])
-        : [];
+      let companies: Company[] = [];
+      if (companiesResponse.status === 'fulfilled') {
+        const response = companiesResponse.value;
+        // Handle both paginated and direct array responses
+        if (response.data && Array.isArray(response.data.data)) {
+          companies = response.data.data;
+        } else if (response.data && Array.isArray(response.data)) {
+          companies = response.data;
+        } else if (Array.isArray(response)) {
+          companies = response;
+        }
+      }
 
       // Get users
       const users: User[] = usersResponse.status === 'fulfilled' 

@@ -65,7 +65,7 @@ interface EmployeeHarvestEntry {
 
 ### **URL Akses:**
 ```
-http://localhost:3002/dashboard/mandor/panen/multiple-entry
+http://localhost:3000/dashboard/mandor/panen/multiple-entry
 ```
 
 ### **Step-by-Step:**
@@ -225,6 +225,6 @@ Notes: "Area tengah, ada TBS lewat matang"
 
 Fitur Multiple Entry sudah siap digunakan dan akan significantly meningkatkan detail dan akurasi data panen Anda. 
 
-**Test URL:** `http://localhost:3002/dashboard/mandor/panen/multiple-entry`
+**Test URL:** `http://localhost:3000/dashboard/mandor/panen/multiple-entry`
 
 Dengan sistem ini, setiap sesi panen akan terdokumentasi dengan detail yang sangat tinggi, memberikan insights yang valuable untuk optimasi operasional dan peningkatan kualitas panen! 🌴📊

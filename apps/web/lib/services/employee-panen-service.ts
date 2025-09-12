@@ -1,4 +1,4 @@
-import { EmployeeAPI } from '@/lib/api/employee-api';
+import { EmployeeAPI, EmployeeType } from '@/lib/api/employee-api';
 import { Employee as APIEmployee } from '@/lib/api/employee-api';
 import { Employee as HarvestEmployee } from '@/types/harvest';
 
@@ -142,7 +142,7 @@ class EmployeePanenService {
           position: employee.position,
           department: employee.divisiName,
           isActive: employee.isActive,
-          employeeType: 'BULANAN',
+          employeeType: EmployeeType.BULANAN,
           companyId: '',
           createdAt: '',
           updatedAt: ''

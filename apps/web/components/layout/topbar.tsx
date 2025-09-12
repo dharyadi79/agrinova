@@ -77,7 +77,16 @@ export function Topbar({
   const [searchQuery, setSearchQuery] = React.useState('');
   const [isOnline, setIsOnline] = React.useState(true);
 
-  const roleInfo = user ? PermissionManager.getRoleDisplayInfo(user.role) : null;
+  // Memoize expensive calculations
+  const roleInfo = React.useMemo(() => 
+    user ? PermissionManager.getRoleDisplayInfo(user.role) : null,
+    [user?.role]
+  );
+
+  const roleBasedPath = React.useMemo(() => 
+    user ? PermissionManager.getRoleBasedRedirectPath(user) : '/login',
+    [user?.role]
+  );
 
   // Monitor online status
   React.useEffect(() => {
@@ -95,10 +104,27 @@ export function Topbar({
 
   const handleLogout = async () => {
     try {
+      // Show loading state
+      toast.loading('Melakukan logout...');
+      
+      // Perform logout which should handle WebSocket disconnection
       await logout();
+      
+      // Clear any remaining application state
+      if (typeof window !== 'undefined') {
+        // Clear any remaining storage
+        sessionStorage.clear();
+        
+        // Clear any websocket connections if they exist
+        if (window.WebSocket) {
+          // This is handled by the logout function in auth service
+        }
+      }
+      
       toast.success('Berhasil logout');
       router.push('/login');
     } catch (error) {
+      console.error('Logout error:', error);
       toast.error('Gagal logout');
     }
   };
@@ -166,55 +192,6 @@ export function Topbar({
             {/* Separator */}
             <div className="h-6 w-px bg-border mx-2" />
 
-            {/* Title and Breadcrumb */}
-            <div className="min-w-0 flex-1">
-              {/* Title */}
-              {title && (
-                <div className="flex items-center space-x-2 mb-1">
-                  <div className="w-1 h-6 bg-gradient-to-b from-primary to-primary/80 rounded-full" />
-                  <h1 className="text-xl font-bold text-foreground truncate">
-                    {title}
-                  </h1>
-                </div>
-              )}
-              
-              {/* Breadcrumb */}
-              {breadcrumbItems.length > 0 && (
-                <nav className="flex items-center space-x-1 text-sm" aria-label="Breadcrumb">
-                  <button
-                    onClick={() => router.push('/dashboard')}
-                    className="flex items-center text-muted-foreground hover:text-foreground transition-colors"
-                  >
-                    <Home className="h-3 w-3 mr-1" />
-                    <span className="text-xs">Dashboard</span>
-                  </button>
-                  {breadcrumbItems.map((item, index) => (
-                    <React.Fragment key={index}>
-                      <ChevronRight className="h-3 w-3 text-muted-foreground/50" />
-                      {item.href ? (
-                        <button
-                          onClick={() => router.push(item.href!)}
-                          className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-                        >
-                          {item.label}
-                        </button>
-                      ) : (
-                        <span className="text-xs font-medium text-primary">
-                          {item.label}
-                        </span>
-                      )}
-                    </React.Fragment>
-                  ))}
-                </nav>
-              )}
-              
-              {/* Description */}
-              {description && (
-                <p className="text-sm text-muted-foreground truncate mt-1">
-                  {description}
-                </p>
-              )}
-            </div>
 
             {/* Search */}
             <div className="hidden md:flex items-center">

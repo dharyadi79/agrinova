@@ -1,4 +1,4 @@
-import { apiClient, ApiResponse, PaginatedResponse } from './client';
+import { GraphQLCompanyService } from './graphql-company-service';
 import { Company } from '@/types/auth';
 
 export interface CreateCompanyDto {
@@ -25,48 +25,40 @@ export interface CompanyQueryDto {
 class CompanyApiService {
   private readonly basePath = '/companies';
 
-  async getCompanies(query?: CompanyQueryDto): Promise<PaginatedResponse<Company[]>> {
-    const params = new URLSearchParams();
-    
-    if (query?.search) params.append('search', query.search);
-    if (query?.isActive !== undefined) params.append('isActive', query.isActive.toString());
-    if (query?.page) params.append('page', query.page.toString());
-    if (query?.limit) params.append('limit', query.limit.toString());
-
-    const queryString = params.toString();
-    const url = queryString ? `${this.basePath}?${queryString}` : this.basePath;
-    
-    return apiClient.get<Company[]>(url);
+  async getCompanies(query?: CompanyQueryDto): Promise<any> {
+    // This method would typically be used in a non-React context
+    // For React components, use GraphQLCompanyService.useGetCompanies() instead
+    throw new Error('Use GraphQLCompanyService.useGetCompanies() in React components');
   }
 
-  async getCompany(id: string): Promise<ApiResponse<Company>> {
-    return apiClient.get<Company>(`${this.basePath}/${id}`);
+  async getCompany(id: string): Promise<any> {
+    // This method would typically be used in a non-React context
+    // For React components, use GraphQLCompanyService.useGetCompany() instead
+    throw new Error('Use GraphQLCompanyService.useGetCompany() in React components');
   }
 
-  async createCompany(data: CreateCompanyDto): Promise<ApiResponse<Company>> {
-    return apiClient.post<Company>(this.basePath, data);
+  async createCompany(data: CreateCompanyDto): Promise<any> {
+    // This method would typically be used in a non-React context
+    // For React components, use GraphQLCompanyService.useCreateCompany() instead
+    throw new Error('Use GraphQLCompanyService.useCreateCompany() in React components');
   }
 
-  async updateCompany(id: string, data: UpdateCompanyDto): Promise<ApiResponse<Company>> {
-    return apiClient.put<Company>(`${this.basePath}/${id}`, data);
+  async updateCompany(id: string, data: UpdateCompanyDto): Promise<any> {
+    // This method would typically be used in a non-React context
+    // For React components, use GraphQLCompanyService.useUpdateCompany() instead
+    throw new Error('Use GraphQLCompanyService.useUpdateCompany() in React components');
   }
 
-  async deleteCompany(id: string): Promise<ApiResponse<{ success: boolean; message: string }>> {
-    return apiClient.delete<{ success: boolean; message: string }>(`${this.basePath}/${id}`);
+  async deleteCompany(id: string): Promise<any> {
+    // This method would typically be used in a non-React context
+    // For React components, use GraphQLCompanyService.useDeleteCompany() instead
+    throw new Error('Use GraphQLCompanyService.useDeleteCompany() in React components');
   }
 
-  async getCompanyStats(id: string): Promise<ApiResponse<{
-    estateCount: number;
-    divisionCount: number;
-    userCount: number;
-    totalArea: number;
-  }>> {
-    return apiClient.get<{
-      estateCount: number;
-      divisionCount: number;
-      userCount: number;
-      totalArea: number;
-    }>(`${this.basePath}/${id}/stats`);
+  async getCompanyStats(id: string): Promise<any> {
+    // This method would typically be used in a non-React context
+    // For React components, use GraphQLCompanyService.useGetCompanyStats() instead
+    throw new Error('Use GraphQLCompanyService.useGetCompanyStats() in React components');
   }
 }
 

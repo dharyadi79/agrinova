@@ -85,12 +85,21 @@ export function ProtectedRoute({
     setMounted(true);
   }, []);
 
-  // Redirect to login if not authenticated using useEffect to avoid setState during render
+  // CRITICAL FIX: Enhanced authentication check with proper session restoration timing
   React.useEffect(() => {
+    console.log('ProtectedRoute: checking authentication state', { mounted, isLoading, isAuthenticated, userRole: user?.role });
+    
     if (mounted && !isLoading && !isAuthenticated) {
-      router.push('/login');
+      console.log('ProtectedRoute: Session validation complete - no valid session found');
+      // CRITICAL FIX: Increased timeout to allow for proper backend session validation
+      const redirectTimer = setTimeout(() => {
+        console.log('ProtectedRoute: Executing redirect to login after session restoration timeout');
+        router.push('/login');
+      }, 2000); // Increased to 2 seconds to allow for backend JWT/session validation
+      
+      return () => clearTimeout(redirectTimer);
     }
-  }, [mounted, isLoading, isAuthenticated, router]);
+  }, [mounted, isLoading, isAuthenticated, router, user?.role]);
 
   const handleRetry = React.useCallback(() => {
     if (user) {
@@ -102,7 +111,30 @@ export function ProtectedRoute({
   }, [user, router]);
 
   const hasAccess = React.useMemo(() => {
-    if (!user) return false;
+    // CRITICAL FIX: Properly handle loading states without granting premature access
+    if (isLoading) {
+      if (process.env.NODE_ENV === 'development') {
+        console.log('[ProtectedRoute] Still loading, deferring access decision');
+      }
+      return null; // Return null to indicate undetermined state
+    }
+    
+    if (!user) {
+      if (process.env.NODE_ENV === 'development') {
+        console.log('[ProtectedRoute] No user found, access denied');
+      }
+      return false;
+    }
+
+    if (process.env.NODE_ENV === 'development') {
+      console.log('[ProtectedRoute] Checking access for user:', {
+        userRole: user.role,
+        userEmail: user.email,
+        allowedRoles,
+        requiredPermissions,
+        userPermissions: user.permissions
+      });
+    }
 
     // Check role-based access with normalized comparison
     if (allowedRoles.length > 0) {
@@ -110,31 +142,66 @@ export function ProtectedRoute({
       const normalizedAllowedRoles = allowedRoles.map(role => role.toString().trim().toLowerCase());
       
       if (!normalizedAllowedRoles.includes(normalizedUserRole)) {
-        console.warn('Access denied - Role mismatch:', {
-          userRole: user.role,
-          normalizedUserRole,
-          allowedRoles,
-          normalizedAllowedRoles
-        });
+        if (process.env.NODE_ENV === 'development') {
+          console.warn('[ProtectedRoute] Access denied - Role mismatch:', {
+            userRole: user.role,
+            normalizedUserRole,
+            allowedRoles,
+            normalizedAllowedRoles
+          });
+        }
         return false;
+      }
+      
+      // Special handling for super_admin role - check exact match
+      if (normalizedUserRole === 'super_admin') {
+        if (process.env.NODE_ENV === 'development') {
+          console.log('✅ [ProtectedRoute] Super admin access granted');
+        }
+        return true;
       }
     }
 
     // Check permission-based access
     if (requiredPermissions.length > 0 && !PermissionManager.hasAnyPermission(user, requiredPermissions)) {
+      if (process.env.NODE_ENV === 'development') {
+        console.warn('[ProtectedRoute] Access denied - Permission mismatch:', {
+          userRole: user.role,
+          requiredPermissions,
+          userPermissions: user.permissions,
+          hasPermissions: PermissionManager.hasAnyPermission(user, requiredPermissions)
+        });
+      }
       return false;
     }
 
+    if (process.env.NODE_ENV === 'development') {
+      console.log('✅ [ProtectedRoute] User has access', { 
+        userRole: user.role, 
+        allowedRoles, 
+        requiredPermissions,
+        accessGranted: true 
+      });
+    }
     return true;
-  }, [user, allowedRoles, requiredPermissions]);
+  }, [user, allowedRoles, requiredPermissions, isLoading]);
+
+  // Auto-redirect if user doesn't have access to this route
+  React.useEffect(() => {
+    if (mounted && user && !isLoading && hasAccess === false) {
+      console.log('ProtectedRoute: auto-redirecting user to their role-based dashboard:', user.role);
+      const redirectPath = PermissionManager.getRoleBasedRedirectPath(user);
+      router.push(redirectPath);
+    }
+  }, [mounted, user, isLoading, hasAccess, router]);
 
   // Don't render anything on server-side
   if (!mounted) {
     return <LoadingComponent />;
   }
 
-  // Show loading while checking authentication
-  if (isLoading) {
+  // Show loading while checking authentication or determining access
+  if (isLoading || hasAccess === null) {
     return <LoadingComponent />;
   }
 
@@ -144,7 +211,7 @@ export function ProtectedRoute({
   }
 
   // Show unauthorized component if user doesn't have access
-  if (!hasAccess) {
+  if (hasAccess === false) {
     const message = allowedRoles.length > 0 
       ? `Halaman ini hanya dapat diakses oleh: ${allowedRoles.join(', ')}`
       : requiredPermissions.length > 0
@@ -154,7 +221,7 @@ export function ProtectedRoute({
     return <UnauthorizedComponent onRetry={handleRetry} message={message} />;
   }
 
-  // Render children if user has access
+  // Render children if user has access (hasAccess === true)
   return <>{children}</>;
 }
 
@@ -172,17 +239,64 @@ export function withProtectedRoute<P extends object>(
   };
 }
 
-// Hook for checking permissions in components
+// Optimized hook for checking permissions in components
 export function usePermissions() {
   const { user } = useAuth();
 
-  return {
-    hasPermission: (permission: string) => PermissionManager.hasPermission(user, permission),
-    hasAnyPermission: (permissions: string[]) => PermissionManager.hasAnyPermission(user, permissions),
-    hasAllPermissions: (permissions: string[]) => PermissionManager.hasAllPermissions(user, permissions),
-    canAccessRoute: (route: string) => PermissionManager.canAccessRoute(user, route),
-    canPerformAction: (action: string, resource?: any) => PermissionManager.canPerformAction(user, action, resource),
-    getAvailableActions: () => PermissionManager.getAvailableActions(user),
+  // Memoize permission functions to prevent unnecessary re-renders
+  const hasPermission = React.useCallback(
+    (permission: string, companyId?: string) => PermissionManager.hasPermission(user, permission, companyId),
+    [user]
+  );
+
+  const hasAnyPermission = React.useCallback(
+    (permissions: string[], companyId?: string) => PermissionManager.hasAnyPermission(user, permissions, companyId),
+    [user]
+  );
+
+  const hasAllPermissions = React.useCallback(
+    (permissions: string[], companyId?: string) => PermissionManager.hasAllPermissions(user, permissions, companyId),
+    [user]
+  );
+
+  const canAccessRoute = React.useCallback(
+    (route: string) => PermissionManager.canAccessRoute(user, route),
+    [user]
+  );
+
+  const canPerformAction = React.useCallback(
+    (action: string, resource?: any) => PermissionManager.canPerformAction(user, action, resource),
+    [user]
+  );
+
+  // Memoize expensive computations
+  const availableActions = React.useMemo(
+    () => PermissionManager.getAvailableActions(user),
+    [user]
+  );
+
+  const roleInfo = React.useMemo(
+    () => user ? PermissionManager.getRoleDisplayInfo(user.role) : null,
+    [user?.role]
+  );
+
+  return React.useMemo(() => ({
+    hasPermission,
+    hasAnyPermission,
+    hasAllPermissions,
+    canAccessRoute,
+    canPerformAction,
+    availableActions,
+    roleInfo,
     user,
-  };
+  }), [
+    hasPermission,
+    hasAnyPermission,
+    hasAllPermissions,
+    canAccessRoute,
+    canPerformAction,
+    availableActions,
+    roleInfo,
+    user
+  ]);
 }

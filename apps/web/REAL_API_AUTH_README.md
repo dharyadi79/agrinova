@@ -116,9 +116,6 @@ All users use the password `demo123` for development:
 The authentication service expects the following NestJS API endpoints:
 
 ### Authentication
-- `POST /auth/login` - User login
-- `POST /auth/logout` - User logout
-- `POST /auth/refresh` - Token refresh
 - `GET /auth/profile` - Get user profile
 - `PUT /auth/profile` - Update user profile
 - `POST /auth/forgot-password` - Request password reset

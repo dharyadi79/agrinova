@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Frontend GraphQL Authentication</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .result { margin: 20px 0; padding: 10px; background: #f0f0f0; border-radius: 4px; }
+        .success { background: #d4edda; border: 1px solid #c3e6cb; color: #155724; }
+        .error { background: #f8d7da; border: 1px solid #f5c6cb; color: #721c24; }
+        pre { white-space: pre-wrap; word-wrap: break-word; }
+    </style>
+</head>
+<body>
+    <h1>Agrinova Frontend GraphQL Authentication Test</h1>
+    
+    <div>
+        <h3>Test 1: GraphQL WebLogin Mutation</h3>
+        <button onclick="testWebLogin()">Test WebLogin (asisten:demo123)</button>
+        <div id="weblogin-result" class="result"></div>
+    </div>
+    
+    <div>
+        <h3>Test 2: Frontend Apollo Client Test</h3>
+        <button onclick="testApolloClient()">Test Apollo Client</button>
+        <div id="apollo-result" class="result"></div>
+    </div>
+    
+    <script>
+        const GRAPHQL_URL = 'http://localhost:8080/graphql';
+        const WEB_URL = 'http://localhost:3000';
+        
+        async function testWebLogin() {
+            const resultDiv = document.getElementById('weblogin-result');
+            resultDiv.innerHTML = 'Testing...';
+            
+            try {
+                const response = await fetch(GRAPHQL_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include', // Include cookies
+                    body: JSON.stringify({
+                        query: `mutation { 
+                            webLogin(input: {identifier: "asisten", password: "demo123"}) { 
+                                success 
+                                message 
+                                user { 
+                                    id 
+                                    username 
+                                    nama 
+                                    role 
+                                } 
+                                companies { 
+                                    id 
+                                    nama 
+                                } 
+                                sessionId 
+                            } 
+                        }`
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (data.data && data.data.webLogin) {
+                    const login = data.data.webLogin;
+                    if (login.success) {
+                        resultDiv.className = 'result success';
+                        resultDiv.innerHTML = `
+                            <strong>✅ WebLogin Successful!</strong><br>
+                            <strong>User:</strong> ${login.user.nama} (${login.user.role})<br>
+                            <strong>Company:</strong> ${login.companies[0]?.nama || 'N/A'}<br>
+                            <strong>Session ID:</strong> ${login.sessionId}<br>
+                            <strong>Message:</strong> ${login.message}
+                        `;
+                    } else {
+                        resultDiv.className = 'result error';
+                        resultDiv.innerHTML = `<strong>❌ Login Failed:</strong> ${login.message}`;
+                    }
+                } else if (data.errors) {
+                    resultDiv.className = 'result error';
+                    resultDiv.innerHTML = `<strong>❌ GraphQL Errors:</strong><br><pre>${JSON.stringify(data.errors, null, 2)}</pre>`;
+                } else {
+                    resultDiv.className = 'result error';
+                    resultDiv.innerHTML = `<strong>❌ Unexpected Response:</strong><br><pre>${JSON.stringify(data, null, 2)}</pre>`;
+                }
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `<strong>❌ Network Error:</strong> ${error.message}`;
+            }
+        }
+        
+        async function testApolloClient() {
+            const resultDiv = document.getElementById('apollo-result');
+            resultDiv.innerHTML = 'Testing Apollo Client...';
+            
+            try {
+                // Test the frontend authentication endpoint
+                const response = await fetch(`${WEB_URL}/api/test-auth`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        username: 'asisten',
+                        password: 'demo123'
+                    })
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    resultDiv.className = 'result success';
+                    resultDiv.innerHTML = `<strong>✅ Frontend Auth Test:</strong><br><pre>${JSON.stringify(data, null, 2)}</pre>`;
+                } else {
+                    resultDiv.className = 'result error';
+                    resultDiv.innerHTML = `<strong>❌ Frontend Auth Failed:</strong> ${response.status} ${response.statusText}`;
+                }
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `<strong>❌ Frontend Test Error:</strong> ${error.message}`;
+            }
+        }
+        
+        // Auto-run WebLogin test on page load
+        window.addEventListener('load', () => {
+            console.log('Testing GraphQL WebLogin automatically...');
+            testWebLogin();
+        });
+    </script>
+</body>
+</html>

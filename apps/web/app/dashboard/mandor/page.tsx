@@ -32,10 +32,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PERMISSIONS } from '@/types/auth';
-import { formatCurrency, formatWeight, formatDate, formatRelativeTime, getStatusColor, getQualityColor } from '@/lib/utils';
+import { formatCurrency, formatWeight, formatDate, formatRelativeTime, getStatusColor, getQualityColor, cn } from '@/lib/utils';
 import { StatCard } from '@/components/dashboard/stat-card';
 import { ActivityFeed, ActivityItem } from '@/components/dashboard/activity-feed';
 import { ActionGrid } from '@/components/dashboard/action-grid';
+import { useRoleDashboardPerformance } from '@/hooks/use-role-dashboard-performance';
+import { RefreshCw, Wifi, WifiOff } from 'lucide-react';
 
 // Mock data for Mandor dashboard
 const mockData = {
@@ -144,6 +146,28 @@ const mockData = {
 
 function MandorDashboardContent() {
   const router = useRouter();
+  
+  // Enhanced dashboard data loader with performance tracking
+  const loadDashboardData = React.useCallback(async () => {
+    // Simulate loading panen input data
+    await new Promise(resolve => setTimeout(resolve, 400));
+    
+    // In a real application, this would load:
+    // - Today's harvest data and statistics
+    // - Worker assignments and productivity
+    // - Block completion status
+    // - Pending approval status
+  }, []);
+
+  // Use enhanced dashboard performance hook for panen input
+  const dashboard = useRoleDashboardPerformance(loadDashboardData, {
+    role: 'mandor',
+    pollingInterval: 60000, // 1 minute for input status tracking
+    websocketChannels: ['WEB_DASHBOARD', 'MANDOR', 'PANEN_INPUT'],
+    enableRealTimeUpdates: true,
+    maxRetries: 3,
+    performanceLogging: true,
+  });
   
   const stats = [
     {
@@ -281,8 +305,80 @@ function MandorDashboardContent() {
     }
   ];
 
+  if (dashboard.loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+        <span className="ml-3 text-gray-600">Loading mandor dashboard...</span>
+      </div>
+    );
+  }
+
+  if (dashboard.error) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="text-center">
+          <div className="text-red-600 mb-2">Error loading dashboard</div>
+          <div className="text-sm text-gray-600 mb-4">{dashboard.error}</div>
+          <Button onClick={dashboard.forceRefresh} variant="outline">
+            <RefreshCw className="h-4 w-4 mr-2" />
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
       <div className="space-y-8">
+        {/* Enhanced Header with real-time status */}
+        <div className="flex justify-between items-center">
+          <div>
+            <div className="flex items-center space-x-3">
+              <h1 className="text-3xl font-bold text-gray-900">Mandor Dashboard</h1>
+              <div className="flex items-center space-x-2">
+                {dashboard.isWebSocketConnected ? (
+                  <Badge variant="outline" className="text-green-600 border-green-300 bg-green-50">
+                    <Wifi className="h-3 w-3 mr-1" />
+                    Live Status
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="text-yellow-600 border-yellow-300 bg-yellow-50">
+                    <WifiOff className="h-3 w-3 mr-1" />
+                    Offline Mode
+                  </Badge>
+                )}
+              </div>
+            </div>
+            <p className="text-gray-600 mt-1">Panen input tracking and worker management</p>
+            {dashboard.lastUpdate && (
+              <p className="text-xs text-gray-500 mt-1 flex items-center">
+                <Clock className="h-3 w-3 mr-1" />
+                Last updated: {dashboard.lastUpdate.toLocaleTimeString()}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center space-x-2">
+            <Button 
+              onClick={dashboard.refresh} 
+              disabled={dashboard.refreshing}
+              variant="outline"
+              size="sm"
+            >
+              <RefreshCw className={cn("h-4 w-4 mr-2", dashboard.refreshing && "animate-spin")} />
+              Refresh
+            </Button>
+            <Button 
+              onClick={() => console.log(dashboard.generatePerformanceReport())}
+              variant="ghost"
+              size="sm"
+              className="text-xs"
+            >
+              <BarChart3 className="h-3 w-3 mr-1" />
+              Performance
+            </Button>
+          </div>
+        </div>
         {/* Hero Section with Primary Actions */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}

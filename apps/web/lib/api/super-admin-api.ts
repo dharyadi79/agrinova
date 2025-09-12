@@ -1,4 +1,4 @@
-import { apiClient } from './client';
+import cookieApiClient from './cookie-client';
 import { User, Company, Estate, Divisi, Block } from '@/types/auth';
 
 // Super Admin Statistics interfaces
@@ -162,7 +162,7 @@ export class SuperAdminAPI {
 
       // Try admin endpoint first, fall back to manual calculation
       try {
-        const response = await apiClient.get(`/admin/system-statistics?${params.toString()}`);
+        const response = await cookieApiClient.get(`/admin/system-statistics?${params.toString()}`);
         return {
           ...response.data,
           lastUpdated: new Date(response.data.lastUpdated)
@@ -248,7 +248,7 @@ export class SuperAdminAPI {
       }
 
       try {
-        const response = await apiClient.get(`/admin/multi-assignment-analytics?${params.toString()}`);
+        const response = await cookieApiClient.get(`/admin/multi-assignment-analytics?${params.toString()}`);
         return response.data;
       } catch (adminError) {
         // Fallback: Generate analytics from existing data
@@ -385,7 +385,7 @@ export class SuperAdminAPI {
       }
 
       try {
-        const response = await apiClient.get(`/admin/system-activities?${params.toString()}`);
+        const response = await cookieApiClient.get(`/admin/system-activities?${params.toString()}`);
         return {
           data: response.data.data.map((activity: any) => ({
             ...activity,
@@ -461,7 +461,7 @@ export class SuperAdminAPI {
       types.forEach(type => params.append('types[]', type));
     }
 
-    const response = await apiClient.get(`/admin/global-search?${params.toString()}`);
+    const response = await cookieApiClient.get(`/admin/global-search?${params.toString()}`);
     return response.data;
   }
 
@@ -470,8 +470,9 @@ export class SuperAdminAPI {
    */
   static async getAllCompanies(): Promise<Company[]> {
     // Use the standard companies endpoint since admin endpoints don't exist yet
-    const response = await apiClient.get('/companies');
-    return response.data || response;
+    const response = await cookieApiClient.get('/companies');
+    // Handle the correct API response structure: { success: true, data: { data: Company[], pagination: {...} } }
+    return response.data?.data || response.data || response || [];
   }
 
   /**
@@ -501,7 +502,7 @@ export class SuperAdminAPI {
     if (filters?.assignmentType && filters.assignmentType !== 'all') params.append('assignmentType', filters.assignmentType);
 
     // Use the standard users endpoint since admin endpoints don't exist yet
-    const response = await apiClient.get(`/users?${params.toString()}`);
+    const response = await cookieApiClient.get(`/users?${params.toString()}`);
     return response.data || response;
   }
 
@@ -519,7 +520,7 @@ export class SuperAdminAPI {
     uptime: string;
     lastCheck: Date;
   }> {
-    const response = await apiClient.get('/admin/system-health');
+    const response = await cookieApiClient.get('/admin/system-health');
     return {
       ...response.data,
       lastCheck: new Date(response.data.lastCheck)
@@ -546,7 +547,7 @@ export class SuperAdminAPI {
     }>;
     dryRun: boolean;
   }> {
-    const response = await apiClient.post('/admin/optimize-assignments', options || {});
+    const response = await cookieApiClient.post('/admin/optimize-assignments', options || {});
     return response.data;
   }
 
@@ -561,7 +562,7 @@ export class SuperAdminAPI {
     activeUsers: { timestamp: Date; count: number }[];
     systemLoad: { timestamp: Date; cpu: number; memory: number }[];
   }> {
-    const response = await apiClient.get(`/admin/performance-metrics?timeRange=${timeRange}`);
+    const response = await cookieApiClient.get(`/admin/performance-metrics?timeRange=${timeRange}`);
     return {
       ...response.data,
       apiRequests: response.data.apiRequests.map((item: any) => ({
@@ -604,7 +605,7 @@ export class SuperAdminAPI {
       });
     }
 
-    const response = await apiClient.post(`/admin/export/${type}?${params.toString()}`);
+    const response = await cookieApiClient.post(`/admin/export/${type}?${params.toString()}`);
     return response.data;
   }
 
@@ -623,7 +624,7 @@ export class SuperAdminAPI {
       duration: number;
     }>;
   }> {
-    const response = await apiClient.post('/admin/maintenance', { tasks });
+    const response = await cookieApiClient.post('/admin/maintenance', { tasks });
     return response.data;
   }
 
@@ -670,7 +671,7 @@ export class SuperAdminAPI {
       params.append('to', filters.dateRange.to.toISOString());
     }
 
-    const response = await apiClient.get(`/admin/audit-log?${params.toString()}`);
+    const response = await cookieApiClient.get(`/admin/audit-log?${params.toString()}`);
     return {
       data: response.data.data.map((item: any) => ({
         ...item,

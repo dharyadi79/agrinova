@@ -1,4 +1,4 @@
-import { apiClient, ApiResponse, PaginatedResponse } from './client';
+import { GraphQLEstateService } from './graphql-estate-service';
 import { Estate } from '@/types/auth';
 
 export interface CreateEstateDto {
@@ -31,51 +31,46 @@ export interface EstateQueryDto {
 class EstateApiService {
   private readonly basePath = '/estates';
 
-  async getEstates(query?: EstateQueryDto): Promise<PaginatedResponse<Estate[]>> {
-    const params = new URLSearchParams();
-    
-    if (query?.companyId) params.append('companyId', query.companyId);
-    if (query?.search) params.append('search', query.search);
-    if (query?.isActive !== undefined) params.append('isActive', query.isActive.toString());
-    if (query?.page) params.append('page', query.page.toString());
-    if (query?.limit) params.append('limit', query.limit.toString());
-
-    const queryString = params.toString();
-    const url = queryString ? `${this.basePath}?${queryString}` : this.basePath;
-    
-    return apiClient.get<Estate[]>(url);
+  async getEstates(query?: EstateQueryDto): Promise<any> {
+    // This method would typically be used in a non-React context
+    // For React components, use GraphQLEstateService.useGetEstates() instead
+    throw new Error('Use GraphQLEstateService.useGetEstates() in React components');
   }
 
-  async getEstatesByCompany(companyId: string): Promise<ApiResponse<Estate[]>> {
-    return this.getEstates({ companyId });
+  async getEstatesByCompany(companyId: string): Promise<any> {
+    // This method would typically be used in a non-React context
+    // For React components, use GraphQLEstateService.useGetEstatesByCompany() instead
+    throw new Error('Use GraphQLEstateService.useGetEstatesByCompany() in React components');
   }
 
-  async getEstate(id: string): Promise<ApiResponse<Estate>> {
-    return apiClient.get<Estate>(`${this.basePath}/${id}`);
+  async getEstate(id: string): Promise<any> {
+    // This method would typically be used in a non-React context
+    // For React components, use GraphQLEstateService.useGetEstate() instead
+    throw new Error('Use GraphQLEstateService.useGetEstate() in React components');
   }
 
-  async createEstate(data: CreateEstateDto): Promise<ApiResponse<Estate>> {
-    return apiClient.post<Estate>(this.basePath, data);
+  async createEstate(data: CreateEstateDto): Promise<any> {
+    // This method would typically be used in a non-React context
+    // For React components, use GraphQLEstateService.useCreateEstate() instead
+    throw new Error('Use GraphQLEstateService.useCreateEstate() in React components');
   }
 
-  async updateEstate(id: string, data: UpdateEstateDto): Promise<ApiResponse<Estate>> {
-    return apiClient.put<Estate>(`${this.basePath}/${id}`, data);
+  async updateEstate(id: string, data: UpdateEstateDto): Promise<any> {
+    // This method would typically be used in a non-React context
+    // For React components, use GraphQLEstateService.useUpdateEstate() instead
+    throw new Error('Use GraphQLEstateService.useUpdateEstate() in React components');
   }
 
-  async deleteEstate(id: string): Promise<ApiResponse<{ success: boolean; message: string }>> {
-    return apiClient.delete<{ success: boolean; message: string }>(`${this.basePath}/${id}`);
+  async deleteEstate(id: string): Promise<any> {
+    // This method would typically be used in a non-React context
+    // For React components, use GraphQLEstateService.useDeleteEstate() instead
+    throw new Error('Use GraphQLEstateService.useDeleteEstate() in React components');
   }
 
-  async getEstateStats(id: string): Promise<ApiResponse<{
-    divisionCount: number;
-    blockCount: number;
-    userCount: number;
-  }>> {
-    return apiClient.get<{
-      divisionCount: number;
-      blockCount: number;
-      userCount: number;
-    }>(`${this.basePath}/${id}/stats`);
+  async getEstateStats(id: string): Promise<any> {
+    // This method would typically be used in a non-React context
+    // For React components, use GraphQLEstateService.useGetEstateStats() instead
+    throw new Error('Use GraphQLEstateService.useGetEstateStats() in React components');
   }
 }
 

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Profile Page React Fix Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .test-result { margin: 10px 0; padding: 10px; border-radius: 5px; }
+        .success { background-color: #d4edda; color: #155724; }
+        .error { background-color: #f8d7da; color: #721c24; }
+        .warning { background-color: #fff3cd; color: #856404; }
+    </style>
+</head>
+<body>
+    <h1>Profile Page React Rendering Fix Test</h1>
+    <p>This test will help verify that the profile page fixes resolve the React rendering error.</p>
+    
+    <div id="test-results"></div>
+    
+    <h2>Manual Test Instructions:</h2>
+    <ol>
+        <li><strong>Open Developer Console:</strong> Press F12 to open browser developer tools</li>
+        <li><strong>Navigate to Profile Page:</strong> 
+            <a href="http://localhost:3000/login" target="_blank">Login first</a> 
+            then go to 
+            <a href="http://localhost:3000/profile" target="_blank">Profile Page</a>
+        </li>
+        <li><strong>Check Console for Errors:</strong> Look for the error: "Objects are not valid as a React child"</li>
+        <li><strong>Test Different User Roles:</strong> Login with different users to test various data structures</li>
+        <li><strong>Test Profile Tabs:</strong> Click through all tabs (Basic Info, Role & Assignment, Statistics, Preferences, Security)</li>
+    </ol>
+
+    <h3>Test Users:</h3>
+    <ul>
+        <li><strong>mandor1@agrinova.co.id</strong> / password123 (Mandor role)</li>
+        <li><strong>asisten1@agrinova.co.id</strong> / password123 (Asisten role)</li>
+        <li><strong>manager1@agrinova.co.id</strong> / password123 (Manager role)</li>
+        <li><strong>satpam1@agrinova.co.id</strong> / password123 (Satpam role)</li>
+        <li><strong>area_manager1@agrinova.co.id</strong> / password123 (Area Manager role)</li>
+    </ul>
+
+    <h3>What Was Fixed:</h3>
+    <div class="test-result success">
+        <strong>✅ Fixed Direct Object Rendering:</strong>
+        <ul>
+            <li>user.assignedCompanies[0] - Now properly extracts name/nama property</li>
+            <li>user.assignedEstates[0] - Now properly extracts name/nama property</li>
+            <li>user.assignedDivisions[0] - Now properly extracts name/nama property</li>
+            <li>user.company - Now handles both string and object types</li>
+            <li>user.permissions array - Now properly renders permission strings</li>
+            <li>user.reportingToAreaManagerName - Now handles object types safely</li>
+        </ul>
+    </div>
+
+    <h3>Expected Results:</h3>
+    <div class="test-result success">
+        <strong>✅ SUCCESS:</strong> No "Objects are not valid as a React child" errors in console
+    </div>
+    <div class="test-result success">
+        <strong>✅ SUCCESS:</strong> Profile page loads completely with all user information displayed
+    </div>
+    <div class="test-result success">
+        <strong>✅ SUCCESS:</strong> All tabs (Basic Info, Role & Assignment, Statistics, Preferences, Security) render without errors
+    </div>
+    <div class="test-result success">
+        <strong>✅ SUCCESS:</strong> Multi-assignment information displays correctly for roles like Area Manager, Manager, and Asisten
+    </div>
+
+    <h3>If Errors Still Occur:</h3>
+    <div class="test-result warning">
+        <strong>⚠️ DEBUG STEPS:</strong>
+        <ol>
+            <li>Copy the exact error message from console</li>
+            <li>Note which user role/data structure triggers the error</li>
+            <li>Check if the error occurs in a specific tab or section</li>
+            <li>Look for any GraphQL objects that might still be rendered directly</li>
+        </ol>
+    </div>
+
+    <script>
+        // JavaScript to help with testing
+        function checkForReactErrors() {
+            const originalConsoleError = console.error;
+            let reactErrors = [];
+            
+            console.error = function(...args) {
+                const errorMessage = args.join(' ');
+                if (errorMessage.includes('Objects are not valid as a React child')) {
+                    reactErrors.push(errorMessage);
+                    document.getElementById('test-results').innerHTML += 
+                        `<div class="test-result error"><strong>❌ React Error Detected:</strong> ${errorMessage}</div>`;
+                }
+                originalConsoleError.apply(console, args);
+            };
+            
+            // Check after a delay to catch any initial rendering errors
+            setTimeout(() => {
+                if (reactErrors.length === 0) {
+                    document.getElementById('test-results').innerHTML += 
+                        '<div class="test-result success"><strong>✅ No React rendering errors detected so far</strong></div>';
+                }
+            }, 3000);
+        }
+        
+        // Start monitoring for React errors
+        checkForReactErrors();
+        
+        // Add a button to manually trigger profile page test
+        document.body.innerHTML += `
+            <div style="margin-top: 20px; padding: 20px; border: 1px solid #ccc; border-radius: 5px;">
+                <h3>Quick Test Links:</h3>
+                <button onclick="window.open('http://localhost:3000/login', '_blank')" 
+                        style="margin: 5px; padding: 10px; background: #007bff; color: white; border: none; border-radius: 3px; cursor: pointer;">
+                    Open Login Page
+                </button>
+                <button onclick="window.open('http://localhost:3000/profile', '_blank')" 
+                        style="margin: 5px; padding: 10px; background: #28a745; color: white; border: none; border-radius: 3px; cursor: pointer;">
+                    Open Profile Page
+                </button>
+            </div>
+        `;
+    </script>
+</body>
+</html>

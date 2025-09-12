@@ -494,16 +494,8 @@ curl http://localhost:3001/health
 curl http://localhost:3001/api/v1
 
 # Create test user (adjust as needed)
-curl -X POST http://localhost:3001/api/v1/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "admin",
-    "email": "admin@agrinova.com",
-    "password": "demo123",
-    "fullName": "Administrator",
-    "role": "ADMIN",
-    "companyId": "company-uuid-here"
-  }'
+# Note: The registration endpoint has been removed for security reasons.
+# Users should be created through the admin panel or database seeding.
 ```
 
 ### 5.3 API Development Tools

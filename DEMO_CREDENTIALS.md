@@ -236,7 +236,7 @@ Role: Satpam
 ## 🚨 **Troubleshooting**
 
 ### **Login Issues**
-- Pastikan database sudah di-seed dengan `npx ts-node infra/prisma/standardized-seed.ts`
+- Pastikan database sudah di-seed dengan `npx ts-node apps/api/prisma/standardized-seed.ts`
 - Cek database connection di `.env` file
 - Verify user exists dengan credentials yang benar
 

@@ -1,0 +1,58 @@
+# =============================================================================
+# Common Types and Scalars
+# =============================================================================
+
+"""
+Time scalar type for handling timestamps in RFC3339 format.
+Used for all date/time fields across the system.
+"""
+scalar Time
+
+"""
+User Role defines the hierarchical access levels in the palm oil management system.
+Each role has specific permissions and responsibilities.
+"""
+enum UserRole {
+  "Field supervisor responsible for harvest data input"
+  MANDOR
+  "Assistant manager who approves/rejects harvest records"
+  ASISTEN
+  "Estate manager with monitoring and reporting access"
+  MANAGER
+  "Area manager overseeing multiple companies"
+  AREA_MANAGER
+  "Security personnel managing gate check operations"
+  SATPAM
+  "Company administrator with user management rights"
+  COMPANY_ADMIN
+  "System administrator with full access"
+  SUPER_ADMIN
+}
+
+"""
+Platform Type represents the client platform accessing the API.
+"""
+enum PlatformType {
+  "Web browser client"
+  WEB
+  "Android mobile client"  
+  ANDROID
+  "iOS mobile client"
+  IOS
+}
+
+"""
+Sync Status represents the synchronization state of a record.
+"""
+enum SyncStatus {
+  "Waiting to be synchronized"
+  PENDING
+  "Currently being synchronized"
+  IN_PROGRESS
+  "Successfully synchronized"
+  COMPLETED
+  "Synchronization failed"
+  FAILED
+  "Conflict detected during sync"
+  CONFLICT
+}

@@ -30,11 +30,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PERMISSIONS } from '@/types/auth';
-import { formatWeight, formatDate, formatRelativeTime, getStatusColor } from '@/lib/utils';
+import { formatWeight, formatDate, formatRelativeTime, getStatusColor, cn } from '@/lib/utils';
 import { StatCard } from '@/components/dashboard/stat-card';
 import { ActivityFeed, ActivityItem } from '@/components/dashboard/activity-feed';
 import { ActionGrid } from '@/components/dashboard/action-grid';
 import { VehicleTracker, Vehicle } from '@/components/dashboard/vehicle-tracker';
+import { usePureWebSocketDashboard } from '@/hooks/use-pure-websocket-dashboard';
+import { RefreshCw, Wifi, WifiOff } from 'lucide-react';
 
 interface Alert {
   id: string;
@@ -198,6 +200,28 @@ const mockData = {
 };
 
 function SatpamDashboardContent() {
+  // Enhanced dashboard data loader with performance tracking
+  const loadDashboardData = React.useCallback(async () => {
+    // Simulate loading gate check data
+    await new Promise(resolve => setTimeout(resolve, 350));
+    
+    // In a real application, this would load:
+    // - Real-time vehicle tracking data
+    // - Gate entry/exit logs
+    // - Active alerts and notifications
+    // - Compliance and security metrics
+  }, []);
+
+  // Use Pure WebSocket Dashboard for instant real-time gate monitoring (no polling delays)
+  const dashboard = usePureWebSocketDashboard(loadDashboardData, {
+    role: 'satpam',
+    channels: ['WEB_DASHBOARD', 'SATPAM', 'GATE_CHECK', 'TRUCK_MONITORING', 'SECURITY_ALERTS'],
+    enableInitialLoad: true,
+    enableCaching: true,
+    enableNotifications: true,
+    autoReconnect: true,
+    performanceLogging: true,
+  });
   const stats = [
     {
       title: 'Kendaraan di Area',
@@ -271,7 +295,7 @@ function SatpamDashboardContent() {
       title: 'Gate Check Baru',
       description: 'Catat kendaraan masuk/keluar',
       icon: Truck,
-      onClick: () => console.log('New gate check'),
+      onClick: () => window.location.href = '/dashboard/satpam/gate-check',
       color: 'primary' as const,
       badge: mockData.gateStats.pendingExit > 0 ? {
         label: `${mockData.gateStats.pendingExit} pending`,
@@ -283,7 +307,7 @@ function SatpamDashboardContent() {
       title: 'Scan QR Code',
       description: 'Scan DO atau kendaraan',
       icon: QrCode,
-      onClick: () => console.log('QR Scanner'),
+      onClick: () => window.location.href = '/dashboard/satpam/gate-check',
       color: 'secondary' as const,
     },
     {
@@ -291,7 +315,7 @@ function SatpamDashboardContent() {
       title: 'Log Kendaraan',
       description: 'Riwayat masuk/keluar',
       icon: List,
-      onClick: () => console.log('Vehicle logs'),
+      onClick: () => window.location.href = '/dashboard/satpam/gate-check?tab=history',
       color: 'default' as const,
     },
     {
@@ -307,7 +331,7 @@ function SatpamDashboardContent() {
       title: 'Dokumentasi',
       description: 'Foto kendaraan & muatan',
       icon: Camera,
-      onClick: () => console.log('Photo documentation'),
+      onClick: () => window.location.href = '/dashboard/satpam/gate-check',
       color: 'default' as const,
     },
     {
@@ -315,13 +339,85 @@ function SatpamDashboardContent() {
       title: 'Monitoring',
       description: 'Real-time vehicle tracking',
       icon: Activity,
-      onClick: () => console.log('Monitoring'),
+      onClick: () => window.location.href = '/dashboard/satpam/gate-check?tab=active-vehicles',
       color: 'default' as const,
     },
   ];
 
+  if (dashboard.loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+        <span className="ml-3 text-gray-600">Loading gate monitoring...</span>
+      </div>
+    );
+  }
+
+  if (dashboard.error) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="text-center">
+          <div className="text-red-600 mb-2">Error loading dashboard</div>
+          <div className="text-sm text-gray-600 mb-4">{dashboard.error}</div>
+          <Button onClick={dashboard.forceRefresh} variant="outline">
+            <RefreshCw className="h-4 w-4 mr-2" />
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
       <div className="space-y-8">
+        {/* Enhanced Header with real-time status */}
+        <div className="flex justify-between items-center">
+          <div>
+            <div className="flex items-center space-x-3">
+              <h1 className="text-3xl font-bold text-gray-900">Satpam Dashboard</h1>
+              <div className="flex items-center space-x-2">
+                {dashboard.isWebSocketConnected ? (
+                  <Badge variant="outline" className="text-green-600 border-green-300 bg-green-50">
+                    <Wifi className="h-3 w-3 mr-1" />
+                    Live Monitoring
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="text-yellow-600 border-yellow-300 bg-yellow-50">
+                    <WifiOff className="h-3 w-3 mr-1" />
+                    Offline Mode
+                  </Badge>
+                )}
+              </div>
+            </div>
+            <p className="text-gray-600 mt-1">Real-time gate monitoring and truck tracking</p>
+            {dashboard.lastUpdate && (
+              <p className="text-xs text-gray-500 mt-1 flex items-center">
+                <Clock className="h-3 w-3 mr-1" />
+                Last updated: {dashboard.lastUpdate.toLocaleTimeString()}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center space-x-2">
+            <Button 
+              onClick={dashboard.refresh} 
+              disabled={dashboard.refreshing}
+              variant="outline"
+              size="sm"
+            >
+              <RefreshCw className={cn("h-4 w-4 mr-2", dashboard.refreshing && "animate-spin")} />
+              Refresh
+            </Button>
+            <Button 
+              onClick={() => console.log(dashboard.generatePerformanceReport())}
+              variant="ghost"
+              size="sm"
+              className="text-xs"
+            >
+              <BarChart3 className="h-3 w-3 mr-1" />
+              Performance
+            </Button>
+          </div>
+        </div>
         {/* Statistics Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
           {stats.map((stat, index) => (

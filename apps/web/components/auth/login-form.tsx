@@ -3,8 +3,8 @@
 import * as React from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Loader2, AlertCircle, QrCode, Leaf } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { Loader2, AlertCircle, QrCode, Eye, EyeOff, WifiOff, Smartphone, Download, ExternalLink } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -12,7 +12,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { PasswordInput } from '@/components/ui/password-input';
 
 import { loginSchema } from '@/lib/auth/validation';
@@ -38,10 +37,14 @@ export function LoginForm({
   onForgotPassword,
   defaultUsername,
 }: LoginFormProps) {
-  const { isApiOnline } = useAuth();
+  const { } = useAuth();
   const [loginMode, setLoginMode] = React.useState<'form' | 'qr'>('form');
   const [qrSession, setQrSession] = React.useState<QRLoginSession | null>(null);
   const [isMounted, setIsMounted] = React.useState(false);
+  const [serverStatusDetails, setServerStatusDetails] = React.useState<string>('');
+  const [isApiOnline, setIsApiOnline] = React.useState(true); // Assume online by default
+  const [apiHealthStatus, setApiHealthStatus] = React.useState<any>(null);
+  const shouldReduceMotion = useReducedMotion();
 
   const {
     register,
@@ -65,27 +68,23 @@ export function LoginForm({
     }
   };
 
-  // Set mounted state
   React.useEffect(() => {
     setIsMounted(true);
   }, []);
 
-  // Generate QR session when switching to QR mode
   React.useEffect(() => {
     if (isMounted && loginMode === 'qr' && !qrSession) {
       const session = qrLoginManager.generateSession();
       setQrSession(session);
 
-      // Subscribe to session updates
       qrLoginManager.subscribeToSession(session.id, (updatedSession) => {
         setQrSession(updatedSession);
         
         if (updatedSession.status === 'confirmed' && updatedSession.user) {
-          // Convert to the format expected by onQRLogin
           const loginData = {
             user: updatedSession.user,
-            token: `qr-token-${updatedSession.id}`, // Mock token
-            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
+            token: `qr-token-${updatedSession.id}`,
+            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
           };
           
           onQRLogin(loginData);
@@ -108,7 +107,6 @@ export function LoginForm({
     const newSession = qrLoginManager.generateSession();
     setQrSession(newSession);
 
-    // Subscribe to new session
     qrLoginManager.subscribeToSession(newSession.id, (updatedSession) => {
       setQrSession(updatedSession);
       
@@ -124,244 +122,275 @@ export function LoginForm({
     });
   };
 
+  // Animation variants that respect reduced motion
+  const formVariants = {
+    initial: { opacity: shouldReduceMotion ? 1 : 0, y: shouldReduceMotion ? 0 : 10 },
+    animate: { 
+      opacity: 1, 
+      y: 0, 
+      transition: { duration: shouldReduceMotion ? 0 : 0.3 }
+    }
+  };
+
   return (
-    <div className="w-full max-w-md mx-auto">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-      >
-        <Card className="shadow-2xl border-0 bg-card/95 backdrop-blur-sm transition-all duration-300 hover:shadow-3xl hover:bg-card">
-          <CardHeader className="text-center pb-2">
-            <div className="flex justify-center mb-4">
-              <div className="p-3 bg-primary/10 rounded-full">
-                <Leaf className="h-8 w-8 text-primary" />
-              </div>
+    <motion.div
+      variants={formVariants}
+      initial="initial"
+      animate="animate" 
+      className="w-full space-y-6"
+    >
+      {/* Error Message */}
+      {error && (
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="flex items-start gap-3 p-4 text-sm bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl"
+        >
+          <AlertCircle className="h-5 w-5 text-red-600 dark:text-red-400 mt-0.5 flex-shrink-0" />
+          <span className="text-red-800 dark:text-red-200">{error}</span>
+        </motion.div>
+      )}
+
+
+      {/* Login Tabs - Mobile optimized */}
+      <Tabs value={loginMode} onValueChange={(v) => setLoginMode(v as 'form' | 'qr')} className="w-full">
+        <TabsList className="grid w-full grid-cols-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl h-11 sm:h-10">
+          <TabsTrigger 
+            value="form" 
+            className="rounded-lg data-[state=active]:bg-white dark:data-[state=active]:bg-slate-700 data-[state=active]:shadow-sm transition-all text-sm py-2.5 sm:py-1.5 touch-manipulation min-h-[44px] sm:min-h-[36px] flex items-center justify-center"
+          >
+            Form Login
+          </TabsTrigger>
+          <TabsTrigger 
+            value="qr"
+            className="rounded-lg data-[state=active]:bg-white dark:data-[state=active]:bg-slate-700 data-[state=active]:shadow-sm transition-all text-sm py-2.5 sm:py-1.5 touch-manipulation min-h-[44px] sm:min-h-[36px] flex items-center justify-center"
+          >
+            <QrCode className="h-4 w-4 mr-1.5 sm:mr-2 flex-shrink-0" />
+            <span className="hidden xs:inline">QR Code</span>
+            <span className="xs:hidden">QR</span>
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="form" className="space-y-4 mt-5 sm:mt-6">
+          <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-5 sm:space-y-5">
+            {/* Email Field - Mobile optimized */}
+            <div className="space-y-2.5 sm:space-y-2">
+              <Label htmlFor="email" className="text-sm font-medium text-slate-700 dark:text-slate-300 block">
+                Username / Email
+              </Label>
+              <Input
+                id="email"
+                type="text"
+                placeholder="Masukkan username atau email"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                inputMode="email"
+                {...register('email')}
+                className={`w-full h-12 sm:h-11 px-4 bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 rounded-xl transition-all focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-base sm:text-sm touch-manipulation placeholder:text-slate-400 dark:placeholder:text-slate-500 ${
+                  errors.email ? 'border-red-500 focus:ring-red-500 focus:border-red-500' : ''
+                }`}
+              />
+              {errors.email && (
+                <p className="text-xs sm:text-sm text-red-600 dark:text-red-400 flex items-center gap-1">
+                  <AlertCircle className="h-3 w-3 sm:h-4 sm:w-4" />
+                  {errors.email.message}
+                </p>
+              )}
             </div>
-            <CardTitle className="text-3xl font-black text-primary mb-2 dark:drop-shadow-[0_0_10px_rgba(251,191,36,0.5)] dark:text-shadow-glow">
-              Selamat Datang di AgrInova
-            </CardTitle>
-            <CardDescription className="text-base font-medium text-foreground/80">
-              Sistem digital panen & gate check kebun sawit
-            </CardDescription>
+
+            {/* Password Field - Mobile optimized */}
+            <div className="space-y-2.5 sm:space-y-2">
+              <Label htmlFor="password" className="text-sm font-medium text-slate-700 dark:text-slate-300 block">
+                Password
+              </Label>
+              <PasswordInput
+                id="password"
+                placeholder="Masukkan password"
+                autoComplete="current-password"
+                {...register('password')}
+                className={`w-full h-12 sm:h-11 px-4 bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 rounded-xl transition-all focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-base sm:text-sm touch-manipulation placeholder:text-slate-400 dark:placeholder:text-slate-500 ${
+                  errors.password ? 'border-red-500 focus:ring-red-500 focus:border-red-500' : ''
+                }`}
+              />
+              {errors.password && (
+                <p className="text-xs sm:text-sm text-red-600 dark:text-red-400 flex items-center gap-1">
+                  <AlertCircle className="h-3 w-3 sm:h-4 sm:w-4" />
+                  {errors.password.message}
+                </p>
+              )}
+            </div>
+
+            {/* Remember Me & Forgot Password - Mobile responsive */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 sm:gap-2 pt-1">
+              <div className="flex items-center space-x-3 sm:space-x-2">
+                <Checkbox
+                  id="rememberMe"
+                  {...register('rememberMe')}
+                  className="rounded-md touch-manipulation w-4 h-4 sm:w-3.5 sm:h-3.5"
+                />
+                <Label
+                  htmlFor="rememberMe"
+                  className="text-sm text-slate-600 dark:text-slate-400 cursor-pointer touch-manipulation select-none"
+                >
+                  Ingat saya
+                </Label>
+              </div>
+              {onForgotPassword && (
+                <button
+                  type="button"
+                  onClick={onForgotPassword}
+                  className="text-sm font-medium text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors touch-manipulation py-2 sm:py-1 underline-offset-4 hover:underline self-start sm:self-auto"
+                >
+                  Lupa password?
+                </button>
+              )}
+            </div>
+
+            {/* Enhanced Login Button - Mobile optimized */}
+            <Button
+              type="submit"
+              disabled={loading || isSubmitting || !isApiOnline}
+              className="w-full h-12 sm:h-11 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 dark:active:bg-emerald-800 text-white font-semibold rounded-xl transition-all disabled:opacity-60 disabled:cursor-not-allowed text-base sm:text-sm touch-manipulation mt-6 sm:mt-4"
+            >
+              {loading || isSubmitting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 sm:h-5 sm:w-5 animate-spin" />
+                  <span className="hidden xs:inline">Masuk...</span>
+                  <span className="xs:hidden">Loading...</span>
+                </>
+              ) : !isApiOnline ? (
+                <>
+                  <WifiOff className="mr-2 h-4 w-4 sm:h-5 sm:w-5" />
+                  <span className="hidden sm:inline">Server Tidak Tersedia</span>
+                  <span className="sm:hidden">No Server</span>
+                </>
+              ) : apiHealthStatus && !apiHealthStatus.endpoints.auth ? (
+                <>
+                  <AlertCircle className="mr-2 h-4 w-4 sm:h-5 sm:w-5" />
+                  <span className="hidden sm:inline">Login Mungkin Bermasalah</span>
+                  <span className="sm:hidden">Login Issue</span>
+                </>
+              ) : (
+                <>
+                  <span className="hidden xs:inline">Masuk ke AgrInova</span>
+                  <span className="xs:hidden">Masuk</span>
+                </>
+              )}
+            </Button>
             
-            {/* API Status Indicator - Only show when offline */}
-            {!isApiOnline && (
-              <div className="mt-2 inline-flex items-center gap-2 px-3 py-1 rounded-full text-sm font-medium bg-red-100 text-red-700 border border-red-200 dark:bg-red-900/20 dark:text-red-400 dark:border-red-800">
-                <div className="w-2 h-2 rounded-full bg-red-500" />
-                API Server Offline
+            {/* Service Status Warning */}
+            {isApiOnline && apiHealthStatus && !apiHealthStatus.endpoints.auth && (
+              <div className="flex items-start gap-2 p-3 text-xs bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
+                <AlertCircle className="h-4 w-4 text-yellow-600 dark:text-yellow-400 mt-0.5 flex-shrink-0" />
+                <div className="text-yellow-800 dark:text-yellow-200">
+                  <div className="font-medium">Peringatan Layanan Autentikasi</div>
+                  <div className="mt-1">
+                    Layanan autentikasi tidak tersedia. Login mungkin gagal atau lambat.
+                  </div>
+                </div>
               </div>
             )}
-          </CardHeader>
+          </form>
+        </TabsContent>
 
-          <CardContent className="space-y-6">
-            {error && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                className="flex items-center gap-2 p-3 text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded-md"
-              >
-                <AlertCircle className="h-4 w-4" />
-                {error}
-              </motion.div>
-            )}
-
-            <Tabs value={loginMode} onValueChange={(v) => setLoginMode(v as 'form' | 'qr')}>
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="form" className="text-sm">
-                  Form Login
-                </TabsTrigger>
-                <TabsTrigger value="qr" className="text-sm">
-                  Kode QR
-                </TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="form">
-                <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-4">
-                  {/* Email */}
-                  <div className="space-y-2">
-                    <Label htmlFor="email" className="text-sm font-medium text-foreground">
-                      Username / Email
-                    </Label>
-                    <Input
-                      id="email"
-                      type="text"
-                      placeholder="username atau nama@perusahaan.com"
-                      error={!!errors.email}
-                      {...register('email')}
-                      className="w-full"
-                    />
-                    {errors.email && (
-                      <p className="text-xs text-destructive">{errors.email.message}</p>
-                    )}
-                  </div>
-
-                  {/* Password */}
-                  <div className="space-y-2">
-                    <Label htmlFor="password" className="text-sm font-medium text-foreground">
-                      Password
-                    </Label>
-                    <PasswordInput
-                      id="password"
-                      placeholder="Masukkan password"
-                      error={!!errors.password}
-                      {...register('password')}
-                      className="w-full"
-                    />
-                    {errors.password && (
-                      <p className="text-xs text-destructive">{errors.password.message}</p>
-                    )}
-                  </div>
-
-                  {/* Remember Me & Forgot Password */}
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <Checkbox
-                        id="rememberMe"
-                        {...register('rememberMe')}
-                      />
-                      <Label
-                        htmlFor="rememberMe"
-                        className="text-sm text-muted-foreground cursor-pointer"
-                      >
-                        Ingat saya
-                      </Label>
-                    </div>
-                    {onForgotPassword && (
-                      <button
-                        type="button"
-                        onClick={onForgotPassword}
-                        className="text-sm text-primary hover:text-primary/80 hover:underline"
-                      >
-                        Lupa password?
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Login Button */}
-                  <Button
-                    type="submit"
-                    className="w-full py-2.5"
-                    disabled={loading || isSubmitting || !isApiOnline}
-                  >
-                    {loading || isSubmitting ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Masuk...
-                      </>
-                    ) : !isApiOnline ? (
-                      'API Server Tidak Tersedia'
-                    ) : (
-                      'Masuk'
-                    )}
-                  </Button>
-                </form>
-              </TabsContent>
-
-              <TabsContent value="qr" className="space-y-4">
-                {qrSession ? (
-                  <QRCodeDisplay
-                    qrData={qrSession.qrData}
-                    sessionId={qrSession.id}
-                    status={qrSession.status}
-                    expiresAt={qrSession.expiresAt}
-                    onRefresh={handleRefreshQR}
-                    onConfirmed={() => {
-                      toast.success('Login berhasil dikonfirmasi!');
-                    }}
-                  />
-                ) : (
-                  <div className="text-center p-8">
-                    <Loader2 className="h-8 w-8 animate-spin mx-auto text-primary mb-4" />
-                    <p className="text-sm text-muted-foreground">Generating QR Code...</p>
-                  </div>
-                )}
-              </TabsContent>
-            </Tabs>
-
-            {/* Role Information Note */}
-            <div className="p-3 bg-secondary/20 border border-border rounded-md">
-              <p className="text-sm font-medium text-foreground">
-                Informasi Peran
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                Peran Anda akan ditentukan secara otomatis berdasarkan akun yang terdaftar di sistem.
-              </p>
+        <TabsContent value="qr" className="space-y-4 mt-6">
+          {qrSession ? (
+            <QRCodeDisplay
+              qrData={qrSession.qrData}
+              sessionId={qrSession.id}
+              status={qrSession.status}
+              expiresAt={qrSession.expiresAt}
+              onRefresh={handleRefreshQR}
+              onConfirmed={() => {
+                toast.success('Login berhasil dikonfirmasi!');
+              }}
+            />
+          ) : (
+            <div className="text-center p-8 bg-slate-50 dark:bg-slate-800 rounded-xl">
+              <Loader2 className="h-8 w-8 animate-spin mx-auto text-emerald-600 mb-4" />
+              <p className="text-sm text-slate-600 dark:text-slate-400">Generating QR Code...</p>
             </div>
-          </CardContent>
-        </Card>
-      </motion.div>
+          )}
+        </TabsContent>
+      </Tabs>
 
-      {/* Quick Access - Click to Login */}
+      {/* Quick Access Panel - Mobile optimized */}
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.3 }}
-        className="mt-6 p-4 bg-card/70 backdrop-blur-sm rounded-lg border border-border transition-all duration-300 hover:bg-card/80 hover:shadow-md hover:border-muted-foreground/30"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.3 }}
+        className="mt-6 sm:mt-8 p-4 sm:p-4 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700"
       >
-        <div className="p-2 bg-secondary/30 rounded border">
-          <p className="text-xs font-semibold text-foreground mb-2 text-center">🚀 Quick Access - Click to Login</p>
-          <div className="grid grid-cols-2 gap-1 text-xs">
-            <button 
-              onClick={() => handleFormSubmit({ email: 'admin', password: 'demo123', rememberMe: false })}
-              className="p-2 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/30 border border-red-200 dark:border-red-800 rounded text-center transition-all duration-200 hover:shadow-sm"
+        <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-4 text-center">
+          🚀 Akses Cepat (Demo)
+        </h3>
+        <div className="grid grid-cols-2 sm:grid-cols-2 gap-2.5 sm:gap-2 text-xs">
+          {[
+            { role: 'Super Admin', username: 'superadmin', email: 'super-admin@agrinova.com', index: 0 },
+            { role: 'Company Admin', username: 'companyadmin', email: 'company-admin@agrinova.com', index: 1 },
+            { role: 'Area Manager', username: 'areamanager', email: 'area-manager@agrinova.com', index: 2 },
+            { role: 'Manager', username: 'manager', email: 'manager@agrinova.com', index: 3 },
+            { role: 'Asisten', username: 'asisten', email: 'asisten@agrinova.com', index: 4 },
+            { role: 'Mandor', username: 'mandor', email: 'mandor@agrinova.com', index: 5 },
+            { role: 'Satpam', username: 'satpam', email: 'satpam@agrinova.com', index: 6 }
+          ].map((user, index) => (
+            <button
+              key={index}
+              onClick={() => handleFormSubmit({ email: user.username, password: 'demo123', rememberMe: false })}
               disabled={loading}
+              className={`p-3 sm:p-3 rounded-lg border transition-all duration-200 hover:shadow-sm active:scale-95 disabled:opacity-60 touch-manipulation min-h-[60px] sm:min-h-[56px] flex flex-col items-center justify-center ${
+                user.index === 0 ? 'bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/30 border-red-200 dark:border-red-800' :
+                user.index === 1 ? 'bg-blue-50 dark:bg-blue-900/20 hover:bg-blue-100 dark:hover:bg-blue-900/30 border-blue-200 dark:border-blue-800' :
+                user.index === 2 ? 'bg-purple-50 dark:bg-purple-900/20 hover:bg-purple-100 dark:hover:bg-purple-900/30 border-purple-200 dark:border-purple-800' :
+                user.index === 3 ? 'bg-green-50 dark:bg-green-900/20 hover:bg-green-100 dark:hover:bg-green-900/30 border-green-200 dark:border-green-800' :
+                user.index === 4 ? 'bg-yellow-50 dark:bg-yellow-900/20 hover:bg-yellow-100 dark:hover:bg-yellow-900/30 border-yellow-200 dark:border-yellow-800' :
+                user.index === 5 ? 'bg-orange-50 dark:bg-orange-900/20 hover:bg-orange-100 dark:hover:bg-orange-900/30 border-orange-200 dark:border-orange-800' :
+                'bg-indigo-50 dark:bg-indigo-900/20 hover:bg-indigo-100 dark:hover:bg-indigo-900/30 border-indigo-200 dark:border-indigo-800'
+              }`}
             >
-              <div className="font-semibold text-red-700 dark:text-red-400 text-xs">Super Admin</div>
-              <div className="text-red-600 dark:text-red-500 text-xs">admin</div>
+              <div className={`font-semibold text-xs ${
+                user.index === 0 ? 'text-red-700 dark:text-red-400' :
+                user.index === 1 ? 'text-blue-700 dark:text-blue-400' :
+                user.index === 2 ? 'text-purple-700 dark:text-purple-400' :
+                user.index === 3 ? 'text-green-700 dark:text-green-400' :
+                user.index === 4 ? 'text-yellow-700 dark:text-yellow-400' :
+                user.index === 5 ? 'text-orange-700 dark:text-orange-400' :
+                'text-indigo-700 dark:text-indigo-400'
+              }`}>
+                <span className="hidden sm:inline">{user.role}</span>
+                <span className="sm:hidden">
+                  {user.role.split(' ')[0] === 'Super' ? 'Super' :
+                   user.role.split(' ')[0] === 'Company' ? 'Company' :
+                   user.role.split(' ')[0] === 'Area' ? 'Area' :
+                   user.role}
+                </span>
+              </div>
+              <div className={`text-xs mt-1 ${
+                user.index === 0 ? 'text-red-600 dark:text-red-500' :
+                user.index === 1 ? 'text-blue-600 dark:text-blue-500' :
+                user.index === 2 ? 'text-purple-600 dark:text-purple-500' :
+                user.index === 3 ? 'text-green-600 dark:text-green-500' :
+                user.index === 4 ? 'text-yellow-600 dark:text-yellow-500' :
+                user.index === 5 ? 'text-orange-600 dark:text-orange-500' :
+                'text-indigo-600 dark:text-indigo-500'
+              }`}>
+                {user.username}
+              </div>
             </button>
-            <button 
-              onClick={() => handleFormSubmit({ email: 'companyadmin', password: 'demo123', rememberMe: false })}
-              className="p-2 bg-blue-50 dark:bg-blue-900/20 hover:bg-blue-100 dark:hover:bg-blue-900/30 border border-blue-200 dark:border-blue-800 rounded text-center transition-all duration-200 hover:shadow-sm"
-              disabled={loading}
-            >
-              <div className="font-semibold text-blue-700 dark:text-blue-400 text-xs">Company Admin</div>
-              <div className="text-blue-600 dark:text-blue-500 text-xs">companyadmin</div>
-            </button>
-            <button 
-              onClick={() => handleFormSubmit({ email: 'areamanager', password: 'demo123', rememberMe: false })}
-              className="p-2 bg-purple-50 dark:bg-purple-900/20 hover:bg-purple-100 dark:hover:bg-purple-900/30 border border-purple-200 dark:border-purple-800 rounded text-center transition-all duration-200 hover:shadow-sm"
-              disabled={loading}
-            >
-              <div className="font-semibold text-purple-700 dark:text-purple-400 text-xs">Area Manager</div>
-              <div className="text-purple-600 dark:text-purple-500 text-xs">areamanager</div>
-            </button>
-            <button 
-              onClick={() => handleFormSubmit({ email: 'manager', password: 'demo123', rememberMe: false })}
-              className="p-2 bg-green-50 dark:bg-green-900/20 hover:bg-green-100 dark:hover:bg-green-900/30 border border-green-200 dark:border-green-800 rounded text-center transition-all duration-200 hover:shadow-sm"
-              disabled={loading}
-            >
-              <div className="font-semibold text-green-700 dark:text-green-400 text-xs">Manager</div>
-              <div className="text-green-600 dark:text-green-500 text-xs">manager</div>
-            </button>
-            <button 
-              onClick={() => handleFormSubmit({ email: 'asisten', password: 'demo123', rememberMe: false })}
-              className="p-2 bg-yellow-50 dark:bg-yellow-900/20 hover:bg-yellow-100 dark:hover:bg-yellow-900/30 border border-yellow-200 dark:border-yellow-800 rounded text-center transition-all duration-200 hover:shadow-sm"
-              disabled={loading}
-            >
-              <div className="font-semibold text-yellow-700 dark:text-yellow-400 text-xs">Asisten</div>
-              <div className="text-yellow-600 dark:text-yellow-500 text-xs">asisten</div>
-            </button>
-            <button 
-              onClick={() => handleFormSubmit({ email: 'mandor', password: 'demo123', rememberMe: false })}
-              className="p-2 bg-orange-50 dark:bg-orange-900/20 hover:bg-orange-100 dark:hover:bg-orange-900/30 border border-orange-200 dark:border-orange-800 rounded text-center transition-all duration-200 hover:shadow-sm"
-              disabled={loading}
-            >
-              <div className="font-semibold text-orange-700 dark:text-orange-400 text-xs">Mandor</div>
-              <div className="text-orange-600 dark:text-orange-500 text-xs">mandor</div>
-            </button>
-            <button 
-              onClick={() => handleFormSubmit({ email: 'satpam', password: 'demo123', rememberMe: false })}
-              className="p-2 bg-indigo-50 dark:bg-indigo-900/20 hover:bg-indigo-100 dark:hover:bg-indigo-900/30 border border-indigo-200 dark:border-indigo-800 rounded text-center transition-all duration-200 hover:shadow-sm"
-              disabled={loading}
-            >
-              <div className="font-semibold text-indigo-700 dark:text-indigo-400 text-xs">Satpam</div>
-              <div className="text-indigo-600 dark:text-indigo-500 text-xs">satpam</div>
-            </button>
-          </div>
+          ))}
         </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-3">
+          Password untuk semua akun demo: <span className="font-mono bg-slate-200 dark:bg-slate-700 px-1 rounded">demo123</span>
+        </p>
       </motion.div>
 
-    </div>
+
+      {/* Role Information - Mobile optimized */}
+      <div className="text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400 space-y-1 px-2">
+        <p>Peran Anda akan ditentukan secara otomatis berdasarkan akun yang terdaftar.</p>
+        <p className="text-xs">Sistem mendukung multi-role access untuk Manager dan Area Manager.</p>
+      </div>
+    </motion.div>
   );
 }

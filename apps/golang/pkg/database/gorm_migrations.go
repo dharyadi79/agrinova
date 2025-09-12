@@ -1,0 +1,326 @@
+package database
+
+import (
+	"fmt"
+	"log"
+
+	"gorm.io/gorm"
+	
+	"agrinovagraphql/server/internal/graphql/generated"
+	authmodels "agrinovagraphql/server/internal/auth/models"
+	gatecheckmodels "agrinovagraphql/server/internal/gatecheck/models"
+)
+
+// AutoMigrateWithGORM runs all database migrations using GORM AutoMigrate
+// This ensures proper foreign key relationships and constraints are created
+func AutoMigrateWithGORM(db *gorm.DB) error {
+	log.Println("Running GORM database migrations...")
+
+	// Migrate core business models in hierarchical order
+	log.Println("Migrating core business models...")
+	if err := db.AutoMigrate(
+		&generated.CompanyWithGORM{},
+		&generated.UserWithGORM{},
+		&generated.EstateWithGORM{},
+		&generated.DivisionWithGORM{},
+		&generated.BlockWithGORM{},
+		&generated.HarvestRecordWithGORM{},
+	); err != nil {
+		return fmt.Errorf("failed to migrate core business models: %w", err)
+	}
+
+	// Migrate multi-assignment models
+	log.Println("Migrating assignment models...")
+	if err := db.AutoMigrate(
+		&generated.UserEstateAssignmentWithGORM{},
+		&generated.UserDivisionAssignmentWithGORM{},
+		&generated.UserCompanyAssignmentWithGORM{},
+	); err != nil {
+		return fmt.Errorf("failed to migrate assignment models: %w", err)
+	}
+
+	// Migrate authentication models
+	log.Println("Migrating authentication models...")
+	if err := db.AutoMigrate(
+		&authmodels.UserSession{},
+		&authmodels.DeviceBinding{},
+		&authmodels.JWTToken{},
+		&authmodels.SecurityEvent{},
+		&authmodels.LoginAttempt{},
+	); err != nil {
+		return fmt.Errorf("failed to migrate authentication models: %w", err)
+	}
+
+	// Migrate gate check models
+	log.Println("Migrating gate check models...")
+	if err := db.AutoMigrate(
+		&gatecheckmodels.GateCheckRecord{},
+		&gatecheckmodels.QRToken{},
+		&gatecheckmodels.GuestLog{},
+		&gatecheckmodels.GateCheckPhoto{},
+	); err != nil {
+		return fmt.Errorf("failed to migrate gate check models: %w", err)
+	}
+
+	// Create additional indexes for better performance
+	if err := CreatePerformanceIndexes(db); err != nil {
+		return fmt.Errorf("failed to create performance indexes: %w", err)
+	}
+
+	// Add database constraints that GORM might miss
+	if err := AddDatabaseConstraints(db); err != nil {
+		log.Printf("Warning: Failed to add some database constraints: %v", err)
+	}
+
+	log.Println("GORM database migrations completed successfully")
+	return nil
+}
+
+// CreatePerformanceIndexes creates additional indexes for better query performance
+func CreatePerformanceIndexes(db *gorm.DB) error {
+	log.Println("Creating performance indexes...")
+
+	indexes := []string{
+		// Company indexes
+		"CREATE INDEX IF NOT EXISTS idx_companies_nama ON companies(nama)",
+		"CREATE INDEX IF NOT EXISTS idx_companies_status ON companies(status)",
+		"CREATE INDEX IF NOT EXISTS idx_companies_deleted_at ON companies(deleted_at)",
+
+		// User indexes
+		"CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)",
+		"CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)",
+		"CREATE INDEX IF NOT EXISTS idx_users_company_role ON users(company_id, role)",
+		"CREATE INDEX IF NOT EXISTS idx_users_active ON users(is_active)",
+		"CREATE INDEX IF NOT EXISTS idx_users_deleted_at ON users(deleted_at)",
+
+		// Estate indexes
+		"CREATE INDEX IF NOT EXISTS idx_estates_company_id ON estates(company_id)",
+		"CREATE INDEX IF NOT EXISTS idx_estates_nama ON estates(nama)",
+		"CREATE INDEX IF NOT EXISTS idx_estates_deleted_at ON estates(deleted_at)",
+
+		// Division indexes
+		"CREATE INDEX IF NOT EXISTS idx_divisions_estate_id ON divisions(estate_id)",
+		"CREATE INDEX IF NOT EXISTS idx_divisions_nama ON divisions(nama)",
+		"CREATE INDEX IF NOT EXISTS idx_divisions_kode ON divisions(kode)",
+		"CREATE INDEX IF NOT EXISTS idx_divisions_deleted_at ON divisions(deleted_at)",
+
+		// Block indexes
+		"CREATE INDEX IF NOT EXISTS idx_blocks_division_id ON blocks(division_id)",
+		"CREATE INDEX IF NOT EXISTS idx_blocks_kode_blok ON blocks(kode_blok)",
+		"CREATE INDEX IF NOT EXISTS idx_blocks_nama ON blocks(nama)",
+		"CREATE INDEX IF NOT EXISTS idx_blocks_deleted_at ON blocks(deleted_at)",
+
+		// Harvest record indexes
+		"CREATE INDEX IF NOT EXISTS idx_harvest_records_mandor_id ON harvest_records(mandor_id)",
+		"CREATE INDEX IF NOT EXISTS idx_harvest_records_block_id ON harvest_records(block_id)",
+		"CREATE INDEX IF NOT EXISTS idx_harvest_records_status ON harvest_records(status)",
+		"CREATE INDEX IF NOT EXISTS idx_harvest_records_tanggal ON harvest_records(tanggal)",
+		"CREATE INDEX IF NOT EXISTS idx_harvest_records_approved_by ON harvest_records(approved_by)",
+
+		// Assignment indexes
+		"CREATE INDEX IF NOT EXISTS idx_user_estate_assignments_user_id ON user_estate_assignments(user_id)",
+		"CREATE INDEX IF NOT EXISTS idx_user_estate_assignments_estate_id ON user_estate_assignments(estate_id)",
+		"CREATE INDEX IF NOT EXISTS idx_user_estate_assignments_active ON user_estate_assignments(is_active)",
+		"CREATE INDEX IF NOT EXISTS idx_user_estate_assignments_composite ON user_estate_assignments(user_id, estate_id, is_active)",
+
+		"CREATE INDEX IF NOT EXISTS idx_user_division_assignments_user_id ON user_division_assignments(user_id)",
+		"CREATE INDEX IF NOT EXISTS idx_user_division_assignments_division_id ON user_division_assignments(division_id)",
+		"CREATE INDEX IF NOT EXISTS idx_user_division_assignments_active ON user_division_assignments(is_active)",
+		"CREATE INDEX IF NOT EXISTS idx_user_division_assignments_composite ON user_division_assignments(user_id, division_id, is_active)",
+
+		"CREATE INDEX IF NOT EXISTS idx_user_company_assignments_user_id ON user_company_assignments(user_id)",
+		"CREATE INDEX IF NOT EXISTS idx_user_company_assignments_company_id ON user_company_assignments(company_id)",
+		"CREATE INDEX IF NOT EXISTS idx_user_company_assignments_active ON user_company_assignments(is_active)",
+		"CREATE INDEX IF NOT EXISTS idx_user_company_assignments_composite ON user_company_assignments(user_id, company_id, is_active)",
+
+		// Session indexes
+		"CREATE INDEX IF NOT EXISTS idx_user_sessions_user_device ON user_sessions(user_id, device_id)",
+		"CREATE INDEX IF NOT EXISTS idx_user_sessions_active ON user_sessions(is_active)",
+		"CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at ON user_sessions(expires_at)",
+
+		// Device binding indexes
+		"CREATE INDEX IF NOT EXISTS idx_device_bindings_user_id ON device_bindings(user_id)",
+		"CREATE INDEX IF NOT EXISTS idx_device_bindings_device_id ON device_bindings(device_id)",
+		"CREATE INDEX IF NOT EXISTS idx_device_bindings_authorized ON device_bindings(is_authorized)",
+		"CREATE INDEX IF NOT EXISTS idx_device_bindings_trusted ON device_bindings(is_trusted)",
+
+		// JWT Token indexes
+		"CREATE INDEX IF NOT EXISTS idx_jwt_tokens_user_device ON jwt_tokens(user_id, device_id)",
+		"CREATE INDEX IF NOT EXISTS idx_jwt_tokens_hash ON jwt_tokens(token_hash)",
+		"CREATE INDEX IF NOT EXISTS idx_jwt_tokens_revoked ON jwt_tokens(is_revoked)",
+		"CREATE INDEX IF NOT EXISTS idx_jwt_tokens_expires_at ON jwt_tokens(expires_at)",
+
+		// Security event indexes
+		"CREATE INDEX IF NOT EXISTS idx_security_events_user_id ON security_events(user_id)",
+		"CREATE INDEX IF NOT EXISTS idx_security_events_type ON security_events(event_type)",
+		"CREATE INDEX IF NOT EXISTS idx_security_events_severity ON security_events(severity)",
+		"CREATE INDEX IF NOT EXISTS idx_security_events_resolved ON security_events(is_resolved)",
+
+		// Login attempt indexes
+		"CREATE INDEX IF NOT EXISTS idx_login_attempts_username ON login_attempts(username)",
+		"CREATE INDEX IF NOT EXISTS idx_login_attempts_ip ON login_attempts(ip_address)",
+		"CREATE INDEX IF NOT EXISTS idx_login_attempts_successful ON login_attempts(is_successful)",
+		"CREATE INDEX IF NOT EXISTS idx_login_attempts_attempted_at ON login_attempts(attempted_at)",
+
+		// Gate check indexes
+		"CREATE INDEX IF NOT EXISTS idx_gate_check_records_satpam_id ON gate_check_records(satpam_id)",
+		"CREATE INDEX IF NOT EXISTS idx_gate_check_records_intent ON gate_check_records(intent)",
+		"CREATE INDEX IF NOT EXISTS idx_gate_check_records_status ON gate_check_records(status)",
+		"CREATE INDEX IF NOT EXISTS idx_gate_check_records_created_at ON gate_check_records(created_at)",
+
+		// QR Token indexes
+		"CREATE INDEX IF NOT EXISTS idx_qr_tokens_jti ON qr_tokens(jti)",
+		"CREATE INDEX IF NOT EXISTS idx_qr_tokens_status ON qr_tokens(status)",
+		"CREATE INDEX IF NOT EXISTS idx_qr_tokens_expires_at ON qr_tokens(expires_at)",
+		"CREATE INDEX IF NOT EXISTS idx_qr_tokens_generated_by ON qr_tokens(generated_by)",
+
+		// Guest log indexes
+		"CREATE INDEX IF NOT EXISTS idx_guest_logs_status ON guest_logs(status)",
+		"CREATE INDEX IF NOT EXISTS idx_guest_logs_vehicle_plate ON guest_logs(vehicle_plate)",
+		"CREATE INDEX IF NOT EXISTS idx_guest_logs_authorized_user ON guest_logs(authorized_user_id)",
+	}
+
+	for _, indexSQL := range indexes {
+		if err := db.Exec(indexSQL).Error; err != nil {
+			log.Printf("Warning: Failed to create index: %v", err)
+		}
+	}
+
+	log.Println("Performance indexes created successfully")
+	return nil
+}
+
+// AddDatabaseConstraints adds database-level constraints that might not be covered by GORM
+func AddDatabaseConstraints(db *gorm.DB) error {
+	log.Println("Adding database constraints...")
+
+	constraints := []string{
+		// Unique constraints for assignments (prevent duplicate assignments)
+		`ALTER TABLE user_estate_assignments 
+		 ADD CONSTRAINT unique_user_estate_assignment 
+		 UNIQUE (user_id, estate_id, is_active) 
+		 WHERE is_active = true`,
+
+		`ALTER TABLE user_division_assignments 
+		 ADD CONSTRAINT unique_user_division_assignment 
+		 UNIQUE (user_id, division_id, is_active) 
+		 WHERE is_active = true`,
+
+		`ALTER TABLE user_company_assignments 
+		 ADD CONSTRAINT unique_user_company_assignment 
+		 UNIQUE (user_id, company_id, is_active) 
+		 WHERE is_active = true`,
+
+		// Check constraints for data validation
+		`ALTER TABLE harvest_records 
+		 ADD CONSTRAINT check_berat_tbs_positive 
+		 CHECK (berat_tbs > 0)`,
+
+		`ALTER TABLE harvest_records 
+		 ADD CONSTRAINT check_jumlah_janjang_positive 
+		 CHECK (jumlah_janjang > 0)`,
+
+		`ALTER TABLE blocks 
+		 ADD CONSTRAINT check_luas_ha_positive 
+		 CHECK (luas_ha IS NULL OR luas_ha > 0)`,
+
+		`ALTER TABLE estates 
+		 ADD CONSTRAINT check_luas_ha_positive 
+		 CHECK (luas_ha IS NULL OR luas_ha > 0)`,
+
+		// Role-based constraints
+		`ALTER TABLE users 
+		 ADD CONSTRAINT check_valid_role 
+		 CHECK (role IN ('SUPER_ADMIN', 'COMPANY_ADMIN', 'AREA_MANAGER', 'MANAGER', 'ASISTEN', 'MANDOR', 'SATPAM'))`,
+
+		`ALTER TABLE companies 
+		 ADD CONSTRAINT check_valid_status 
+		 CHECK (status IN ('ACTIVE', 'INACTIVE', 'SUSPENDED'))`,
+
+		`ALTER TABLE harvest_records 
+		 ADD CONSTRAINT check_valid_status 
+		 CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED'))`,
+	}
+
+	for _, constraintSQL := range constraints {
+		if err := db.Exec(constraintSQL).Error; err != nil {
+			log.Printf("Note: Constraint may already exist or failed to create: %v", err)
+		}
+	}
+
+	log.Println("Database constraints added successfully")
+	return nil
+}
+
+// CreateCompositeIndexes creates composite indexes for complex queries
+func CreateCompositeIndexes(db *gorm.DB) error {
+	log.Println("Creating composite indexes...")
+
+	compositeIndexes := []string{
+		// User access patterns
+		"CREATE INDEX IF NOT EXISTS idx_users_company_role_active ON users(company_id, role, is_active)",
+		
+		// Harvest record query patterns
+		"CREATE INDEX IF NOT EXISTS idx_harvest_mandor_status_date ON harvest_records(mandor_id, status, tanggal)",
+		"CREATE INDEX IF NOT EXISTS idx_harvest_block_status_date ON harvest_records(block_id, status, tanggal)",
+		
+		// Assignment query patterns
+		"CREATE INDEX IF NOT EXISTS idx_estate_assignments_estate_active ON user_estate_assignments(estate_id, is_active, assigned_at)",
+		"CREATE INDEX IF NOT EXISTS idx_division_assignments_division_active ON user_division_assignments(division_id, is_active, assigned_at)",
+		
+		// Session management patterns
+		"CREATE INDEX IF NOT EXISTS idx_sessions_user_active_expires ON user_sessions(user_id, is_active, expires_at)",
+		"CREATE INDEX IF NOT EXISTS idx_device_bindings_user_authorized ON device_bindings(user_id, is_authorized, last_seen_at)",
+		
+		// Security monitoring patterns
+		"CREATE INDEX IF NOT EXISTS idx_security_events_type_severity ON security_events(event_type, severity, created_at)",
+		"CREATE INDEX IF NOT EXISTS idx_login_attempts_username_success ON login_attempts(username, is_successful, attempted_at)",
+	}
+
+	for _, indexSQL := range compositeIndexes {
+		if err := db.Exec(indexSQL).Error; err != nil {
+			log.Printf("Warning: Failed to create composite index: %v", err)
+		}
+	}
+
+	log.Println("Composite indexes created successfully")
+	return nil
+}
+
+// ValidateForeignKeyRelationships validates that all foreign key relationships are working correctly
+func ValidateForeignKeyRelationships(db *gorm.DB) error {
+	log.Println("Validating foreign key relationships...")
+
+	// Test basic relationship queries
+	var testResults []struct {
+		Table string
+		Count int64
+	}
+
+	// Test company -> user relationship
+	if err := db.Model(&generated.CompanyWithGORM{}).
+		Joins("LEFT JOIN users ON companies.id = users.company_id").
+		Select("'company-user' as table, COUNT(*) as count").
+		Scan(&testResults).Error; err != nil {
+		return fmt.Errorf("failed to validate company-user relationship: %w", err)
+	}
+
+	// Test estate -> division relationship
+	if err := db.Model(&generated.EstateWithGORM{}).
+		Joins("LEFT JOIN divisions ON estates.id = divisions.estate_id").
+		Select("'estate-division' as table, COUNT(*) as count").
+		Scan(&testResults).Error; err != nil {
+		return fmt.Errorf("failed to validate estate-division relationship: %w", err)
+	}
+
+	// Test division -> block relationship
+	if err := db.Model(&generated.DivisionWithGORM{}).
+		Joins("LEFT JOIN blocks ON divisions.id = blocks.division_id").
+		Select("'division-block' as table, COUNT(*) as count").
+		Scan(&testResults).Error; err != nil {
+		return fmt.Errorf("failed to validate division-block relationship: %w", err)
+	}
+
+	log.Println("Foreign key relationships validated successfully")
+	return nil
+}

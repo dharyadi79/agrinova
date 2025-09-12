@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Authentication Test - Agrinova</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        .test-section {
+            background: #f5f5f5;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+            border-left: 4px solid #007cba;
+        }
+        .success {
+            border-left-color: #28a745;
+            background: #d4edda;
+        }
+        .error {
+            border-left-color: #dc3545;
+            background: #f8d7da;
+        }
+        .warning {
+            border-left-color: #ffc107;
+            background: #fff3cd;
+        }
+        button {
+            background: #007cba;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        code {
+            background: #f1f1f1;
+            padding: 2px 5px;
+            border-radius: 3px;
+            font-family: monospace;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+    <h1>🧪 Agrinova Authentication Test</h1>
+    <p>This page tests the hybrid authentication fix with JWT fallback functionality.</p>
+
+    <div class="test-section">
+        <h3>Test Credentials</h3>
+        <p><strong>Username:</strong> <code>admin</code></p>
+        <p><strong>Password:</strong> <code>demo123</code></p>
+    </div>
+
+    <div class="test-section">
+        <h3>Test Steps</h3>
+        <button onclick="testLogin()">1. Test Login</button>
+        <button onclick="testCompaniesAPI()">2. Test Companies API</button>
+        <button onclick="openDashboard()">3. Open Dashboard</button>
+        <button onclick="clearAll()">Clear Results</button>
+    </div>
+
+    <div id="results"></div>
+
+    <div class="test-section">
+        <h3>Expected Behavior</h3>
+        <ul>
+            <li>✅ Cookie authentication succeeds initially</li>
+            <li>✅ JWT tokens are obtained as fallback</li>
+            <li>✅ Companies API works with JWT Authorization header</li>
+            <li>✅ Super admin dashboard loads properly</li>
+        </ul>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:3001/api/v1';
+        const WEB_BASE = 'http://localhost:3000';
+        
+        let jwtToken = null;
+        let results = document.getElementById('results');
+
+        function addResult(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `test-section ${type}`;
+            div.innerHTML = `
+                <p><strong>[${new Date().toLocaleTimeString()}]</strong> ${message}</p>
+            `;
+            results.appendChild(div);
+            results.scrollTop = results.scrollHeight;
+        }
+
+        function addJsonResult(title, data, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `test-section ${type}`;
+            div.innerHTML = `
+                <h4>${title}</h4>
+                <pre>${JSON.stringify(data, null, 2)}</pre>
+            `;
+            results.appendChild(div);
+            results.scrollTop = results.scrollHeight;
+        }
+
+        async function testLogin() {
+            addResult('🔄 Testing login with admin/demo123...', 'warning');
+            
+            try {
+                // Step 1: Cookie-based login
+                const cookieLogin = await fetch(`${API_BASE}/auth/web/login`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-platform': 'WEB'
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        username: 'admin',
+                        password: 'demo123',
+                        rememberMe: false
+                    })
+                });
+
+                const cookieData = await cookieLogin.json();
+                
+                if (cookieData.success) {
+                    addResult('✅ Cookie-based login successful!', 'success');
+                    addJsonResult('Cookie Login Response', {
+                        user: cookieData.user?.name + ' (' + cookieData.user?.role + ')',
+                        csrfToken: cookieData.csrfToken?.substring(0, 20) + '...',
+                        expiresAt: cookieData.expiresAt
+                    }, 'success');
+                } else {
+                    addResult('❌ Cookie-based login failed: ' + cookieData.message, 'error');
+                    return;
+                }
+
+                // Step 2: JWT fallback
+                addResult('🔄 Testing JWT fallback authentication...', 'warning');
+                const jwtLogin = await fetch(`${API_BASE}/auth/jwt/mobile/login`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-platform': 'WEB'
+                    },
+                    body: JSON.stringify({
+                        username: 'admin',
+                        password: 'demo123',
+                        deviceId: 'test-web-device-' + Date.now(),
+                        deviceFingerprint: 'test-fingerprint-' + Date.now(),
+                        rememberDevice: false
+                    })
+                });
+
+                const jwtData = await jwtLogin.json();
+                
+                if (jwtData.accessToken) {
+                    jwtToken = jwtData.accessToken;
+                    addResult('✅ JWT fallback authentication successful!', 'success');
+                    addJsonResult('JWT Response', {
+                        accessToken: jwtData.accessToken.substring(0, 30) + '...',
+                        user: jwtData.user.name + ' (' + jwtData.user.role + ')',
+                        expiresAt: jwtData.expiresAt,
+                        offlineExpiresAt: jwtData.offlineExpiresAt
+                    }, 'success');
+                } else {
+                    addResult('❌ JWT fallback failed: ' + jwtData.message, 'error');
+                }
+
+            } catch (error) {
+                addResult('❌ Login test failed: ' + error.message, 'error');
+            }
+        }
+
+        async function testCompaniesAPI() {
+            if (!jwtToken) {
+                addResult('⚠️ Please run login test first to get JWT token', 'warning');
+                return;
+            }
+
+            addResult('🔄 Testing /companies API with JWT Authorization header...', 'warning');
+
+            try {
+                const response = await fetch(`${API_BASE}/companies`, {
+                    headers: {
+                        'Authorization': `Bearer ${jwtToken}`,
+                        'Content-Type': 'application/json',
+                        'x-platform': 'WEB'
+                    }
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    addResult('✅ Companies API successful with JWT token!', 'success');
+                    addJsonResult('Companies Data', {
+                        companiesFound: data.data?.length || 0,
+                        firstCompany: data.data?.[0]?.name || 'N/A',
+                        pagination: data.pagination
+                    }, 'success');
+                } else {
+                    const errorData = await response.json();
+                    addResult('❌ Companies API failed: ' + response.status + ' - ' + (errorData.message || response.statusText), 'error');
+                }
+
+            } catch (error) {
+                addResult('❌ Companies API test failed: ' + error.message, 'error');
+            }
+        }
+
+        function openDashboard() {
+            addResult('🔄 Opening super admin dashboard...', 'warning');
+            const dashboardUrl = `${WEB_BASE}/login`;
+            window.open(dashboardUrl, '_blank');
+            addResult('✅ Dashboard opened in new tab. Login with admin/demo123 and check console for debug info.', 'success');
+        }
+
+        function clearAll() {
+            results.innerHTML = '';
+            jwtToken = null;
+            addResult('🧹 Results cleared', 'info');
+        }
+
+        // Initial message
+        addResult('🚀 Authentication test ready. Click "Test Login" to start.', 'info');
+    </script>
+</body>
+</html>

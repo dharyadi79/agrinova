@@ -2,21 +2,20 @@
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { User, AuthSession } from '@/types/auth';
-import { authService } from '@/lib/auth/auth-service';
-import apiClient from '@/lib/api/client';
-import { secureTokenStorage } from '@/lib/auth/secure-storage';
-import { tokenRefreshManager } from '@/lib/auth/token-refresh-manager';
-import { StorageMigration } from '@/lib/auth/storage-migration';
-import { runtimeConfig } from '@/lib/config/runtime-config';
+import { GraphQLOnlyAuthService } from '@/lib/auth/graphql-only-auth-service';
+import { UpdateUserProfileInput, ChangePasswordInput } from '@/lib/apollo/queries/auth';
+import { useApolloClient } from '@apollo/client/react';
 
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  isApiOnline: boolean;
   login: (authSession: AuthSession) => void;
   logout: () => Promise<void>;
   updateProfile: (userData: Partial<User>) => Promise<void>;
+  updateUserProfile: (input: UpdateUserProfileInput) => Promise<{ success: boolean; user?: User; message: string }>;
+  changePassword: (input: ChangePasswordInput) => Promise<{ success: boolean; message: string }>;
+  logoutAllDevices: () => Promise<{ success: boolean; message: string }>;
   refreshSession: () => Promise<boolean>;
 }
 
@@ -24,10 +23,12 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   isLoading: true,
   isAuthenticated: false,
-  isApiOnline: false,
   login: () => {},
   logout: async () => {},
   updateProfile: async () => {},
+  updateUserProfile: async () => ({ success: false, message: 'Not implemented' }),
+  changePassword: async () => ({ success: false, message: 'Not implemented' }),
+  logoutAllDevices: async () => ({ success: false, message: 'Not implemented' }),
   refreshSession: async () => false,
 });
 
@@ -42,313 +43,230 @@ export const useAuth = () => {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isApiOnline, setIsApiOnline] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
+  const apolloClient = useApolloClient();
   
-  // Environment-based storage strategy
-  const useSecureStorage = process.env.NODE_ENV === 'production' || runtimeConfig.useSecureStorage;
-
-  // Check API health status
-  const checkApiHealth = useCallback(async () => {
-    try {
-      const isOnline = await authService.checkApiHealth();
-      console.log('API Health Check Result:', isOnline);
-      setIsApiOnline(isOnline);
-      return isOnline;
-    } catch (error) {
-      console.error('API Health Check Error:', error);
-      setIsApiOnline(false);
-      return false;
-    }
+  // Initialize GraphQL-only auth service
+  const [graphQLAuthService] = useState(() => {
+    const service = new GraphQLOnlyAuthService(apolloClient);
+    return service;
+  });
+  
+  // Debug configuration setup
+  React.useEffect(() => {
+    console.log('🔍 Auth Provider Configuration:', {
+      nodeEnv: process.env.NODE_ENV,
+      authMode: 'GRAPHQL_ONLY'
+    });
   }, []);
 
-  // Validate and restore session from stored tokens (simplified)
-  const validateStoredSession = useCallback(async () => {
+  console.log('AuthProvider component rendering');
+
+
+  // Check if current route is public (no authentication required)
+  const isPublicRoute = useCallback(() => {
+    if (typeof window === 'undefined') return false;
+    const pathname = window.location.pathname;
+    const publicRoutes = ['/login', '/change-password', '/forgot-password', '/reset-password'];
+    return publicRoutes.some(route => pathname.startsWith(route));
+  }, []);
+
+  // Simplified session restoration using pure GraphQL authentication
+  const restoreSessionFromGraphQL = useCallback(async () => {
     try {
-      console.log('🔍 validateStoredSession called - API online:', isApiOnline);
+      // Skip authentication checks on public routes (like login page)
+      if (isPublicRoute()) {
+        console.log('🔍 [AuthProvider] On public route - skipping authentication check');
+        return null;
+      }
+
+      console.log('🚀 [AuthProvider] Starting GraphQL session restoration...');
       
-      // If API is not online, use localStorage session only
-      if (!isApiOnline) {
-        const storedAuth = localStorage.getItem('agrinova_auth');
-        if (storedAuth) {
+      // Step 1: Check for existing cached session first (fast path)
+      const currentSession = graphQLAuthService.getCurrentSession();
+      if (currentSession?.user && currentSession.expiresAt > new Date()) {
+        console.log('✅ [AuthProvider] Valid cached session found:', currentSession.user.email);
+        return currentSession.user;
+      }
+      
+      // Step 2: Check for session tokens
+      if (typeof window !== 'undefined') {
+        console.log('🔍 [AuthProvider] Checking for session tokens...');
+        
+        const storedTokens = localStorage.getItem('refreshToken');
+        const hasTokens = !!storedTokens;
+        
+        console.log('🍪 [AuthProvider] Token detection:', {
+          hasTokens,
+          tokenPreview: storedTokens ? storedTokens.substring(0, 20) + '...' : 'None'
+        });
+        
+        if (hasTokens) {
+          console.log('🍪 [AuthProvider] Session tokens found, validating with GraphQL API...');
+          
+          // Make API call to validate session and get user data
           try {
-            const authSession: AuthSession = JSON.parse(storedAuth);
-            if (new Date() < new Date(authSession.expiresAt)) {
-              console.log('✅ Offline: Using valid localStorage session');
-              return authSession.user;
-            } else {
-              console.log('❌ Offline: Session expired, clearing');
-              localStorage.removeItem('agrinova_auth');
+            const isAuthenticated = await graphQLAuthService.checkAuth();
+            if (isAuthenticated) {
+              const validatedSession = graphQLAuthService.getCurrentSession();
+              if (validatedSession?.user) {
+                console.log('✅ [AuthProvider] Session validated successfully:', validatedSession.user.email);
+                return validatedSession.user;
+              }
             }
-          } catch (error) {
-            console.error('Error parsing stored auth session:', error);
-            localStorage.removeItem('agrinova_auth');
+          } catch (apiError) {
+            console.warn('⚠️ [AuthProvider] API validation failed:', apiError.message);
+            return null;
           }
+        } else {
+          console.log('❌ [AuthProvider] No session tokens found');
         }
-        return null;
       }
-
-      // API is online - validate with API
-      if (!apiClient.hasValidToken()) {
-        console.log('❌ No valid API token');
-        return null;
-      }
-
-      const { isValid, user: validatedUser } = await authService.validateSession();
       
-      if (isValid && validatedUser) {
-        console.log('✅ API validation successful');
-        return validatedUser;
-      }
-
-      console.log('❌ API validation failed, clearing tokens');
-      apiClient.clearAuthTokens();
+      console.log('❌ [AuthProvider] No valid session found');
       return null;
+      
     } catch (error) {
-      console.error('Error validating stored session:', error);
-      apiClient.clearAuthTokens();
+      console.error('❌ [AuthProvider] Session restoration error:', {
+        message: error.message,
+        name: error.name
+      });
       return null;
     }
-  }, [isApiOnline]);
+  }, [isPublicRoute, graphQLAuthService]);
 
-  // Initialize authentication state - run only once on mount
+  // CRITICAL FIX: Enhanced initialization with improved session restoration
   useEffect(() => {
+    console.log('🔄 [AuthProvider] Initializing authentication...');
+    
     const initializeAuth = async () => {
       setIsLoading(true);
 
-      // Prevent accessing localStorage during SSR
+      // Prevent accessing window during SSR
       if (typeof window === 'undefined') {
+        console.log('🔄 [AuthProvider] SSR mode - skipping initialization');
         setIsLoading(false);
         return;
       }
 
-      // Set mounted state
       setIsMounted(true);
-
+      
       try {
-        // Run storage migration before anything else
-        console.log('🔄 Checking storage migration...');
-        if (StorageMigration.needsMigration()) {
-          StorageMigration.migrateToSecureStorage();
+        // Clean up legacy tokens and JWT-related storage
+        localStorage.removeItem('agrinova_auth');
+        localStorage.removeItem('agrinova_access_token');
+        localStorage.removeItem('agrinova_refresh_token');
+        localStorage.removeItem('agrinova_session');
+        sessionStorage.removeItem('agrinova_jwt_access');
+        
+        console.log('🚀 [AuthProvider] Starting enhanced session restoration...');
+        
+        // CRITICAL FIX: Enhanced session cache restoration with proper loading state management
+        const cachedSession = graphQLAuthService.getCurrentSession();
+        if (cachedSession?.isAuthenticated && cachedSession.expiresAt > new Date()) {
+          console.log('⚡ [AuthProvider] Using cached session for immediate restoration');
+          setUser(cachedSession.user);
+          
+          // CRITICAL FIX: Don't set loading=false until background validation completes
+          // Background validation with proper loading state management
+          try {
+            const isValid = await graphQLAuthService.checkAuth();
+            if (!isValid) {
+              console.log('⚠️ [AuthProvider] Background validation failed, clearing session');
+              setUser(null);
+            } else {
+              console.log('✅ [AuthProvider] Background validation successful, session confirmed');
+            }
+          } catch (error) {
+            console.warn('⚠️ [AuthProvider] Background validation error:', error);
+            // Keep user session if it's a network error
+            if (error.code !== 'NETWORK_ERROR' && !error.message?.includes('Network')) {
+              setUser(null);
+            }
+          } finally {
+            setIsLoading(false); // Only set loading=false after validation completes
+          }
+          
+          return;
+        }
+        
+        // Fallback to full restoration process
+        const restoredUser = await restoreSessionFromGraphQL();
+        
+        if (restoredUser) {
+          console.log('✅ [AuthProvider] Session restored successfully:', {
+            email: restoredUser.email,
+            role: restoredUser.role,
+            hasPermissions: !!(restoredUser.permissions?.length)
+          });
+          setUser(restoredUser);
+        } else {
+          console.log('❌ [AuthProvider] No valid session found');
+          setUser(null);
         }
 
-        console.log('🔍 Auth initialization - Storage mode:', useSecureStorage ? 'SECURE' : 'DEVELOPMENT');
-        
-        // Step 1: Try to restore user from stored tokens/session
-        let validatedUser = null;
-        let hasValidTokens = false;
-        
-        if (useSecureStorage) {
-          // Production: Check secure storage first
-          console.log('🔒 Checking secure storage...');
-          const token = secureTokenStorage.getAccessToken();
-          
-          if (token && !secureTokenStorage.isTokenExpired()) {
-            console.log('✅ Valid secure tokens found');
-            hasValidTokens = true;
-            
-            // Try to get user data from localStorage fallback (user data is always stored there)
-            try {
-              const storedAuth = localStorage.getItem('agrinova_auth');
-              if (storedAuth) {
-                const authSession: AuthSession = JSON.parse(storedAuth);
-                if (new Date() < new Date(authSession.expiresAt)) {
-                  validatedUser = authSession.user;
-                  console.log('✅ User data restored from localStorage:', validatedUser.email);
-                } else {
-                  console.log('❌ Auth session expired, clearing');
-                  localStorage.removeItem('agrinova_auth');
-                }
-              }
-            } catch (error) {
-              console.error('Error parsing localStorage auth session:', error);
-              localStorage.removeItem('agrinova_auth');
-            }
-          } else {
-            console.log('❌ No valid secure tokens');
-            secureTokenStorage.clearTokens();
-          }
-        } else {
-          // Development: Check localStorage
-          console.log('🔓 Checking localStorage...');
-          const storedAuth = localStorage.getItem('agrinova_auth');
-          
-          if (storedAuth) {
-            try {
-              const authSession: AuthSession = JSON.parse(storedAuth);
-              
-              if (new Date() < new Date(authSession.expiresAt)) {
-                console.log('✅ Valid localStorage session found');
-                validatedUser = authSession.user;
-                hasValidTokens = !!(authSession.accessToken && authSession.refreshToken);
-                
-                // Set tokens in API client for localStorage mode
-                if (hasValidTokens) {
-                  apiClient.setAuthTokens(authSession.accessToken, authSession.refreshToken);
-                }
-              } else {
-                console.log('❌ Session expired, clearing localStorage');
-                localStorage.removeItem('agrinova_auth');
-              }
-            } catch (error) {
-              console.error('Error parsing stored auth session:', error);
-              localStorage.removeItem('agrinova_auth');
-            }
-          }
-        }
-        
-        // Step 2: If we have user and tokens, try API validation (if available)
-        if (validatedUser && hasValidTokens) {
-          console.log('✅ Auth Provider: User and tokens found, setting user:', validatedUser.email, validatedUser.role);
-          setUser(validatedUser);
-          
-          // Check API health and start monitoring in background
-          const checkAndStartMonitoring = async () => {
-            try {
-              const apiIsOnline = await checkApiHealth();
-              console.log('🌐 API Status:', apiIsOnline ? 'ONLINE' : 'OFFLINE');
-              
-              if (apiIsOnline) {
-                // Optionally validate session with API (non-blocking)
-                try {
-                  const { isValid, user: apiUser } = await authService.validateSession();
-                  if (isValid && apiUser) {
-                    console.log('✅ API session validation successful');
-                    // Update user with latest data from API
-                    setUser(apiUser);
-                  } else {
-                    console.warn('⚠️ API session validation failed, keeping local session');
-                  }
-                } catch (error) {
-                  console.warn('⚠️ API validation error, keeping local session:', error.message);
-                }
-                
-                // Start appropriate session monitoring
-                if (useSecureStorage) {
-                  console.log('🔄 Starting token auto-refresh manager');
-                  tokenRefreshManager.startAutoRefresh(() => {
-                    console.log('Token expired via auto-refresh, logging out...');
-                    logout('Token expired via auto-refresh');
-                  });
-                } else {
-                  console.log('🔍 Starting traditional session check');
-                  authService.startSessionCheck(() => {
-                    console.log('Session expired, logging out...');
-                    logout('Session expired via traditional check');
-                  });
-                }
-              } else {
-                console.log('📱 API offline, using offline session only');
-              }
-            } catch (error) {
-              console.error('❌ Error in API health check/monitoring setup:', error);
-            }
-          };
-          
-          // Start monitoring in background (non-blocking)
-          checkAndStartMonitoring();
-          
-        } else if (validatedUser && !hasValidTokens) {
-          console.log('⚠️ User data found but no valid tokens, clearing session');
-          localStorage.removeItem('agrinova_auth');
-          secureTokenStorage.clearTokens();
-          setUser(null);
-        } else {
-          console.log('❌ No valid session found');
-        }
-        
       } catch (error) {
-        console.error('❌ Error initializing auth:', error);
-        // Clear any potentially corrupted state
-        localStorage.removeItem('agrinova_auth');
-        secureTokenStorage.clearTokens();
+        console.error('❌ [AuthProvider] Initialization error:', {
+          message: error.message,
+          name: error.name
+        });
+        setUser(null);
       } finally {
-        console.log('🔄 Auth Provider: Initialization complete, isLoading set to false');
         setIsLoading(false);
+        console.log('✅ [AuthProvider] Initialization complete');
       }
     };
 
     initializeAuth();
 
-    // Periodic API health check (every 30 seconds)
-    const healthCheckInterval = setInterval(checkApiHealth, 30000);
-
+    // Cleanup on unmount
     return () => {
-      clearInterval(healthCheckInterval);
-      authService.stopSessionCheck();
-      tokenRefreshManager.stopAutoRefresh();
+      graphQLAuthService.destroy();
     };
-  }, []); // Empty dependency array - run only once on mount
+  }, []); // Run only once on mount
 
-  const login = useCallback((authSession: AuthSession) => {
-    console.log('🔐 Login callback - setting user:', authSession.user?.email, authSession.user?.role);
-    console.log('🔐 Storage mode:', useSecureStorage ? 'SECURE' : 'DEVELOPMENT');
-    setUser(authSession.user);
-    
-    // Store tokens in API client (handles secure/dev mode internally)
-    if (authSession.accessToken && authSession.refreshToken) {
-      console.log('🔑 Storing tokens via API client');
-      apiClient.setAuthTokens(
-        authSession.accessToken, 
-        authSession.refreshToken, 
-        authSession.expiresAt.toString()
-      );
-    } else {
-      console.warn('⚠️ Missing tokens in auth session');
-    }
-    
-    // Keep localStorage for user data and backward compatibility
-    console.log('💾 Storing auth session in localStorage (user data)');
-    localStorage.setItem('agrinova_auth', JSON.stringify(authSession));
-
-    // Start session monitoring based on storage type and API status
-    if (isApiOnline) {
-      if (useSecureStorage) {
-        // Use auto-refresh manager for secure storage
-        console.log('🔄 Starting token auto-refresh manager (login)');
-        tokenRefreshManager.startAutoRefresh(() => {
-          console.log('Token expired via auto-refresh (login), logging out...');
-          logout('Token expired via auto-refresh (login)');
-        });
-      } else {
-        // Use traditional session check for development
-        console.log('🔍 Starting traditional session check (login)');
-        authService.startSessionCheck(() => {
-          console.log('Session expired (login), logging out...');
-          logout('Session expired (login)');
-        });
-      }
-    } else {
-      console.log('📱 API offline (login), skipping session monitoring');
-    }
-  }, [isApiOnline]);
-
-  const logout = useCallback(async (reason = 'Manual logout') => {
-    console.log('🚪 Logout called - Reason:', reason, 'Timestamp:', new Date().toLocaleTimeString());
-    console.trace('Logout stack trace'); // This will show who called logout
-    
+  // Method to authenticate users (performs GraphQL API call)
+  const authenticate = useCallback(async (loginData: { email: string; password: string; rememberMe?: boolean }) => {
     try {
-      // Only call API logout if API is online
-      if (isApiOnline) {
-        console.log('🌐 Calling API logout...');
-        await authService.logout();
+      console.log('🔐 GraphQL-only login - attempting authentication:', loginData.email);
+      
+      const response = await graphQLAuthService.login(loginData);
+      
+      if (response.success && response.data?.user) {
+        console.log('✅ GraphQL-only login successful:', response.data.user.email, response.data.user.role);
+        setUser(response.data.user);
+        return response;
+      } else {
+        console.log('❌ GraphQL-only login failed:', response.message);
+        throw new Error(response.message);
       }
     } catch (error) {
-      console.error('Error during logout:', error);
+      console.error('❌ Error during GraphQL-only login:', error);
+      throw error;
+    }
+  }, [graphQLAuthService]);
+
+  // Method to set user state after successful authentication (matches interface)
+  const login = useCallback((authSession: AuthSession) => {
+    console.log('🔐 Setting user state after successful authentication:', authSession.user.email, authSession.user.role);
+    setUser(authSession.user);
+  }, []);
+
+  const logout = useCallback(async (reason = 'Manual logout') => {
+    console.log('🚪 GraphQL-only logout - Reason:', reason, 'Timestamp:', new Date().toLocaleTimeString());
+    
+    try {
+      // Call GraphQL auth service logout
+      await graphQLAuthService.logout();
+    } catch (error) {
+      console.error('❌ Error during GraphQL logout:', error);
     } finally {
-      // Clear local state regardless of API call result
+      // Clear local state
       console.log('🧹 Clearing authentication state...');
       setUser(null);
-      apiClient.clearAuthTokens();
-      localStorage.removeItem('agrinova_auth');
-      
-      // Stop both session monitoring methods
-      authService.stopSessionCheck();
-      tokenRefreshManager.stopAutoRefresh();
-      
-      console.log('✅ Logout complete');
+      console.log('✅ GraphQL-only logout complete');
     }
-  }, [isApiOnline]);
+  }, [graphQLAuthService]);
 
   const updateProfile = useCallback(async (userData: Partial<User>) => {
     if (!user) {
@@ -356,114 +274,112 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
-      if (isApiOnline) {
-        // Call API to update profile
-        const response = await authService.updateProfile(userData);
-        
-        if (response.success && response.data) {
-          const updatedUser = response.data;
-          setUser(updatedUser);
-
-          // Update localStorage session for backward compatibility
-          const storedAuth = localStorage.getItem('agrinova_auth');
-          if (storedAuth) {
-            const authSession: AuthSession = JSON.parse(storedAuth);
-            const updatedSession = {
-              ...authSession,
-              user: updatedUser
-            };
-            localStorage.setItem('agrinova_auth', JSON.stringify(updatedSession));
-          }
-        } else {
-          throw new Error(response.message || 'Gagal memperbarui profil');
-        }
-      } else {
-        // Offline mode: update localStorage directly
-        const updatedUser = { ...user, ...userData };
-        setUser(updatedUser);
-
-        // Update localStorage session
-        const storedAuth = localStorage.getItem('agrinova_auth');
-        if (storedAuth) {
-          const authSession: AuthSession = JSON.parse(storedAuth);
-          const updatedSession = {
-            ...authSession,
-            user: updatedUser
-          };
-          localStorage.setItem('agrinova_auth', JSON.stringify(updatedSession));
-        }
+      // For now, we'll just update the local state since we don't have a specific GraphQL mutation for this
+      const updatedUser = { ...user, ...userData };
+      setUser(updatedUser);
+      
+      // Also update the session in the auth service
+      const currentSession = graphQLAuthService.getCurrentSession();
+      if (currentSession) {
+        graphQLAuthService.updateCurrentSession({
+          ...currentSession,
+          user: updatedUser
+        });
       }
     } catch (error: any) {
-      console.error('Error updating profile:', error);
+      console.error('❌ Error updating profile:', error);
       throw new Error(error.message || 'Gagal memperbarui profil');
     }
-  }, [user, isApiOnline]);
+  }, [user, graphQLAuthService]);
+
+  const updateUserProfile = useCallback(async (input: UpdateUserProfileInput): Promise<{ success: boolean; user?: User; message: string }> => {
+    try {
+      const result = await graphQLAuthService.updateProfile(input);
+      if (result.success && result.user) {
+        setUser(result.user);
+      }
+      return result;
+    } catch (error: any) {
+      console.error('❌ Error updating user profile:', error);
+      return {
+        success: false,
+        message: error.message || 'Gagal memperbarui profil'
+      };
+    }
+  }, [graphQLAuthService]);
+
+  const changePassword = useCallback(async (input: ChangePasswordInput): Promise<{ success: boolean; message: string }> => {
+    try {
+      return await graphQLAuthService.changePassword(input);
+    } catch (error: any) {
+      console.error('❌ Error changing password:', error);
+      return {
+        success: false,
+        message: error.message || 'Gagal mengubah password'
+      };
+    }
+  }, [graphQLAuthService]);
+
+  const logoutAllDevices = useCallback(async (): Promise<{ success: boolean; message: string }> => {
+    try {
+      const result = await graphQLAuthService.logoutAllDevices();
+      if (result.success) {
+        setUser(null);
+      }
+      return result;
+    } catch (error: any) {
+      console.error('❌ Error logging out from all devices:', error);
+      return {
+        success: false,
+        message: error.message || 'Gagal logout dari semua perangkat'
+      };
+    }
+  }, [graphQLAuthService]);
 
   const refreshSession = useCallback(async (): Promise<boolean> => {
     try {
-      // If API is not online, try to refresh from localStorage
-      if (!isApiOnline) {
-        const storedAuth = localStorage.getItem('agrinova_auth');
-        if (storedAuth) {
-          try {
-            const authSession: AuthSession = JSON.parse(storedAuth);
-            
-            // Check if session is still valid
-            if (new Date() < new Date(authSession.expiresAt)) {
-              setUser(authSession.user);
-              return true;
-            }
-          } catch (error) {
-            console.error('Error parsing stored auth session during refresh:', error);
-          }
-        }
-        return false;
+      // First check local session
+      const currentSession = graphQLAuthService.getCurrentSession();
+      if (currentSession?.user) {
+        setUser(currentSession.user);
+        return true;
       }
 
-      const { isValid, user: refreshedUser } = await authService.validateSession();
+      // Only make API call if user explicitly requests refresh
+      console.log('🔄 Making API call to refresh session...');
+      const isAuthenticated = await graphQLAuthService.checkAuth();
+      console.log('🔄 Session refresh result:', isAuthenticated);
       
-      if (isValid && refreshedUser) {
-        setUser(refreshedUser);
-        return true;
+      if (isAuthenticated) {
+        const newSession = graphQLAuthService.getCurrentSession();
+        if (newSession?.user) {
+          setUser(newSession.user);
+          return true;
+        } else {
+          console.log('❌ Session refresh returned true but no user data found');
+        }
       }
       
       return false;
     } catch (error) {
-      console.error('Error refreshing session:', error);
+      console.error('❌ Error refreshing GraphQL session:', error);
       return false;
     }
-  }, [isApiOnline]);
+  }, [graphQLAuthService]);
 
   const isAuthenticated = user !== null;
   
   // Debug logging for auth state changes
   useEffect(() => {
-    console.log('🔐 Auth State Update:', {
+    console.log('🔐 GraphQL-only Auth State Update:', {
       isLoading,
       isAuthenticated,
       user: user?.email || null,
       role: user?.role || null,
+      authMethod: 'GRAPHQL_ONLY',
       timestamp: new Date().toLocaleTimeString()
     });
-    
-    // Extra debugging for unexpected state changes
-    if (!isLoading && !isAuthenticated && user === null) {
-      console.log('⚠️ User became null - checking storage states...');
-      
-      // Check what's in storage
-      const localAuth = localStorage.getItem('agrinova_auth');
-      const secureToken = useSecureStorage ? secureTokenStorage.getAccessToken() : null;
-      const regularToken = localStorage.getItem('agrinova_access_token');
-      
-      console.log('📱 Storage debug:', {
-        hasLocalAuth: !!localAuth,
-        hasSecureToken: !!secureToken,
-        hasRegularToken: !!regularToken,
-        useSecureStorage,
-        localAuthData: localAuth ? JSON.parse(localAuth).user?.email : null
-      });
-    }
-  }, [isLoading, isAuthenticated, user, useSecureStorage]);
+  }, [isLoading, isAuthenticated, user]);
 
   return (
     <AuthContext.Provider 
@@ -471,11 +387,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user, 
         isLoading, 
         isAuthenticated, 
-        isApiOnline, 
         login, 
         logout, 
         updateProfile, 
-        refreshSession 
+        updateUserProfile,
+        changePassword,
+        logoutAllDevices,
+        refreshSession
       }}
     >
       {children}

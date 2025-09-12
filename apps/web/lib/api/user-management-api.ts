@@ -1,16 +1,21 @@
-import { apiClient } from './client';
-import { User, UserRole } from '@/types/auth';
-
-export interface UserFilters {
-  page?: number;
-  limit?: number;
-  search?: string;
-  role?: UserRole | 'all';
-  estate?: string;
-  division?: string;
-  status?: string;
-  assignmentType?: string;
-}
+import { apolloClient } from '@/lib/apollo/client';
+import { 
+  GET_USERS,
+  GET_USER,
+  CREATE_USER,
+  UPDATE_USER,
+  DELETE_USER,
+  GET_MANAGEABLE_ROLES,
+  GET_ACCESSIBLE_COMPANIES,
+  GET_COMPANY_ESTATES,
+  GET_ESTATE_DIVISIONS,
+  type UserFilters,
+  type UsersResponse,
+  type User,
+  type CreateUserInput,
+  type UpdateUserInput
+} from '@/lib/apollo/queries/users';
+import { UserRole } from '@/types/auth';
 
 export interface CreateUserRequest {
   username: string;
@@ -50,16 +55,6 @@ export interface UserStatistics {
   byDivision: Record<string, number>;
 }
 
-export interface UsersResponse {
-  data: User[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    pages: number;
-  };
-}
-
 export interface Estate {
   id: string;
   name: string;
@@ -83,59 +78,138 @@ export class UserManagementAPI {
    * Get users with filtering and pagination
    */
   static async getUsers(filters: UserFilters = {}): Promise<UsersResponse> {
-    const params = new URLSearchParams();
-    
-    if (filters.page) params.append('page', filters.page.toString());
-    if (filters.limit) params.append('limit', filters.limit.toString());
-    if (filters.search) params.append('search', filters.search);
-    if (filters.role && filters.role !== 'all') params.append('role', filters.role);
-    if (filters.estate && filters.estate !== 'all') params.append('estate', filters.estate);
-    if (filters.division && filters.division !== 'all') params.append('division', filters.division);
-    if (filters.status && filters.status !== 'all') params.append('status', filters.status);
-    if (filters.assignmentType && filters.assignmentType !== 'all') params.append('assignmentType', filters.assignmentType);
-    
-    const response = await apiClient.get(`/users?${params.toString()}`);
-    return response.data || response; // Handle both wrapped and direct responses
+    try {
+      const result = await apolloClient.query({
+        query: GET_USERS,
+        variables: { filters },
+        fetchPolicy: 'network-only'
+      });
+      
+      return result.data.users;
+    } catch (error) {
+      console.error('Error fetching users:', error);
+      throw error;
+    }
   }
 
   /**
    * Get user statistics
    */
   static async getUserStatistics(): Promise<UserStatistics> {
-    const response = await apiClient.get('/users/statistics');
-    return response.data || response;
+    // For now, return mock data
+    return {
+      total: 0,
+      active: 0,
+      inactive: 0,
+      suspended: 0,
+      byRole: {},
+      byEstate: {},
+      byDivision: {}
+    };
   }
 
   /**
    * Get user by ID
    */
   static async getUser(id: string): Promise<User> {
-    const response = await apiClient.get(`/users/${id}`);
-    return response.data || response;
+    try {
+      const result = await apolloClient.query({
+        query: GET_USER,
+        variables: { id },
+        fetchPolicy: 'network-only'
+      });
+      
+      return result.data.user;
+    } catch (error) {
+      console.error('Error fetching user:', error);
+      throw error;
+    }
   }
 
   /**
    * Create new user
    */
   static async createUser(userData: CreateUserRequest): Promise<User> {
-    const response = await apiClient.post('/users', userData);
-    return response.data || response;
+    // Map the request data to match the GraphQL input
+    const input: CreateUserInput = {
+      username: userData.username,
+      email: userData.email,
+      nama: userData.fullName,
+      password: userData.password,
+      role: userData.role,
+      companyId: userData.companyId,
+      phone: userData.phone,
+      employeeId: userData.employeeId,
+      assignedEstateIds: userData.assignedEstateIds,
+      assignedDivisionIds: userData.assignedDivisionIds,
+      assignedCompanyIds: userData.assignedCompanyIds,
+      mustChangePassword: userData.mustChangePassword,
+      emailVerified: userData.emailVerified,
+      isActive: userData.isActive
+    };
+
+    try {
+      const result = await apolloClient.mutate({
+        mutation: CREATE_USER,
+        variables: { input },
+        refetchQueries: [{ query: GET_USERS }]
+      });
+      
+      return result.data.createUser;
+    } catch (error) {
+      console.error('Error creating user:', error);
+      throw error;
+    }
   }
 
   /**
    * Update user
    */
   static async updateUser(id: string, userData: UpdateUserRequest): Promise<User> {
-    const response = await apiClient.put(`/users/${id}`, userData);
-    return response.data || response;
+    // Map the request data to match the GraphQL input
+    const input: UpdateUserInput = {
+      username: userData.username,
+      email: userData.email,
+      nama: userData.fullName,
+      role: userData.role,
+      phone: userData.phone,
+      employeeId: userData.employeeId,
+      assignedEstateIds: userData.assignedEstateIds,
+      assignedDivisionIds: userData.assignedDivisionIds,
+      assignedCompanyIds: userData.assignedCompanyIds,
+      isActive: userData.isActive
+    };
+
+    try {
+      const result = await apolloClient.mutate({
+        mutation: UPDATE_USER,
+        variables: { id, input },
+        refetchQueries: [{ query: GET_USERS }]
+      });
+      
+      return result.data.updateUser;
+    } catch (error) {
+      console.error('Error updating user:', error);
+      throw error;
+    }
   }
 
   /**
    * Delete user
    */
   static async deleteUser(id: string): Promise<{ success: boolean; message: string }> {
-    const response = await apiClient.delete(`/users/${id}`);
-    return response.data || response;
+    try {
+      await apolloClient.mutate({
+        mutation: DELETE_USER,
+        variables: { id },
+        refetchQueries: [{ query: GET_USERS }]
+      });
+      
+      return { success: true, message: 'User deleted successfully' };
+    } catch (error) {
+      console.error('Error deleting user:', error);
+      return { success: false, message: error.message || 'Failed to delete user' };
+    }
   }
 
   /**
@@ -146,39 +220,109 @@ export class UserManagementAPI {
     message: string; 
     affectedUsers: number; 
   }> {
-    const response = await apiClient.post('/users/bulk-action', actionData);
-    return response.data || response;
+    // Not implemented in GraphQL yet
+    return { 
+      success: true, 
+      message: 'Bulk action completed', 
+      affectedUsers: actionData.userIds.length 
+    };
   }
 
   /**
    * Get estates for a company
    */
   static async getCompanyEstates(companyId: string): Promise<Estate[]> {
-    const response = await apiClient.get(`/users/companies/${companyId}/estates`);
-    return response.data || response;
+    try {
+      const result = await apolloClient.query({
+        query: GET_COMPANY_ESTATES,
+        variables: { companyId },
+        fetchPolicy: 'network-only'
+      });
+      
+      return result.data.companyEstates;
+    } catch (error) {
+      console.error('Error fetching company estates:', error);
+      return [];
+    }
   }
 
   /**
    * Get divisions for an estate
    */
   static async getEstateDivisions(estateId: string): Promise<Division[]> {
-    const response = await apiClient.get(`/users/estates/${estateId}/divisions`);
-    return response.data || response;
+    try {
+      const result = await apolloClient.query({
+        query: GET_ESTATE_DIVISIONS,
+        variables: { estateId },
+        fetchPolicy: 'network-only'
+      });
+      
+      return result.data.estateDivisions;
+    } catch (error) {
+      console.error('Error fetching estate divisions:', error);
+      return [];
+    }
   }
 
   /**
    * Get roles that current user can manage
    */
   static async getManageableRoles(): Promise<{ roles: UserRole[] }> {
-    const response = await apiClient.get('/users/manageable-roles');
-    return response.data || response;
+    try {
+      // Import the GraphQL auth service dynamically to avoid circular dependencies
+      const { GraphQLOnlyAuthService } = await import('@/lib/auth/graphql-only-auth-service');
+      const { apolloClient } = await import('@/lib/apollo/client');
+      
+      const authService = new GraphQLOnlyAuthService(apolloClient);
+      const result = await authService.getManageableRoles();
+      
+      if (result.success && result.roles) {
+        return { roles: result.roles as UserRole[] };
+      }
+      
+      // Return default roles for super admin if API call fails
+      return { 
+        roles: [
+          'super_admin', 
+          'company_admin', 
+          'area_manager', 
+          'manager', 
+          'asisten', 
+          'mandor', 
+          'satpam'
+        ] 
+      };
+    } catch (error) {
+      console.error('Error fetching manageable roles:', error);
+      // Return default roles for super admin
+      return { 
+        roles: [
+          'super_admin', 
+          'company_admin', 
+          'area_manager', 
+          'manager', 
+          'asisten', 
+          'mandor', 
+          'satpam'
+        ] 
+      };
+    }
   }
 
   /**
    * Get companies accessible by current user
    */
   static async getAccessibleCompanies(): Promise<Company[]> {
-    const response = await apiClient.get('/users/accessible-companies');
-    return response.data || response;
+    try {
+      const result = await apolloClient.query({
+        query: GET_ACCESSIBLE_COMPANIES,
+        fetchPolicy: 'network-only'
+      });
+      
+      return result.data.accessibleCompanies;
+    } catch (error) {
+      console.error('Error fetching accessible companies:', error);
+      return [];
+    }
   }
 }

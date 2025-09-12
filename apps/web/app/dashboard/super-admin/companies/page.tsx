@@ -47,8 +47,15 @@ import { ClientOnly } from '@/components/ui/client-only';
 function CompaniesManagementContent() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('all');
+  const [pagination, setPagination] = useState<{
+    page: number;
+    limit: number;
+    total: number;
+    pages: number;
+  } | null>(null);
   
   // Modal states
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -72,9 +79,42 @@ function CompaniesManagementContent() {
 
   const loadCompanies = async () => {
     try {
+      setError(null);
       const response = await companyApiService.getCompanies();
-      setCompanies(response.data || []);
+      
+      console.log('✅ Companies API response received:', response);
+      
+      // Fix: Handle the correct API response structure
+      // The API returns: { success: true, data: { data: Company[], pagination: {...} } }
+      let companiesData: Company[] = [];
+      let paginationData = null;
+      
+      if (response && response.data && response.data.data) {
+        // Correct structure: response.data.data contains the companies array
+        companiesData = response.data.data;
+        paginationData = response.data.pagination;
+        console.log('✅ Using companies from response.data.data:', companiesData.length, 'companies');
+        console.log('✅ Pagination data:', paginationData);
+      } else if (Array.isArray(response)) {
+        // Fallback: if response is directly an array
+        companiesData = response;
+        console.log('✅ Using companies directly from response:', companiesData.length, 'companies');
+      } else if (response && response.data && Array.isArray(response.data)) {
+        // Alternative: if response.data is an array
+        companiesData = response.data;
+        console.log('✅ Using companies from response.data:', companiesData.length, 'companies');
+      } else {
+        console.warn('❌ Unexpected response format:', response);
+      }
+      
+      setCompanies(companiesData);
+      setPagination(paginationData);
+      console.log('✅ Companies state updated with', companiesData.length, 'companies');
+      
     } catch (error) {
+      console.error('Failed to load companies:', error);
+      setError(error instanceof Error ? error.message : 'Gagal memuat data perusahaan');
+      setCompanies([]); // Ensure companies is always an array
       toast({
         title: 'Error',
         description: 'Gagal memuat data perusahaan',
@@ -98,10 +138,13 @@ function CompaniesManagementContent() {
 
       const response = await companyApiService.createCompany(formData);
 
-      // Handle different response structures
-      const newCompany = response?.data || response;
+      // Handle the correct API response structure based on TypeScript types
+      // API returns: ApiResponse<Company> = { success: boolean, data?: Company }
+      const newCompany = response?.data;
       if (newCompany && typeof newCompany === 'object' && 'name' in newCompany) {
-        setCompanies([...companies, newCompany as Company]);
+        // Ensure companies is an array before spreading
+        const currentCompanies = Array.isArray(companies) ? companies : [];
+        setCompanies([...currentCompanies, newCompany as Company]);
         setShowCreateModal(false);
         resetForm();
         
@@ -128,10 +171,13 @@ function CompaniesManagementContent() {
     try {
       const response = await companyApiService.updateCompany(selectedCompany.id, formData);
 
-      // Handle different response structures
-      const updatedCompany = response?.data || response;
+      // Handle the correct API response structure based on TypeScript types
+      // API returns: ApiResponse<Company> = { success: boolean, data?: Company }
+      const updatedCompany = response?.data;
       if (updatedCompany && 'name' in updatedCompany && updatedCompany.name) {
-        setCompanies(companies.map(c => c.id === selectedCompany.id ? updatedCompany : c));
+        // Ensure companies is an array before mapping
+        const currentCompanies = Array.isArray(companies) ? companies : [];
+        setCompanies(currentCompanies.map(c => c.id === selectedCompany.id ? updatedCompany : c));
         setShowEditModal(false);
         resetForm();
         setSelectedCompany(null);
@@ -158,7 +204,9 @@ function CompaniesManagementContent() {
 
     try {
       await companyApiService.deleteCompany(selectedCompany.id);
-      setCompanies(companies.filter(c => c.id !== selectedCompany.id));
+      // Ensure companies is an array before filtering
+      const currentCompanies = Array.isArray(companies) ? companies : [];
+      setCompanies(currentCompanies.filter(c => c.id !== selectedCompany.id));
       setShowDeleteModal(false);
       setSelectedCompany(null);
       
@@ -167,6 +215,7 @@ function CompaniesManagementContent() {
         description: 'Perusahaan berhasil dihapus',
       });
     } catch (error) {
+      console.error('Delete company error:', error);
       toast({
         title: 'Error',
         description: error instanceof Error ? error.message : 'Gagal menghapus perusahaan',
@@ -200,20 +249,54 @@ function CompaniesManagementContent() {
     });
   };
 
-  const filteredCompanies = companies.filter(company => {
-    const matchesSearch = company.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         company.code.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesFilter = filterStatus === 'all' || 
-                         (filterStatus === 'active' && company.isActive) ||
-                         (filterStatus === 'inactive' && !company.isActive);
-    
-    return matchesSearch && matchesFilter;
-  });
+  const filteredCompanies = Array.isArray(companies) 
+    ? companies.filter(company => {
+        // Defensive checks for company properties
+        const companyName = company?.name || '';
+        const companyCode = company?.code || '';
+        const isActive = company?.isActive ?? true;
+        
+        const matchesSearch = companyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                             companyCode.toLowerCase().includes(searchTerm.toLowerCase());
+        const matchesFilter = filterStatus === 'all' || 
+                             (filterStatus === 'active' && isActive) ||
+                             (filterStatus === 'inactive' && !isActive);
+        
+        return matchesSearch && matchesFilter;
+      })
+    : [];
 
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-sm text-muted-foreground">Memuat data perusahaan...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Show error state if there's an error and no companies loaded
+  if (error && (!companies || companies.length === 0)) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Card className="w-full max-w-md">
+          <CardContent className="text-center py-12">
+            <div className="text-red-500 mb-4">
+              <Building className="h-12 w-12 mx-auto" />
+            </div>
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              Gagal Memuat Data
+            </h3>
+            <p className="text-gray-600 mb-4 text-sm">
+              {error}
+            </p>
+            <Button onClick={loadCompanies} variant="outline">
+              Coba Lagi
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -276,18 +359,25 @@ function CompaniesManagementContent() {
 
       {/* Companies Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredCompanies.map((company) => (
-          <Card key={company.id} className="hover:shadow-md transition-shadow">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
-                  <Building className="h-5 w-5 text-blue-600" />
+        {filteredCompanies.map((company) => {
+          // Defensive check for company data
+          if (!company || typeof company !== 'object') {
+            console.warn('Invalid company object:', company);
+            return null;
+          }
+          
+          return (
+            <Card key={company.id || 'unknown'} className="hover:shadow-md transition-shadow">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <div className="flex items-center space-x-3">
+                  <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
+                    <Building className="h-5 w-5 text-blue-600" />
+                  </div>
+                  <div>
+                    <CardTitle className="text-lg">{company.name || 'Nama tidak tersedia'}</CardTitle>
+                    <p className="text-sm text-muted-foreground">{company.code || 'Kode tidak tersedia'}</p>
+                  </div>
                 </div>
-                <div>
-                  <CardTitle className="text-lg">{company.name}</CardTitle>
-                  <p className="text-sm text-muted-foreground">{company.code}</p>
-                </div>
-              </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" className="h-8 w-8 p-0">
@@ -314,8 +404,8 @@ function CompaniesManagementContent() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-muted-foreground">Status</span>
-                  <Badge variant={company.isActive ? "default" : "secondary"}>
-                    {company.isActive ? 'Aktif' : 'Tidak Aktif'}
+                  <Badge variant={(company.isActive ?? true) ? "default" : "secondary"}>
+                    {(company.isActive ?? true) ? 'Aktif' : 'Tidak Aktif'}
                   </Badge>
                 </div>
                 
@@ -328,13 +418,14 @@ function CompaniesManagementContent() {
                 <div className="flex items-center text-xs text-muted-foreground">
                   <Calendar className="h-3 w-3 mr-1" />
                   <ClientOnly fallback="Loading...">
-                    Dibuat {formatDateSafe(company.createdAt)}
+                    Dibuat {company.createdAt ? formatDateSafe(company.createdAt) : 'Tanggal tidak tersedia'}
                   </ClientOnly>
                 </div>
               </div>
             </CardContent>
           </Card>
-        ))}
+          );
+        }).filter(Boolean)}
       </div>
 
       {filteredCompanies.length === 0 && (
@@ -356,6 +447,23 @@ function CompaniesManagementContent() {
                 Tambah Perusahaan Pertama
               </Button>
             )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Pagination Info */}
+      {pagination && filteredCompanies.length > 0 && (
+        <Card>
+          <CardContent className="py-4">
+            <div className="flex items-center justify-between text-sm text-muted-foreground">
+              <div>
+                Menampilkan {filteredCompanies.length} perusahaan dari {pagination.total} total
+              </div>
+              <div>
+                Halaman {pagination.page} dari {pagination.pages} 
+                {pagination.limit && ` (${pagination.limit} per halaman)`}
+              </div>
+            </div>
           </CardContent>
         </Card>
       )}
