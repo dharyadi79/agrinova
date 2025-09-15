@@ -678,9 +678,39 @@ func (s *masterService) AssignUserToEstate(ctx context.Context, req *models.Assi
 		return nil, models.NewMasterDataError(models.ErrCodeNotFound, "user not found", "user_id")
 	}
 	
-	// Only managers can be assigned to estates
-	if user.Role != generated.UserRoleManager {
-		return nil, models.NewMasterDataError(models.ErrCodeInvalidInput, "only managers can be assigned to estates", "user_id")
+	// Allow Manager, ASISTEN, and MANDOR to be assigned to estates
+	allowedRoles := []generated.UserRole{
+		generated.UserRoleManager,
+		generated.UserRoleAsisten,
+		generated.UserRoleMandor,
+	}
+	if err := s.ValidateUserRole(user.Role, allowedRoles); err != nil {
+		return nil, models.NewMasterDataError(models.ErrCodeInvalidInput, "only managers, asisten, or mandor can be assigned to estates", "user_id")
+	}
+	
+	// MANDATORY DIVISION CHECK for ASISTEN and MANDOR
+	if user.Role == generated.UserRoleAsisten || user.Role == generated.UserRoleMandor {
+		divisionAssignments, err := s.repo.GetUserDivisionAssignments(ctx, req.UserID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to check division assignments: %w", err)
+		}
+		
+		// Check if user has at least 1 active division assignment
+		hasActiveDivision := false
+		for _, assignment := range divisionAssignments {
+			if assignment.IsActive {
+				hasActiveDivision = true
+				break
+			}
+		}
+		
+		if !hasActiveDivision {
+			return nil, models.NewMasterDataError(
+				models.ErrCodeBusinessRuleViolation, 
+				"ASISTEN and MANDOR must have at least one active division assignment before estate assignment", 
+				"user_id",
+			)
+		}
 	}
 	
 	// Check for existing active assignment
@@ -1072,6 +1102,59 @@ func (s *masterService) GetMasterDataStatistics(ctx context.Context, userID stri
 	}
 	
 	return s.repo.GetMasterDataStatistics(ctx, companyID)
+}
+
+// ValidateCompleteAssignments validates that ASISTEN and MANDOR have both division and estate assignments
+func (s *masterService) ValidateCompleteAssignments(ctx context.Context, userID string, role generated.UserRole) error {
+	if role != generated.UserRoleAsisten && role != generated.UserRoleMandor {
+		return nil // Only validate for ASISTEN and MANDOR
+	}
+	
+	// Check division assignments
+	divisionAssignments, err := s.repo.GetUserDivisionAssignments(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("failed to check division assignments: %w", err)
+	}
+	
+	hasActiveDivision := false
+	for _, assignment := range divisionAssignments {
+		if assignment.IsActive {
+			hasActiveDivision = true
+			break
+		}
+	}
+	
+	if !hasActiveDivision {
+		return models.NewMasterDataError(
+			models.ErrCodeBusinessRuleViolation,
+			fmt.Sprintf("%s must have at least one active division assignment", role),
+			"user_id",
+		)
+	}
+	
+	// Check estate assignments
+	estateAssignments, err := s.repo.GetUserEstateAssignments(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("failed to check estate assignments: %w", err)
+	}
+	
+	hasActiveEstate := false
+	for _, assignment := range estateAssignments {
+		if assignment.IsActive {
+			hasActiveEstate = true
+			break
+		}
+	}
+	
+	if !hasActiveEstate {
+		return models.NewMasterDataError(
+			models.ErrCodeBusinessRuleViolation,
+			fmt.Sprintf("%s must have at least one active estate assignment", role),
+			"user_id",
+		)
+	}
+	
+	return nil
 }
 
 // Helper function to get user by ID

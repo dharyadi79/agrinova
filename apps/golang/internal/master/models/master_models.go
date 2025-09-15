@@ -193,6 +193,7 @@ const (
 	ErrCodeAssignmentConflict  = "ASSIGNMENT_CONFLICT"
 	ErrCodeInactiveEntity      = "INACTIVE_ENTITY"
 	ErrCodeDependencyExists    = "DEPENDENCY_EXISTS"
+	ErrCodeBusinessRuleViolation = "BUSINESS_RULE_VIOLATION"
 )
 
 // NewMasterDataError creates a new master data error

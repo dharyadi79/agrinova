@@ -185,6 +185,8 @@ type Block struct {
 	LuasHa         *float64         `json:"luasHa,omitempty"`
 	JenisTanaman   *string          `json:"jenisTanaman,omitempty"`
 	TahunTanam     *int32           `json:"tahunTanam,omitempty"`
+	TphLokasi      *string          `json:"tphLokasi,omitempty"`
+	TphKoordinat   *string          `json:"tphKoordinat,omitempty"`
 	DivisionID     string           `json:"divisionId"`
 	Division       *Division        `json:"division"`
 	HarvestRecords []*HarvestRecord `json:"harvestRecords"`
@@ -293,6 +295,8 @@ type CreateBlockInput struct {
 	LuasHa       *float64 `json:"luasHa,omitempty"`
 	JenisTanaman *string  `json:"jenisTanaman,omitempty"`
 	TahunTanam   *int32   `json:"tahunTanam,omitempty"`
+	TphLokasi    *string  `json:"tphLokasi,omitempty"`
+	TphKoordinat *string  `json:"tphKoordinat,omitempty"`
 	DivisionID   string   `json:"divisionId"`
 }
 
@@ -400,13 +404,24 @@ type CreatePupukUsageInput struct {
 	HargaPerKg        float64 `json:"hargaPerKg"`
 }
 
+// CreateUserInput represents the input for creating a new user with comprehensive validation.
 type CreateUserInput struct {
-	Username  string   `json:"username"`
-	Nama      string   `json:"nama"`
-	Email     *string  `json:"email,omitempty"`
-	Role      UserRole `json:"role"`
-	CompanyID string   `json:"companyId"`
-	Password  string   `json:"password"`
+	// Unique username for authentication
+	Username string `json:"username"`
+	// Display name of the user
+	Nama string `json:"nama"`
+	// Optional email address for notifications
+	Email *string `json:"email,omitempty"`
+	// Optional phone number
+	NoTelpon *string `json:"noTelpon,omitempty"`
+	// Role defining user permissions and access level
+	Role UserRole `json:"role"`
+	// Company identifier this user belongs to
+	CompanyID string `json:"companyId"`
+	// Initial password for the user
+	Password string `json:"password"`
+	// Whether the user account should be active immediately
+	IsActive *bool `json:"isActive,omitempty"`
 }
 
 // CrossCompanyMetrics represents area manager cross-company metrics.
@@ -936,6 +951,22 @@ type PKSRecord struct {
 	UpdatedAt       time.Time      `json:"updatedAt"`
 }
 
+// PageInfo provides pagination information for list queries.
+type PageInfo struct {
+	// Starting cursor for the current page
+	StartCursor *string `json:"startCursor,omitempty"`
+	// Ending cursor for the current page
+	EndCursor *string `json:"endCursor,omitempty"`
+	// Whether there are more pages available
+	HasNextPage bool `json:"hasNextPage"`
+	// Whether there are previous pages available
+	HasPreviousPage bool `json:"hasPreviousPage"`
+	// Current page number
+	CurrentPage int32 `json:"currentPage"`
+	// Total number of pages
+	TotalPages int32 `json:"totalPages"`
+}
+
 // PerawatanRecord represents maintenance activities on plantation blocks.
 type PerawatanRecord struct {
 	ID                 string          `json:"id"`
@@ -1158,6 +1189,18 @@ type RejectHarvestInput struct {
 	RejectedReason string `json:"rejectedReason"`
 }
 
+// ResetPasswordInput represents the input for resetting a user's password.
+type ResetPasswordInput struct {
+	// User ID whose password should be reset
+	UserID string `json:"userId"`
+	// New temporary password
+	NewPassword string `json:"newPassword"`
+	// Whether to require password change on next login
+	RequirePasswordChange *bool `json:"requirePasswordChange,omitempty"`
+	// Whether to logout from all devices
+	LogoutOtherDevices *bool `json:"logoutOtherDevices,omitempty"`
+}
+
 // RoleAccessCheck represents the result of a role access check.
 type RoleAccessCheck struct {
 	// Whether the requester can access the target role
@@ -1352,6 +1395,8 @@ type UpdateBlockInput struct {
 	LuasHa       *float64 `json:"luasHa,omitempty"`
 	JenisTanaman *string  `json:"jenisTanaman,omitempty"`
 	TahunTanam   *int32   `json:"tahunTanam,omitempty"`
+	TphLokasi    *string  `json:"tphLokasi,omitempty"`
+	TphKoordinat *string  `json:"tphKoordinat,omitempty"`
 }
 
 type UpdateCompanyInput struct {
@@ -1410,13 +1455,24 @@ type UpdatePerawatanRecordInput struct {
 	Status             *StatusPerawatan `json:"status,omitempty"`
 }
 
+// UpdateUserInput represents the input for updating an existing user.
 type UpdateUserInput struct {
-	ID        string    `json:"id"`
-	Username  *string   `json:"username,omitempty"`
-	Nama      *string   `json:"nama,omitempty"`
-	Email     *string   `json:"email,omitempty"`
-	Role      *UserRole `json:"role,omitempty"`
-	CompanyID *string   `json:"companyId,omitempty"`
+	// User ID to update
+	ID string `json:"id"`
+	// New username (must be unique)
+	Username *string `json:"username,omitempty"`
+	// New display name
+	Nama *string `json:"nama,omitempty"`
+	// New email address
+	Email *string `json:"email,omitempty"`
+	// New phone number
+	NoTelpon *string `json:"noTelpon,omitempty"`
+	// New role (requires proper authorization)
+	Role *UserRole `json:"role,omitempty"`
+	// New company assignment
+	CompanyID *string `json:"companyId,omitempty"`
+	// Whether the user account should be active
+	IsActive *bool `json:"isActive,omitempty"`
 }
 
 // Input for using QR tokens.
@@ -1515,6 +1571,40 @@ type UserEstateAssignment struct {
 	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
+// UserListResponse represents a paginated list of users with metadata.
+type UserListResponse struct {
+	// List of users
+	Users []*User `json:"users"`
+	// Total number of users matching the criteria
+	TotalCount int32 `json:"totalCount"`
+	// Whether there are more users to fetch
+	HasNextPage bool `json:"hasNextPage"`
+	// Current page information
+	PageInfo *PageInfo `json:"pageInfo"`
+}
+
+// UserMutationResponse represents the response from user mutation operations.
+type UserMutationResponse struct {
+	// Whether the operation was successful
+	Success bool `json:"success"`
+	// Result message
+	Message string `json:"message"`
+	// User data (when operation is successful)
+	User *User `json:"user,omitempty"`
+	// List of validation errors (when operation fails)
+	Errors []*ValidationError `json:"errors,omitempty"`
+}
+
+// ValidationError represents a validation error for user input.
+type ValidationError struct {
+	// Field that has the validation error
+	Field string `json:"field"`
+	// Error message
+	Message string `json:"message"`
+	// Error code for programmatic handling
+	Code *string `json:"code,omitempty"`
+}
+
 // WebLoginInput represents simplified input for web authentication with cookie support.
 // Automatically handles session creation and cookie management for web browsers.
 type WebLoginInput struct {
@@ -1529,12 +1619,14 @@ type WebLoginInput struct {
 type WebLoginPayload struct {
 	// Whether the login was successful
 	Success bool `json:"success"`
-	// Authenticated user information
-	User *User `json:"user"`
-	// Companies accessible to this user with full details
+	// Authenticated user information (null when authentication fails)
+	User *User `json:"user,omitempty"`
+	// Companies accessible to this user with full details (empty when authentication fails)
 	Companies []*Company `json:"companies"`
-	// Session ID for tracking (internal use)
-	SessionID string `json:"sessionId"`
+	// User assignments for role-based access control (null when authentication fails or not needed)
+	Assignments *UserAssignments `json:"assignments,omitempty"`
+	// Session ID for tracking (null when authentication fails)
+	SessionID *string `json:"sessionId,omitempty"`
 	// Message describing the login result
 	Message string `json:"message"`
 }

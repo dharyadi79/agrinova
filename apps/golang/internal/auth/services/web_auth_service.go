@@ -9,6 +9,7 @@ import (
 
 	"agrinovagraphql/server/internal/auth/models"
 	"agrinovagraphql/server/internal/graphql/generated"
+	masterModels "agrinovagraphql/server/internal/master/models"
 	masterServices "agrinovagraphql/server/internal/master/services"
 
 	"gorm.io/gorm"
@@ -48,8 +49,11 @@ func (s *WebAuthService) WebLogin(ctx context.Context, input generated.WebLoginI
 	if err := query.Preload("Company").First(&user).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return &generated.WebLoginPayload{
-				Success: false,
-				Message: "Invalid credentials",
+				Success:   false,
+				User:      nil,
+				Companies: []*generated.Company{},
+				SessionID: nil,
+				Message:   "Invalid credentials",
 			}, nil
 		}
 		return nil, fmt.Errorf("database error: %w", err)
@@ -68,24 +72,33 @@ func (s *WebAuthService) WebLogin(ctx context.Context, input generated.WebLoginI
 	isValid, err := s.passwordService.VerifyPassword(input.Password, userWithPassword.PasswordHash)
 	if err != nil || !isValid {
 		return &generated.WebLoginPayload{
-			Success: false,
-			Message: "Invalid credentials",
+			Success:   false,
+			User:      nil,
+			Companies: []*generated.Company{},
+			SessionID: nil,
+			Message:   "Invalid credentials",
 		}, nil
 	}
 
 	// Check if user is active
 	if !user.IsActive {
 		return &generated.WebLoginPayload{
-			Success: false,
-			Message: "User account is inactive",
+			Success:   false,
+			User:      nil,
+			Companies: []*generated.Company{},
+			SessionID: nil,
+			Message:   "User account is inactive",
 		}, nil
 	}
 
 	// Check if user has web access
 	if !s.hasWebAccess(user.Role) {
 		return &generated.WebLoginPayload{
-			Success: false,
-			Message: "Web access not authorized for this role",
+			Success:   false,
+			User:      nil,
+			Companies: []*generated.Company{},
+			SessionID: nil,
+			Message:   "Web access not authorized for this role",
 		}, nil
 	}
 
@@ -104,12 +117,22 @@ func (s *WebAuthService) WebLogin(ctx context.Context, input generated.WebLoginI
 		return nil, fmt.Errorf("failed to get user companies: %w", err)
 	}
 
+	// Get user assignments for roles that need them
+	var assignments *generated.UserAssignments
+	if s.needsAssignments(user.Role) {
+		userAssignments, err := s.masterService.GetUserAssignments(ctx, user.ID)
+		if err == nil {
+			assignments = s.convertToGraphQLAssignments(userAssignments)
+		}
+	}
+
 	return &generated.WebLoginPayload{
-		Success:   true,
-		User:      s.convertUserToGraphQL(&user),
-		Companies: companies,
-		SessionID: sessionResult.SessionID,
-		Message:   "Login successful",
+		Success:     true,
+		User:        s.convertUserToGraphQL(&user),
+		Companies:   companies,
+		Assignments: assignments,
+		SessionID:   &sessionResult.SessionID,
+		Message:     "Login successful",
 	}, nil
 }
 
@@ -139,12 +162,22 @@ func (s *WebAuthService) GetCurrentUser(ctx context.Context, r *http.Request) (*
 		return nil, fmt.Errorf("failed to get user companies: %w", err)
 	}
 
+	// Get user assignments for roles that need them
+	var assignments *generated.UserAssignments
+	if s.needsAssignments(user.Role) {
+		userAssignments, err := s.masterService.GetUserAssignments(ctx, user.ID)
+		if err == nil {
+			assignments = s.convertToGraphQLAssignments(userAssignments)
+		}
+	}
+
 	return &generated.WebLoginPayload{
-		Success:   true,
-		User:      user,
-		Companies: companies,
-		SessionID: session.ID,
-		Message:   "Current user retrieved successfully",
+		Success:     true,
+		User:        user,
+		Companies:   companies,
+		Assignments: assignments,
+		SessionID:   &session.ID,
+		Message:     "Current user retrieved successfully",
 	}, nil
 }
 
@@ -186,12 +219,22 @@ func (s *WebAuthService) RefreshWebSession(ctx context.Context, w http.ResponseW
 		return nil, fmt.Errorf("failed to get user companies: %w", err)
 	}
 
+	// Get user assignments for roles that need them
+	var assignments *generated.UserAssignments
+	if s.needsAssignments(user.Role) {
+		userAssignments, err := s.masterService.GetUserAssignments(ctx, user.ID)
+		if err == nil {
+			assignments = s.convertToGraphQLAssignments(userAssignments)
+		}
+	}
+
 	return &generated.WebLoginPayload{
-		Success:   true,
-		User:      s.convertUserToGraphQL(&user),
-		Companies: companies,
-		SessionID: sessionResult.SessionID,
-		Message:   "Session refreshed successfully",
+		Success:     true,
+		User:        s.convertUserToGraphQL(&user),
+		Companies:   companies,
+		Assignments: assignments,
+		SessionID:   &sessionResult.SessionID,
+		Message:     "Session refreshed successfully",
 	}, nil
 }
 
@@ -205,6 +248,7 @@ func (s *WebAuthService) hasWebAccess(role generated.UserRole) bool {
 		generated.UserRoleAreaManager,
 		generated.UserRoleManager,
 		generated.UserRoleAsisten,
+		generated.UserRoleMandor,
 		generated.UserRoleSatpam:
 		return true
 	default:
@@ -232,6 +276,7 @@ func (s *WebAuthService) getUserCompanies(ctx context.Context, user *generated.U
 	case generated.UserRoleCompanyAdmin,
 		generated.UserRoleManager,
 		generated.UserRoleAsisten,
+		generated.UserRoleMandor,
 		generated.UserRoleSatpam:
 		// These roles have access to their own company
 		if user.Company != nil {
@@ -343,4 +388,52 @@ func (s *WebAuthService) ValidateIdentifier(identifier string) (isEmail bool, er
 	}
 
 	return false, nil
+}
+
+// needsAssignments checks if the user role requires assignment data in login response
+func (s *WebAuthService) needsAssignments(role generated.UserRole) bool {
+	switch role {
+	case generated.UserRoleManager,      // Estate assignments
+		 generated.UserRoleAsisten,      // Division + Estate assignments (both mandatory)
+		 generated.UserRoleMandor,       // Division + Estate assignments (both mandatory)
+		 generated.UserRoleAreaManager:  // Company assignments
+		return true
+	case generated.UserRoleSatpam,       // Company-based access only
+		 generated.UserRoleCompanyAdmin, // Company-based access only
+		 generated.UserRoleSuperAdmin:   // System-wide access
+		return false
+	default:
+		return false
+	}
+}
+
+// convertToGraphQLAssignments converts master service assignments to GraphQL format
+func (s *WebAuthService) convertToGraphQLAssignments(assignments *masterModels.UserAssignmentsResponse) *generated.UserAssignments {
+	if assignments == nil {
+		return nil
+	}
+
+	// Convert estates to pointers
+	estates := make([]*generated.Estate, len(assignments.Estates))
+	for i, estate := range assignments.Estates {
+		estates[i] = &estate
+	}
+
+	// Convert divisions to pointers
+	divisions := make([]*generated.Division, len(assignments.Divisions))
+	for i, division := range assignments.Divisions {
+		divisions[i] = &division
+	}
+
+	// Convert companies to pointers
+	companies := make([]*generated.Company, len(assignments.Companies))
+	for i, company := range assignments.Companies {
+		companies[i] = &company
+	}
+
+	return &generated.UserAssignments{
+		Estates:   estates,
+		Divisions: divisions,
+		Companies: companies,
+	}
 }

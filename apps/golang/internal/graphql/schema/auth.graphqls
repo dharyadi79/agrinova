@@ -36,12 +36,14 @@ Contains user information and company assignments for web dashboard.
 type WebLoginPayload {
   "Whether the login was successful"
   success: Boolean!
-  "Authenticated user information"
-  user: User!
-  "Companies accessible to this user with full details"
+  "Authenticated user information (null when authentication fails)"
+  user: User
+  "Companies accessible to this user with full details (empty when authentication fails)"
   companies: [Company!]!
-  "Session ID for tracking (internal use)"
-  sessionId: String!
+  "User assignments for role-based access control (null when authentication fails or not needed)"
+  assignments: UserAssignments
+  "Session ID for tracking (null when authentication fails)"
+  sessionId: String
   "Message describing the login result"
   message: String!
 }
@@ -221,22 +223,62 @@ type DeviceInfo {
   deviceLanguage: String
 }
 
+"""
+CreateUserInput represents the input for creating a new user with comprehensive validation.
+"""
 input CreateUserInput {
+  "Unique username for authentication"
   username: String!
+  "Display name of the user"
   nama: String!
+  "Optional email address for notifications"
   email: String
+  "Optional phone number"
+  noTelpon: String
+  "Role defining user permissions and access level"
   role: UserRole!
+  "Company identifier this user belongs to"
   companyId: String!
+  "Initial password for the user"
   password: String!
+  "Whether the user account should be active immediately"
+  isActive: Boolean = true
 }
 
+"""
+UpdateUserInput represents the input for updating an existing user.
+"""
 input UpdateUserInput {
+  "User ID to update"
   id: ID!
+  "New username (must be unique)"
   username: String
+  "New display name"
   nama: String
+  "New email address"
   email: String
+  "New phone number"
+  noTelpon: String
+  "New role (requires proper authorization)"
   role: UserRole
+  "New company assignment"
   companyId: String
+  "Whether the user account should be active"
+  isActive: Boolean
+}
+
+"""
+ResetPasswordInput represents the input for resetting a user's password.
+"""
+input ResetPasswordInput {
+  "User ID whose password should be reset"
+  userId: ID!
+  "New temporary password"
+  newPassword: String!
+  "Whether to require password change on next login"
+  requirePasswordChange: Boolean = true
+  "Whether to logout from all devices"
+  logoutOtherDevices: Boolean = true
 }
 
 # Auth-specific queries
@@ -250,10 +292,27 @@ extend type Query {
   myDevices: [Device!]!
   
   # User Management Queries
-  "Retrieve all users in the system"
-  users: [User!]!
+  "Retrieve all users in the system with optional filtering"
+  users(
+    "Filter by company ID"
+    companyId: String
+    "Filter by user role"
+    role: UserRole
+    "Filter by active status"
+    isActive: Boolean
+    "Search query for name or username"
+    search: String
+    "Pagination limit"
+    limit: Int
+    "Pagination offset"
+    offset: Int
+  ): UserListResponse!
   "Get a specific user by ID"
   user(id: ID!): User
+  "Get users by company with role-based access control"
+  usersByCompany(companyId: String!): [User!]!
+  "Get users by role with proper authorization"
+  usersByRole(role: UserRole!): [User!]!
   
   # Role Hierarchy Queries
   "Get information about a specific role"
@@ -298,10 +357,17 @@ extend type Mutation {
   "Unbind device and revoke access"
   unbindDevice(deviceId: ID!): Boolean!
 
-  # User mutations
-  createUser(input: CreateUserInput!): User!
-  updateUser(input: UpdateUserInput!): User!
-  deleteUser(id: ID!): Boolean!
+  # User Management Mutations
+  "Create a new user with role-based authorization"
+  createUser(input: CreateUserInput!): UserMutationResponse!
+  "Update an existing user with proper validation"
+  updateUser(input: UpdateUserInput!): UserMutationResponse!
+  "Delete a user with cascade handling"
+  deleteUser(id: ID!): UserMutationResponse!
+  "Toggle user active status"
+  toggleUserStatus(id: ID!): UserMutationResponse!
+  "Reset user password (admin only)"
+  resetUserPassword(input: ResetPasswordInput!): UserMutationResponse!
 }
 
 # =============================================================================
@@ -666,4 +732,66 @@ type GateSecuritySummary {
   securityIncidents: Int!
   "Average processing time in minutes"
   averageProcessingTime: Float!
+}
+
+# =============================================================================
+# User Management Response Types
+# =============================================================================
+
+"""
+UserListResponse represents a paginated list of users with metadata.
+"""
+type UserListResponse {
+  "List of users"
+  users: [User!]!
+  "Total number of users matching the criteria"
+  totalCount: Int!
+  "Whether there are more users to fetch"
+  hasNextPage: Boolean!
+  "Current page information"
+  pageInfo: PageInfo!
+}
+
+"""
+UserMutationResponse represents the response from user mutation operations.
+"""
+type UserMutationResponse {
+  "Whether the operation was successful"
+  success: Boolean!
+  "Result message"
+  message: String!
+  "User data (when operation is successful)"
+  user: User
+  "List of validation errors (when operation fails)"
+  errors: [ValidationError!]
+}
+
+"""
+PageInfo provides pagination information for list queries.
+"""
+type PageInfo {
+  "Starting cursor for the current page"
+  startCursor: String
+  "Ending cursor for the current page"
+  endCursor: String
+  "Whether there are more pages available"
+  hasNextPage: Boolean!
+  "Whether there are previous pages available"
+  hasPreviousPage: Boolean!
+  "Current page number"
+  currentPage: Int!
+  "Total number of pages"
+  totalPages: Int!
+}
+
+"""
+ValidationError represents a validation error for user input.
+"""
+type ValidationError {
+  "Field that has the validation error"
+  field: String!
+  "Error message"
+  message: String!
+  "Error code for programmatic handling"
+  code: String
 }
