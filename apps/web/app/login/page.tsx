@@ -8,7 +8,7 @@ import { Sprout, Shield, Clock, Users, TrendingUp, ChevronRight, LucideIcon, Sma
 
 import { LoginForm } from '@/components/auth/login-form';
 import { useAuth } from '@/hooks/use-auth';
-import { LoginFormData, DEFAULT_DASHBOARD_PATHS } from '@/types/auth';
+import { LoginFormData, DEFAULT_DASHBOARD_PATH, UserRole } from '@/types/auth';
 import { PermissionManager } from '@/lib/auth/permissions';
 import cookieAuthService from '@/lib/auth/cookie-auth-service';
 import SplashCursor from '@/components/animations/splash-cursor';
@@ -77,11 +77,10 @@ function LoginPageContent() {
   const searchParams = useSearchParams();
   const { login, isAuthenticated, user } = useAuth();
   const [loading, setLoading] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
   const shouldReduceMotion = useReducedMotion();
 
-  const redirectPath = searchParams.get('redirect') || null;
-  const usernameParam = searchParams.get('username') || null;
+  const redirectPath = searchParams?.get('redirect') || null;
+  const usernameParam = searchParams?.get('username') || null;
 
   // Redirect if already authenticated
   React.useEffect(() => {
@@ -105,7 +104,6 @@ function LoginPageContent() {
 
   const handleLogin = async (data: LoginFormData) => {
     setLoading(true);
-    setError(null);
 
     try {
       console.log('🔍 Using Cookie-based authentication');
@@ -114,11 +112,10 @@ function LoginPageContent() {
 
       console.log('🔍 Cookie Login response:', response);
       console.log('🔍 User data:', response.data?.user);
-      console.log('🔍 User name:', response.data?.user?.name);
+      console.log('🔍 User name:', response.data?.user?.nama);
 
       if (response.success && response.data) {
-        const userName = response.data.user?.name || response.data.user?.username || response.data.user?.email || 'User';
-        // Toast already handled by cookie service
+        const userName = response.data.user?.nama || response.data.user?.username || response.data.user?.email || 'User';
         
         // Enhanced debugging with cookie response validation
         console.log('🔍 [Cookie Login] API Response details:', {
@@ -135,7 +132,7 @@ function LoginPageContent() {
         const userRole = response.data?.user?.role;
         // Handle case-insensitive role matching (GraphQL API returns uppercase, frontend expects lowercase)
         const normalizedRole = userRole ? userRole.toLowerCase() as UserRole : null;
-        const roleBasedPath = normalizedRole ? DEFAULT_DASHBOARD_PATHS[normalizedRole] : null;
+        const roleBasedPath = DEFAULT_DASHBOARD_PATH;
         const targetPath = redirectPath || roleBasedPath || '/dashboard';
         
         // Additional safety check to ensure targetPath is a valid string
@@ -155,13 +152,14 @@ function LoginPageContent() {
         
         router.push(safePath);
       } else {
-        setError(response.message || 'Login gagal. Periksa kredensial Anda.');
-        if (response.errors) {
-          Object.entries(response.errors).forEach(([field, errors]) => {
-            errors.forEach((error) => toast.error(error));
-          });
-        }
-        // Toast already handled by cookie service
+        // Login failed - throw error so LoginForm can handle it properly
+        const errorMessage = response.message || 'Login gagal. Periksa kredensial Anda.';
+        
+        // Don't set error state here to avoid duplicate error display
+        // LoginForm will handle all error display including toast notifications
+        
+        // Throw error to let LoginForm handle error display
+        throw new Error(errorMessage);
       }
     } catch (error: any) {
       console.error('Cookie Login error:', error);
@@ -174,8 +172,11 @@ function LoginPageContent() {
         return;
       }
       
-      setError(error.message || 'Terjadi kesalahan. Silakan coba lagi.');
-      toast.error(error.message || 'Terjadi kesalahan. Silakan coba lagi.');
+      // For login failures, don't set error state or show notifications here 
+      // LoginForm will handle all error display including toast notifications
+      
+      // Re-throw error so LoginForm can handle it properly  
+      throw error;
     } finally {
       setLoading(false);
     }
@@ -187,10 +188,9 @@ function LoginPageContent() {
 
   const handleQRLogin = async (data: any) => {
     setLoading(true);
-    setError(null);
 
     try {
-      toast.success(`Selamat datang via QR, ${data.user.name}!`);
+      toast.success(`Selamat datang via QR, ${data.user.nama}!`);
       
       login(data);
       
@@ -198,7 +198,7 @@ function LoginPageContent() {
       const userRole = data?.user?.role;
       // Handle case-insensitive role matching (GraphQL API returns uppercase, frontend expects lowercase)
       const normalizedRole = userRole ? userRole.toLowerCase() as UserRole : null;
-      const roleBasedPath = normalizedRole ? DEFAULT_DASHBOARD_PATHS[normalizedRole] : null;
+      const roleBasedPath = DEFAULT_DASHBOARD_PATH;
       const targetPath = redirectPath || roleBasedPath || '/dashboard';
       
       // Additional safety check to ensure targetPath is a valid string
@@ -219,8 +219,7 @@ function LoginPageContent() {
       router.push(safePath);
     } catch (error) {
       console.error('QR Login error:', error);
-      setError('Terjadi kesalahan saat login dengan QR. Silakan coba lagi.');
-      toast.error('Terjadi kesalahan saat login dengan QR.');
+      toast.error('Terjadi kesalahan saat login dengan QR. Silakan coba lagi.');
     } finally {
       setLoading(false);
     }
@@ -327,17 +326,17 @@ function LoginPageContent() {
       >
         <div className="w-full max-w-7xl mx-auto">
           {/* Mobile-first responsive grid layout */}
-          <div className="flex flex-col lg:grid lg:grid-cols-2 gap-4 sm:gap-6 md:gap-8 lg:gap-16 items-start lg:items-center min-h-[calc(100vh-2rem)] sm:min-h-[calc(100vh-3rem)]">
+          <div className="flex flex-col lg:grid lg:grid-cols-2 gap-4 sm:gap-6 md:gap-8 lg:gap-16 items-start min-h-[calc(100vh-2rem)] sm:min-h-[calc(100vh-3rem)]">
             
             {/* Left Side - Brand & Value Proposition - Hidden on mobile, shown on tablet+ */}
             <motion.div 
               variants={itemVariants}
-              className="hidden md:block order-2 lg:order-1 space-y-6 sm:space-y-8 lg:space-y-12"
+              className="hidden md:block order-2 lg:order-1 space-y-6 sm:space-y-8 lg:space-y-12 flex flex-col justify-start items-start"
               role="region"
               aria-labelledby="brand-heading"
             >
               {/* Brand Header */}
-              <header className="text-center lg:text-left">
+              <header className="text-center lg:text-left mt-0">
                 <div className="flex items-center justify-center lg:justify-start gap-4 mb-6">
                   <div 
                     className="flex-shrink-0 p-3 bg-emerald-100 dark:bg-emerald-900/30 rounded-2xl"
@@ -588,14 +587,14 @@ function LoginPageContent() {
               <div className="h-0.5 w-16 bg-emerald-500 rounded-full mx-auto" aria-hidden="true"></div>
             </motion.div>
 
-            {/* Login Form Section - Mobile-first responsive */}
+            {/* Login Form Section - Mobile-first responsive with fixed height container */}
             <motion.section 
               variants={itemVariants}
-              className="order-2 lg:order-2 flex items-center justify-center w-full"
+              className="order-2 lg:order-2 flex flex-col items-center justify-start w-full"
               role="form"
               aria-labelledby="login-heading"
             >
-              <div className="w-full max-w-md mx-auto px-2 sm:px-0">
+              <div className="w-full max-w-md mx-auto px-2 sm:px-0 mt-0">
                 <motion.div
                   whileHover={shouldReduceMotion ? {} : { 
                     y: -2,
@@ -630,16 +629,18 @@ function LoginPageContent() {
                       </p>
                     </header>
 
-                    {/* Login Form - Mobile responsive padding */}
+                    {/* Login Form - Mobile responsive padding with stable container */}
                     <div className="p-4 sm:p-6 lg:p-8 pt-4 sm:pt-6">
-                      <LoginForm
-                        onSubmit={handleLogin}
-                        onQRLogin={handleQRLogin}
-                        loading={loading}
-                        error={error}
-                        onForgotPassword={handleForgotPassword}
-                        defaultUsername={usernameParam || undefined}
-                      />
+                      {/* Fixed height container to prevent layout shifts */}
+                      <div className="min-h-[480px] sm:min-h-[520px] lg:min-h-[560px] flex flex-col">
+                        <LoginForm
+                          onSubmit={handleLogin}
+                          onQRLogin={handleQRLogin}
+                          loading={loading}
+                          onForgotPassword={handleForgotPassword}
+                          defaultUsername={usernameParam || undefined}
+                        />
+                      </div>
                     </div>
 
                     {/* Footer - Mobile responsive */}
