@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/jwt_models.dart';
 import '../database/enhanced_database_service.dart';
+import './device_service.dart';
 
 /// JWT-based QR Code Service for Gate Check System
 /// 
@@ -33,7 +34,8 @@ class JWTQRService {
   
   // Secret key for JWT signing (should be device-specific in production)
   late String _secretKey;
-  final Map<String, DateTime> _usedTokens = {}; // In-memory cache for used tokens
+  final Map<String, DateTime> _usedTokens = {};
+  static const int _maxUsedTokensCacheSize = 500;
   bool _initialized = false;
 
   /// Initialize JWT QR Service with device-specific secret
@@ -41,25 +43,25 @@ class JWTQRService {
     try {
       if (_initialized) return;
 
-      _logger.i('🔄 Initializing JWT QR Service...');
+      _logger.i('Initializing JWT QR Service...');
       
       // Initialize database service first (this will create tables if needed)
       await _db.database;
-      _logger.i('✅ Database service initialized');
+      _logger.i('Database service initialized');
 
       // Generate device-specific secret key
       final deviceIdentifier = deviceId ?? await _generateDeviceId();
       _secretKey = _generateSecretKey(deviceIdentifier);
-      _logger.i('✅ Secret key generated for device: ${deviceIdentifier.substring(0, 8)}...');
+      _logger.i('Secret key generated for device: ${deviceIdentifier.substring(0, 8)}...');
       
       // Clean expired used tokens on initialization
       await _cleanExpiredUsedTokens();
-      _logger.i('✅ Expired tokens cleaned');
+      _logger.i('Expired tokens cleaned');
       
       _initialized = true;
-      _logger.i('🎉 JWT QR Service initialized successfully');
+      _logger.i('JWT QR Service initialized successfully');
     } catch (e) {
-      _logger.e('❌ Error initializing JWT QR Service', error: e);
+      _logger.e('Error initializing JWT QR Service', error: e);
       rethrow;
     }
   }
@@ -69,11 +71,9 @@ class JWTQRService {
     required String guestId,
     required String name,
     required String vehiclePlate,
-    required String purpose,
     required String cargoType,
     required String generationIntent, // NEW: 'ENTRY' or 'EXIT'
-    int? cargoQty,
-    String? unit,
+    String? cargoVolume, // "Seperempat", "Setengah", "Penuh"
     String? vehicleType,
     String? destination,
     String? cargoOwner,
@@ -109,10 +109,8 @@ class JWTQRService {
         'guest_id': guestId,
         'name': name,
         'vehicle_plate': vehiclePlate,
-        'purpose': purpose,
         'cargo_type': cargoType,
-        'cargo_qty': cargoQty,
-        'unit': unit,
+        'cargo_volume': cargoVolume, // "Seperempat", "Setengah", "Penuh"
         'vehicle_type': vehicleType,
         'destination': destination,
         'cargo_owner': cargoOwner,
@@ -142,14 +140,14 @@ class JWTQRService {
 
       final token = '$encodedHeader.$encodedPayload.$encodedSignature';
       
-      _logger.i('🎯 Generated JWT token for guest: $name ($vehiclePlate)');
-      _logger.d('🔍 Token JTI: ${payload['jti']}');
-      _logger.d('🔍 Token length: ${token.length} characters');
+      _logger.i('Generated JWT token for guest: $name ($vehiclePlate)');
+      _logger.d('Token JTI: ${payload['jti']}');
+      _logger.d('Token length: ${token.length} characters');
 
       // Store token metadata in database for offline validation
-      _logger.i('💾 Storing token metadata to database...');
+      _logger.i('Storing token metadata to database...');
       await _storeTokenMetadata(payload['jti'] as String, payload, exp);
-      _logger.i('✅ Token metadata storage completed');
+      _logger.i('Token metadata storage completed');
 
       return token;
     } catch (e) {
@@ -208,27 +206,20 @@ class JWTQRService {
       final exp = DateTime.fromMillisecondsSinceEpoch(payload['exp'] * 1000);
       
       try {
-        await _db.insert('used_tokens', {
-          'jti': jti,
-          'used_at': DateTime.now().millisecondsSinceEpoch,
-          'expires_at': exp.millisecondsSinceEpoch,
+        final now = DateTime.now().millisecondsSinceEpoch;
+        await _db.insert('gate_qr_validations', {
+          'token_id': jti,
+          'validated_at': now,
+          'scan_intent': phase,
+          'generation_intent': payload['generation_intent'] ?? 'ENTRY',
           'sync_status': 'PENDING',
-          'usage_metadata': jsonEncode({
-            'phase': phase,
-            'device_id': await _generateDeviceId(),
-            'vehicle_plate': payload['vehicle_plate'],
-            'timestamp': DateTime.now().toIso8601String(),
-          })
+          'scanner_device_id': 'local_device',
+          'validated_by': 'system',
+          'created_at': now,
         });
       } catch (e) {
-        // Fallback for old database schema without usage_metadata column
-        _logger.w('Failed to insert with usage_metadata, trying without: $e');
-        await _db.insert('used_tokens', {
-          'jti': jti,
-          'used_at': DateTime.now().millisecondsSinceEpoch,
-          'expires_at': exp.millisecondsSinceEpoch,
-          'sync_status': 'PENDING',
-        });
+        // Fallback
+        _logger.w('Failed to insert validation: $e');
       }
       
       _logger.d('Token phase marked as used: $jti ($phase)');
@@ -308,10 +299,8 @@ class JWTQRService {
         'guest_id': payload['guest_id'],
         'name': payload['name'],
         'vehicle_plate': payload['vehicle_plate'],
-        'purpose': payload['purpose'],
         'cargo_type': payload['cargo_type'],
-        'cargo_qty': payload['cargo_qty'],
-        'unit': payload['unit'],
+        'cargo_volume': payload['cargo_volume'], // "Seperempat", "Setengah", "Penuh"
         'vehicle_type': payload['vehicle_type'],
         'destination': payload['destination'],
         'cargo_owner': payload['cargo_owner'],
@@ -348,51 +337,280 @@ class JWTQRService {
     return jsonEncode(qrData);
   }
 
-  /// Parse QR code data and extract JWT token with scan validation info
-  Future<QRParseResult> parseQRData(String qrData) async {
+  /// Generate compact QR code data for thermal printing
+  /// CHANGED: Now uses FULL TOKEN to support offline cross-device scanning
+  String generatePrintableQRData(String token) {
+    // For offline cross-device support, we must use the full token
+    // so that the scanner device can validate it without needing
+    // to look up the reference in a database (which it might not have synced)
+    return generateQRData(token);
+  }
+
+  /// Parse QR data that uses reference ID (for printed QR codes)
+  Future<QRParseResult> parseReferenceQRData(String qrData) async {
     try {
       final data = jsonDecode(qrData);
       
       if (data['type'] != 'GUEST_ACCESS') {
         return QRParseResult.invalid('Tipe kode QR tidak valid');
       }
-
+      
       if (data['issuer'] != _issuer) {
         return QRParseResult.invalid('Kode QR dari penerbit tidak dikenal');
       }
-
-      final token = data['token'] as String?;
-      if (token == null || token.isEmpty) {
-        return QRParseResult.invalid('Tidak ada token dalam kode QR');
-      }
-
-      // Validate the basic token structure and signature
-      final validationResult = await validateToken(token);
-      if (!validationResult.isValid) {
-        return QRParseResult.invalid(validationResult.error!);
-      }
-
-      // Extract additional token payload information for scan validation
-      final payload = _parseTokenPayload(token);
       
-      // Merge basic validation data with payload info including allowed_scan
-      final enhancedData = {
-        ...validationResult.data!,
-        'allowed_scan': payload['allowed_scan'],
-        'generation_intent': payload['generation_intent'],
-        'current_status': payload['current_status'],
-        'guest_id': payload['guest_id'],
-        'name': payload['name'],
-        'vehicle_plate': payload['vehicle_plate'],
-        'purpose': payload['purpose'],
-        'cargo_type': payload['cargo_type'],
-        'jti': payload['jti'],
+      // Check if this is a reference-based QR (printed) or full token QR (screen)
+      final ref = data['ref'] as String?;
+      final token = data['token'] as String?;
+      
+      if (ref != null) {
+        // This is a printed QR with reference - lookup token from database
+        final tokenData = await _lookupTokenByJti(ref);
+        if (tokenData == null) {
+          return QRParseResult.invalid('Token tidak ditemukan di database');
+        }
+        
+        // Return the full token data from database
+        return QRParseResult.valid(ref, tokenData);
+      } else if (token != null) {
+        // This is a full token QR - use normal parsing
+        return parseQRData(qrData);
+      } else {
+        return QRParseResult.invalid('Kode QR tidak memiliki data yang valid');
+      }
+    } catch (e) {
+      _logger.e('Error parsing reference QR data', error: e);
+      return QRParseResult.invalid('Gagal mengurai kode QR');
+    }
+  }
+
+  /// Lookup token data by JTI from database
+  Future<Map<String, dynamic>?> _lookupTokenByJti(String jti) async {
+    try {
+      await _ensureInitialized();
+      
+      final result = await _db.query(
+        'gate_qr_tokens',
+        where: 'token_id = ?',
+        whereArgs: [jti],
+        limit: 1,
+      );
+      
+      if (result.isEmpty) {
+        _logger.w('Token not found for JTI: $jti');
+        return null;
+      }
+      
+      final tokenRecord = result.first;
+      final tokenDataString = tokenRecord['token_data'] as String?;
+      
+      if (tokenDataString == null) {
+        _logger.w('Token data is null for JTI: $jti');
+        return null;
+      }
+      
+      final tokenData = jsonDecode(tokenDataString) as Map<String, dynamic>;
+      
+      // Check expiration
+      final expiresAt = tokenRecord['expires_at'] as int?;
+      if (expiresAt != null && DateTime.now().millisecondsSinceEpoch > expiresAt) {
+        _logger.w('Token expired for JTI: $jti');
+        return null;
+      }
+      
+      // Return enhanced data similar to parseQRData
+      return {
+        'guest_id': tokenData['guest_id'],
+        'name': tokenData['name'],
+        'vehicle_plate': tokenData['vehicle_plate'],
+        'cargo_type': tokenData['cargo_type'],
+        'cargo_volume': tokenData['cargo_volume'], // "Seperempat", "Setengah", "Penuh"
+        'vehicle_type': tokenData['vehicle_type'],
+        'destination': tokenData['destination'],
+        'cargo_owner': tokenData['cargo_owner'],
+        'estimated_weight': tokenData['estimated_weight'],
+        'do_number': tokenData['do_number'],
+        'notes': tokenData['notes'],
+        'created_by': tokenData['created_by'],
+        'jti': jti,
+        'allowed_scan': tokenData['allowed_scan'],
+        'generation_intent': tokenData['generation_intent'],
+        'current_status': tokenRecord['status'],
+        'expires_at': expiresAt != null ? DateTime.fromMillisecondsSinceEpoch(expiresAt) : null,
+      };
+    } catch (e) {
+      _logger.e('Error looking up token by JTI', error: e);
+      return null;
+    }
+  }
+
+  /// Normalize JWT payload that may use minified (server) or full (local) claim keys.
+  /// Returns a map with standard long key names for consistent downstream usage.
+  Map<String, dynamic> _normalizePayloadKeys(Map<String, dynamic> payload) {
+    return {
+      'name': payload['name'] ?? payload['n'] ?? '',
+      'vehicle_plate': payload['vehicle_plate'] ?? payload['p'] ?? '',
+      'vehicle_type': payload['vehicle_type'] ?? payload['vt'],
+      'guest_id': payload['guest_id'] ?? payload['sub'] ?? payload['g'] ?? '',
+      'jti': payload['jti'] ?? payload['j'] ?? '',
+      'generation_intent': payload['generation_intent'] ?? payload['i'],
+      'allowed_scan': payload['allowed_scan'] ?? payload['a'],
+      'current_status': payload['current_status'] ?? 'UNUSED',
+      'cargo_type': payload['cargo_type'],
+      'cargo_volume': payload['cargo_volume'],
+      'destination': payload['destination'],
+      'cargo_owner': payload['cargo_owner'],
+      'estimated_weight': payload['estimated_weight'],
+      'do_number': payload['do_number'],
+      'notes': payload['notes'],
+      'created_by': payload['created_by'],
+      'device_id': payload['device_id'] ?? payload['d'],
+      'company_id': payload['company_id'] ?? payload['c'],
+      'entry_time_unix': payload['et'],
+    };
+  }
+
+  /// Try to parse a raw JWT string (server-generated QR codes).
+  /// Returns null if the string is not a valid JWT.
+  Future<QRParseResult?> _tryParseRawJWT(String qrData) async {
+    // Quick check: JWT has exactly 3 dot-separated parts
+    final parts = qrData.split('.');
+    if (parts.length != 3) return null;
+
+    try {
+      final payload = _parseTokenPayload(qrData);
+      final normalized = _normalizePayloadKeys(payload);
+
+      // Must have at least a vehicle plate or name to be a valid guest QR
+      if ((normalized['vehicle_plate'] as String).isEmpty &&
+          (normalized['name'] as String).isEmpty) {
+        return null;
+      }
+
+      _logger.i('Parsed raw JWT (server-generated QR) successfully');
+
+      // Build guest data with normalized keys
+      final guestData = {
+        ...normalized,
+        'issued_at': payload['iat'] != null
+            ? DateTime.fromMillisecondsSinceEpoch((payload['iat'] as num).toInt() * 1000)
+            : null,
+        'expires_at': payload['exp'] != null
+            ? DateTime.fromMillisecondsSinceEpoch((payload['exp'] as num).toInt() * 1000)
+            : null,
       };
 
-      _logger.d('QR parsed successfully with scan info: allowed_scan=${payload['allowed_scan']}, generation_intent=${payload['generation_intent']}');
-      
-      return QRParseResult.valid(token, enhancedData);
+      return QRParseResult.valid(qrData, guestData);
     } catch (e) {
+      _logger.d('Not a valid raw JWT: $e');
+      return null;
+    }
+  }
+
+  /// Parse QR code data and extract JWT token or Employee data with scan validation info
+  Future<QRParseResult> parseQRData(String qrData) async {
+    try {
+      final data = jsonDecode(qrData);
+
+      // Handle GUEST_ACCESS
+      if (data['type'] == 'GUEST_ACCESS') {
+        if (data['issuer'] != _issuer) {
+          return QRParseResult.invalid('Kode QR dari penerbit tidak dikenal');
+        }
+
+        // Check if this is a reference-based QR (from thermal print) or full token QR (from screen)
+        final ref = data['ref'] as String?;
+        final token = data['token'] as String?;
+
+        if (ref != null && ref.isNotEmpty) {
+          // This is a printed QR with JTI reference - lookup full data from database
+          _logger.d('Parsing reference-based QR with ref: $ref');
+          final tokenData = await _lookupTokenByJti(ref);
+          if (tokenData == null) {
+            return QRParseResult.invalid('Token tidak ditemukan atau sudah kadaluarsa');
+          }
+
+          _logger.d('QR ref lookup successful: name=${tokenData['name']}, plate=${tokenData['vehicle_plate']}');
+          return QRParseResult.valid(ref, tokenData);
+        } else if (token != null && token.isNotEmpty) {
+          // This is a full token QR (from screen display)
+          // Validate the basic token structure and signature
+          final validationResult = await validateToken(token);
+          if (!validationResult.isValid) {
+            // Signature mismatch is expected for server-generated tokens (different secret).
+            // Fall back to parsing the payload without signature verification.
+            _logger.d('Local signature validation failed, trying server-token fallback');
+            final serverResult = await _tryParseRawJWT(token);
+            if (serverResult != null) return serverResult;
+            return QRParseResult.invalid(validationResult.error!);
+          }
+
+          // Extract additional token payload information for scan validation
+          final payload = _parseTokenPayload(token);
+          final normalized = _normalizePayloadKeys(payload);
+
+          // Merge basic validation data with payload info including allowed_scan
+          final enhancedData = {
+            ...validationResult.data!,
+            ...normalized,
+          };
+
+          _logger.d('QR parsed successfully with scan info: allowed_scan=${normalized['allowed_scan']}, generation_intent=${normalized['generation_intent']}');
+
+          return QRParseResult.valid(token, enhancedData);
+        } else {
+          return QRParseResult.invalid('Kode QR tidak memiliki data token yang valid');
+        }
+      }
+      // Handle EMPLOYEE_ACCESS
+      else if (data['type'] == 'EMPLOYEE_ACCESS') {
+         // Basic validation for employee QR - handle case-insensitive issuer
+         final issuer = data['issuer']?.toString().toUpperCase();
+         if (issuer != 'HRIS') {
+           _logger.w('Employee QR issuer mismatch: $issuer (expected: HRIS)');
+           return QRParseResult.invalid('Kode QR Karyawan bukan dari HRIS');
+         }
+
+         // Handle case-insensitive IDDATA key (HRIS sends uppercase "IDDATA")
+         final iddata = data['IDDATA'] ?? data['iddata'] ?? data['Iddata'] ?? '';
+
+         // Parse timestamp (HRIS sends as string "1765508255338.000")
+         int timestamp;
+         final rawTimestamp = data['timestamp'];
+         if (rawTimestamp is int) {
+           timestamp = rawTimestamp;
+         } else if (rawTimestamp is String) {
+           final cleanValue = rawTimestamp.replaceAll(RegExp(r'\.0+$'), '');
+           timestamp = int.tryParse(cleanValue) ?? DateTime.now().millisecondsSinceEpoch;
+         } else if (rawTimestamp is double) {
+           timestamp = rawTimestamp.toInt();
+         } else {
+           timestamp = DateTime.now().millisecondsSinceEpoch;
+         }
+
+         // Construct employee data payload with normalized keys
+         final employeeData = {
+           'type': 'EMPLOYEE_ACCESS',
+           'iddata': iddata,
+           'nik': data['nik'] ?? '',
+           'name': data['nama'] ?? '',
+           'department': data['departement'] ?? '',
+           'timestamp': timestamp,
+         };
+
+         _logger.i('Employee QR parsed: NIK=${data['nik']}, Name=${data['nama']}, Dept=${data['departement']}');
+
+         return QRParseResult.valid(qrData, employeeData);
+      }
+      else {
+        return QRParseResult.invalid('Tipe kode QR tidak valid: ${data['type']}');
+      }
+    } catch (e) {
+      // JSON decode failed - could be a raw JWT (server-generated QR code)
+      _logger.d('QR data is not JSON, trying raw JWT parse...');
+      final rawJwtResult = await _tryParseRawJWT(qrData);
+      if (rawJwtResult != null) return rawJwtResult;
+
       _logger.e('Error parsing QR data', error: e);
       return QRParseResult.invalid('Gagal mengurai kode QR');
     }
@@ -433,8 +651,8 @@ class JWTQRService {
   /// Get token usage statistics
   Future<Map<String, dynamic>> getTokenStats() async {
     try {
-      final issued = await _db.rawQuery('SELECT COUNT(*) as count FROM guest_tokens');
-      final used = await _db.rawQuery('SELECT COUNT(*) as count FROM used_tokens');
+      final issued = await _db.rawQuery('SELECT COUNT(*) as count FROM gate_qr_tokens');
+      final used = await _db.rawQuery('SELECT COUNT(*) as count FROM gate_qr_validations');
       final blacklisted = await _db.rawQuery('SELECT COUNT(*) as count FROM blacklisted_tokens');
       
       return {
@@ -456,7 +674,7 @@ class JWTQRService {
     try {
       await _ensureInitialized();
       return await _db.query(
-        'guest_tokens',
+        'gate_qr_tokens',
         orderBy: 'created_at DESC',
         limit: limit,
       );
@@ -482,9 +700,7 @@ class JWTQRService {
   }
 
   Future<String> _generateDeviceId() async {
-    // Use a consistent device ID for the session
-    // In production, this should use device_info_plus to get actual device ID
-    return 'flutter-device-consistent-id';
+    return await DeviceService.getDeviceId();
   }
 
   Future<String> _getDeviceFingerprint() async {
@@ -530,65 +746,60 @@ class JWTQRService {
 
   Future<void> _storeTokenMetadata(String jti, Map<String, dynamic> payload, DateTime expiresAt) async {
     try {
-      _logger.i('🔍 Storing token metadata for JTI: $jti');
+      _logger.i('Storing token metadata for JTI: $jti');
       
-      // Prepare data for insertion, handle created_by for offline-first mobile app
+      // Prepare data for insertion into gate_qr_tokens
       final insertData = <String, dynamic>{
-        'jti': jti,
-        'guest_id': payload['guest_id'],
-        'name': payload['name'],
+        'token_id': jti,
+        'driver_name': payload['name'],
         'vehicle_plate': payload['vehicle_plate'],
-        'payload': jsonEncode(payload),
-        'issued_at': DateTime.now().millisecondsSinceEpoch,
+        'token_data': jsonEncode(payload),
+        'generated_at': DateTime.now().millisecondsSinceEpoch,
         'expires_at': expiresAt.millisecondsSinceEpoch,
-        'is_used': 0,
+        'status': 'active',
         'sync_status': 'PENDING',
-        'purpose': payload['purpose'],
-        'cargo_type': payload['cargo_type'],
-        'estimated_weight': payload['estimated_weight'],
-        'do_number': payload['do_number'],
+        'generation_intent': payload['generation_intent'] ?? 'ENTRY',
+        'allowed_scan': payload['allowed_scan'] ?? 'EXIT',
+        'device_id': 'local_device', // Should get real device ID,
+        'created_at': DateTime.now().millisecondsSinceEpoch,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
       };
       
-      // Handle created_by for offline-first mobile app with FK constraint
+      // Handle created_by (generated_by)
       final createdBy = payload['created_by'];
       if (createdBy != null && createdBy.toString().isNotEmpty) {
-        // Check if user exists in local database to satisfy FK constraint
         final userExists = await _checkUserExistsInLocalDb(createdBy.toString());
         if (userExists) {
-          insertData['created_by'] = createdBy.toString();
-          _logger.d('✅ User $createdBy exists in local DB, setting as created_by');
+          insertData['generated_by'] = createdBy.toString();
         } else {
-          // User doesn't exist in local DB, set to NULL (FK constraint allows NULL)
-          insertData['created_by'] = null;
-          _logger.d('⚠️ User $createdBy from JWT not found in local DB, setting created_by to NULL');
+          insertData['generated_by'] = null; // Use NULL if user not found (safer than 'system')
         }
       } else {
-        // created_by is null/empty, set explicitly to NULL
-        insertData['created_by'] = null;
-        _logger.d('ℹ️ No created_by provided, setting to NULL');
+        insertData['generated_by'] = null;
       }
       
-      _logger.d('🔍 Insert data prepared: ${insertData.keys.join(', ')}');
+      _logger.d('Insert data prepared: ${insertData.keys.join(', ')}');
       
-      final result = await _db.insert('guest_tokens', insertData);
-      _logger.i('✅ Token metadata stored successfully with ID: $result');
+      final result = await _db.insert('gate_qr_tokens', insertData);
+      _logger.i('Token metadata stored successfully with ID: $result');
       
       // Verify insertion by querying back
       final verification = await _db.query(
-        'guest_tokens',
-        where: 'jti = ?',
+        'gate_qr_tokens',
+        where: 'token_id = ?',
         whereArgs: [jti],
         limit: 1,
       );
       
       if (verification.isNotEmpty) {
-        _logger.i('✅ Token verification successful: ${verification.first['jti']}');
+        _logger.i('Token verification successful: ${verification.first['token_id']}');
       } else {
-        _logger.e('❌ Token verification failed: Not found in database');
+        _logger.e('Token verification failed: Not found in database');
       }
     } catch (e) {
-      _logger.e('❌ Error storing token metadata', error: e);
+      _logger.e('Error storing token metadata', error: e);
       _logger.e('Stack trace: ${StackTrace.current}');
+      rethrow; // Rethrow so UI knows something went wrong
     }
   }
 
@@ -693,7 +904,7 @@ class JWTQRService {
       );
       
       if (result.isNotEmpty) {
-        _usedTokens[jti] = DateTime.now();
+        _addToUsedTokensCache(jti);
         return true;
       }
       
@@ -750,11 +961,25 @@ class JWTQRService {
         'sync_status': 'PENDING',
       });
       
-      _usedTokens[jti] = DateTime.now();
+      _addToUsedTokensCache(jti);
       _logger.d('Token marked as used: $jti');
     } catch (e) {
       _logger.e('Error marking token as used', error: e);
     }
+  }
+
+  /// Add token to in-memory cache with size limit eviction
+  void _addToUsedTokensCache(String jti) {
+    if (_usedTokens.length >= _maxUsedTokensCacheSize) {
+      // Evict oldest entries
+      final sortedEntries = _usedTokens.entries.toList()
+        ..sort((a, b) => a.value.compareTo(b.value));
+      final toRemove = sortedEntries.take(_usedTokens.length - _maxUsedTokensCacheSize + 1);
+      for (final entry in toRemove) {
+        _usedTokens.remove(entry.key);
+      }
+    }
+    _usedTokens[jti] = DateTime.now();
   }
 
   Future<void> _cleanExpiredUsedTokens() async {

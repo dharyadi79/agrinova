@@ -1,38 +1,40 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:logger/logger.dart';
 
-import '../../../auth/presentation/blocs/auth_bloc.dart';
-import '../../data/models/gate_check_models.dart';
-import '../../../../core/services/role_service.dart';
-import '../../../../core/services/pos_settings_service.dart';
 import '../../../../core/services/jwt_storage_service.dart';
+import '../../../../core/services/role_service.dart';
 import '../../../../core/services/jwt_qr_service.dart';
 import '../../../../shared/widgets/logout_menu_widget.dart';
+import '../../../auth/presentation/blocs/auth_bloc.dart';
+import '../../data/models/gate_check_models.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import '../../../../core/services/cross_device_gate_service.dart';
+import 'qr_scan_result_page.dart';  // Import result page
 
-// Import refactored components
+
+// Import Biometric Settings
+import '../../../../core/di/dependency_injection.dart';
+import '../../../../features/auth/presentation/pages/biometric_settings_page.dart';
+import '../../../../features/auth/presentation/blocs/biometric_auth_bloc.dart';
 import 'satpam_dashboard/satpam_dashboard_constants.dart';
-import 'satpam_dashboard/satpam_dashboard_widgets.dart';
-import 'satpam_dashboard/satpam_dashboard_dialogs.dart';
 import 'satpam_dashboard/satpam_dashboard_services.dart';
+import 'satpam_dashboard/satpam_dashboard_dialogs.dart';
+import 'satpam_dashboard/satpam_dashboard_widgets.dart';
 import 'satpam_dashboard/satpam_dashboard_helpers.dart';
+import '../../../../core/routes/app_routes.dart';
+import '../../../../core/services/pos_settings_service.dart';
 
-/// Enhanced Satpam Dashboard with Comprehensive Gate Check System
+// Import Gen Z Components
+import 'satpam_dashboard/genz_components.dart';
+import 'satpam_dashboard/organisms/genz_validation_tab.dart'; // For RecentScanData
+import 'satpam_dashboard/genz_sync_tab.dart'; // Import Sync Tab
+
+/// Enhanced Satpam Dashboard with Gen Z Modern Design
 /// 
-/// Refactored version with clean architecture and separated concerns:
-/// - Main state management and core functionality
-/// - UI components separated into widgets file
-/// - Dialog components in dialogs file
-/// - Service interactions in services file
-/// - Constants and utilities in their own files
-/// 
-/// Features:
-/// - Real-time gate activity monitoring
-/// - Guest registration with QR code generation
-/// - Validation checkpoint with JWT token scanning
-/// - Photo documentation for entry/exit
-/// - 100% offline functionality with sync indicators
-/// - Advanced statistics and reporting
+/// 100% Database-Driven with Offline-First functionality.
+/// Uses Atomic Design pattern for modular components.
 class EnhancedSatpamDashboard extends StatefulWidget {
   const EnhancedSatpamDashboard({Key? key}) : super(key: key);
 
@@ -40,53 +42,74 @@ class EnhancedSatpamDashboard extends StatefulWidget {
   State<EnhancedSatpamDashboard> createState() => _EnhancedSatpamDashboardState();
 }
 
-class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard> 
+class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
     with TickerProviderStateMixin {
   static final Logger _logger = Logger();
 
+  // Services
+  final JWTStorageService _jwtStorage = JWTStorageService();
+
+  // Auto-refresh subscription (must be cancelled in dispose)
+  StreamSubscription? _autoRefreshSubscription;
+  SatpamDashboardServiceState? _serviceState;
+  final Completer<void> _serviceInitCompleter = Completer<void>();
+  
   // Controllers
   late TabController _mainTabController;
   late PageController _dashboardPageController;
   
-  // Service state managed by SatpamDashboardServices
-  SatpamDashboardServiceState? _serviceState;
-  
-  // State management
-  int _currentTabIndex = SatpamDashboardConstants.dashboardTabIndex;
-  bool _isLoading = false;
+  // State variables
+  bool _isLoading = true;
   bool _isLoadingAction = false;
   String? _errorMessage;
+  int _currentTabIndex = 0;
   
-  // Data state
+  // User data
+  String _userName = 'Loading...';
+  String _userRole = 'Satpam';
+  String? _companyName;
+  
+  // POS Settings
+  String _shiftInfoText = SatpamDashboardConstants.defaultShiftInfo;
+  
+  // Dashboard data
   GateCheckStats? _todayStats;
   List<GuestLog> _recentLogs = [];
   List<AccessLog> _recentAccessLogs = [];
   Map<String, dynamic> _repositoryStats = {};
+  List<Map<String, dynamic>> _historyData = []; // Full history data
   
-  // POS settings
-  POSSettings? _posSettings;
-  String _shiftInfoText = SatpamDashboardConstants.defaultShiftInfo;
+  // Scanner state
+  MobileScannerController? _scannerController;
+  bool _isScanning = false;
+  bool _isFlashOn = false;
+  bool _isProcessingQR = false;
+  final CrossDeviceGateService _crossDeviceService = CrossDeviceGateService(); // Add CrossDeviceGateService
   
-  // User data
-  String? _userName;
-  String? _userRole;
-  String? _companyName;
-  final JWTStorageService _jwtStorage = JWTStorageService();
+  // Recent scans for validation tab
+  List<RecentScanData> _recentScans = [];
   
-  // Registration form data
+  // Form data
   final GateCheckFormData _registrationFormData = GateCheckFormData();
-  String _generationIntent = 'ENTRY'; // Default to ENTRY
   Map<String, dynamic>? _currentFormData;
+  String _generationIntent = 'ENTRY';
+
+  // Reprint tracking (cetak ulang tanpa duplikasi data)
+  String? _currentGuestLogId;
+  String? _lastGeneratedQRData;
+  String? _registeredIntent; // Intent saat QR pertama kali dibuat
+  bool _isFormRegistered = false;
 
   @override
   void initState() {
     super.initState();
     
     _mainTabController = TabController(
-      length: 4, // Dashboard, Registration, Validation, History tabs
+      length: 5,  // Dashboard, Daftar, Validasi, Riwayat, Profil
       vsync: this,
     );
     _dashboardPageController = PageController();
+    _scannerController = MobileScannerController(); // Initialize scanner controller
     
     // Initialize services and load data asynchronously
     _initializeAndLoadData();
@@ -118,8 +141,10 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
 
   @override
   void dispose() {
+    _autoRefreshSubscription?.cancel();
     _mainTabController.dispose();
     _dashboardPageController.dispose();
+    _scannerController?.dispose();
     super.dispose();
   }
 
@@ -131,13 +156,20 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
       _logger.i('Dashboard services initialized successfully');
     } catch (e) {
       _logger.e('Service initialization failed', error: e);
-      // Service state will be in fallback mode if initialization fails
+      _serviceState = SatpamDashboardServiceState(
+        isInitialized: false,
+        isOfflineMode: true,
+      );
+    } finally {
+      if (!_serviceInitCompleter.isCompleted) {
+        _serviceInitCompleter.complete();
+      }
     }
   }
 
   /// Set up periodic refresh for real-time updates
   void _setupAutoRefresh() {
-    Stream.periodic(SatpamDashboardConstants.autoRefreshInterval).listen((_) {
+    _autoRefreshSubscription = Stream.periodic(SatpamDashboardConstants.autoRefreshInterval).listen((_) {
       if (mounted) {
         _loadDashboardData(showLoading: false);
       }
@@ -153,18 +185,8 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
 
       // Wait for service initialization if not ready
       if (_serviceState == null) {
-        _logger.w('Service state not initialized, waiting...');
-        // Wait a bit and try again if service is still initializing
-        await Future.delayed(const Duration(milliseconds: 500));
-        
-        // If still null after delay, create fallback service state
-        if (_serviceState == null) {
-          _logger.w('Service state still null, creating fallback service state');
-          _serviceState = SatpamDashboardServiceState(
-            isInitialized: false,
-            isOfflineMode: true,
-          );
-        }
+        _logger.w('Service state not initialized, waiting for init to complete...');
+        await _serviceInitCompleter.future;
       }
 
       // Load data through service layer
@@ -173,12 +195,19 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
         showLoading: showLoading,
       );
 
+      // Load full history data separately
+      final historyData = await SatpamDashboardServices.loadHistoryData(
+        serviceState: _serviceState!,
+        limit: 50,
+      );
+
       if (mounted) {
         setState(() {
           _todayStats = dashboardData.todayStats;
           _recentLogs = dashboardData.recentLogs;
           _recentAccessLogs = dashboardData.recentAccessLogs;
           _repositoryStats = dashboardData.repositoryStats;
+          _historyData = historyData;
           _isLoading = false;
           _errorMessage = null;
         });
@@ -194,32 +223,26 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
     }
   }
 
-  /// Load POS settings and update shift info
+  /// Load gate settings from POSSettingsService
   Future<void> _loadPOSSettings() async {
     try {
-      _logger.d('Loading POS settings...');
-      
+      _logger.d('Loading gate settings...');
+
       final settings = await POSSettingsService.getSettings();
-      final shiftInfo = await POSSettingsService.getFormattedPOSInfo();
-      
+
       if (mounted) {
         setState(() {
-          _posSettings = settings;
-          _shiftInfoText = shiftInfo;
-          
-          // Auto-set posNumber from settings to form data
-          if (settings.posNumber?.isNotEmpty == true) {
-            _registrationFormData.setPosNumber(settings.posNumber);
-          }
+          _shiftInfoText = settings.posName;
+          _registrationFormData.setPosNumber(settings.posNumber);
         });
       }
-      
-      _logger.i('POS settings loaded: ${settings.posNumber}');
+
+      _logger.i('Gate settings loaded: ${settings.posNumber}');
     } catch (e) {
-      _logger.e('Error loading POS settings', error: e);
+      _logger.e('Error loading gate settings', error: e);
       if (mounted) {
         setState(() {
-          _shiftInfoText = 'POS Settings Error';
+          _shiftInfoText = 'Gate Settings Error';
         });
       }
     }
@@ -243,7 +266,6 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
       }
     } catch (e) {
       _logger.e('Error loading user data', error: e);
-      // Non-critical error, don't show error state
     }
   }
 
@@ -253,6 +275,7 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
       builder: (context, state) {
         if (state is AuthAuthenticated) {
           return Scaffold(
+            backgroundColor: const Color(0xFF111827),
             appBar: _buildAppBar(state),
             body: _buildMainBody(),
             bottomNavigationBar: _buildBottomNavigation(),
@@ -263,272 +286,242 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
     );
   }
 
-  /// Build app bar with actions
+  /// Build app bar with actions - matches mockup design
   PreferredSizeWidget _buildAppBar(AuthAuthenticated state) {
     return AppBar(
-      title: const Text('Sistem Pemeriksaan Gerbang Terpadu'),
-      backgroundColor: Colors.indigo[600],
-      foregroundColor: Colors.white,
+      backgroundColor: const Color(0xFF1F2937),
       elevation: 0,
-      actions: [
-        // Sync status indicator
-        SatpamDashboardWidgets.buildSyncStatusIndicator(
-          repositoryStats: _repositoryStats,
-          onSyncPressed: _showSyncDialog,
+      centerTitle: true,
+      automaticallyImplyLeading: false,
+      title: const Text(
+        'Sistem Pemeriksaan POS',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+          color: Colors.white,
         ),
-        
-        // Database validation test
-        IconButton(
-          icon: const Icon(Icons.verified),
-          onPressed: _runDatabaseValidationTest,
-          tooltip: 'Validasi Database',
-        ),
-        
-        // POS Settings
-        IconButton(
-          icon: const Icon(Icons.location_on),
-          onPressed: _showPOSSettingsDialog,
-          tooltip: 'Pengaturan POS',
-        ),
-        
-        // Advanced Settings
-        IconButton(
-          icon: const Icon(Icons.settings),
-          onPressed: _showAdvancedSettingsDialog,
-          tooltip: 'Pengaturan Lanjutan',
-        ),
-        
-        // Offline mode indicator
-        if (state.isOfflineMode)
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            child: Chip(
-              label: const Text('Offline', style: TextStyle(fontSize: 12)),
-              backgroundColor: Colors.orange[100],
-              labelStyle: TextStyle(color: Colors.orange[800]),
-            ),
-          ),
-        
-        // Logout menu
-        LogoutMenuWidget(
-          username: state.user.username,
-          role: RoleService.getRoleDisplayName(state.user.role),
-        ),
-      ],
-    );
-  }
-
-  /// Build main body with tab view
-  Widget _buildMainBody() {
-    return TabBarView(
-      controller: _mainTabController,
-      children: [
-        _buildDashboardTab(),
-        _buildRegistrationTab(), 
-        _buildValidationTab(),
-        _buildHistoryTab(),
-      ],
-    );
-  }
-
-
-  /// Build dashboard tab
-  Widget _buildDashboardTab() {
-    if (_isLoading) {
-      return SatpamDashboardHelpers.buildLoadingIndicator('Memuat data dashboard...');
-    }
-
-    if (_errorMessage != null) {
-      return SatpamDashboardHelpers.buildError(_errorMessage!, _loadDashboardData);
-    }
-
-    return SatpamDashboardWidgets.buildDashboardTab(
-      onRefresh: _loadDashboardData,
-      welcomeSection: _buildWelcomeSection(),
-      statsSection: _buildStatsSection(),
-      activitySection: _buildActivitySection(),
-    );
-  }
-
-  /// Build welcome section
-  Widget _buildWelcomeSection() {
-    return SatpamDashboardWidgets.buildWelcomeSection(
-      context: context,
-      shiftInfoCard: SatpamDashboardWidgets.buildShiftInfoCard(
-        shiftInfoText: _shiftInfoText,
-        currentTime: _getCurrentTime(),
       ),
-      isOfflineMode: _isOfflineMode(),
-      userName: _userName,
-      userRole: _userRole,
-      companyName: _companyName,
-    );
-  }
-
-  /// Build stats section
-  Widget _buildStatsSection() {
-    return SatpamDashboardWidgets.buildTodayStatsSection(
-      context: context,
-      todayStats: _todayStats,
-    );
-  }
-
-  /// Build activity section
-  Widget _buildActivitySection() {
-    // Convert recent logs to activity data format
-    final recentActivities = _convertLogsToActivityData(_recentLogs, _recentAccessLogs);
-    
-    return SatpamDashboardWidgets.buildRecentActivitySection(
-      context: context,
-      onViewAll: _navigateToHistoryTab,
-      activityList: recentActivities.isEmpty 
-        ? const Center(child: Text('Belum ada aktivitas hari ini'))
-        : Column(
-            children: recentActivities.take(5).map((activity) {
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.grey[50],
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.grey[200]!),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      activity['action'] == 'entry' ? Icons.login : Icons.logout,
-                      color: activity['action'] == 'entry' ? Colors.green : Colors.blue,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(activity['plate'] ?? 'No Plate', 
-                               style: const TextStyle(fontWeight: FontWeight.bold)),
-                          Text('${activity['driver'] ?? 'Unknown'} • ${activity['time'] ?? ''}'),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }).toList(),
+      actions: [
+        // More options menu
+        PopupMenuButton<String>(
+          icon: const Icon(Icons.more_horiz_rounded, color: Colors.white),
+          color: const Color(0xFF1F2937),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
           ),
-    );
-  }
-
-  /// Build validation tab
-  Widget _buildValidationTab() {
-    return SatpamDashboardWidgets.buildValidationTab();
-  }
-
-  /// Build registration tab (embedded guest registration)
-  Widget _buildRegistrationTab() {
-    return SatpamDashboardWidgets.buildRegistrationTab(
-      onVehiclePlateChanged: _handleVehiclePlateChanged,
-      onFormDataChanged: _handleFormDataChanged, // NEW: Complete form data callback
-      onCameraPressed: _handleRegistrationPhoto,
-      onQRGeneratePressed: _handleQRGeneration,
-      isLoading: _isLoading,
-      isLoadingAction: _isLoadingAction, // NEW: Loading state for QR generation
-      errorMessage: _errorMessage,
-      initialData: _registrationFormData, // Use managed form data
-      generationIntent: _generationIntent, // Use managed intent
-      onIntentChanged: _handleIntentChange,
-    );
-  }
-
-  /// Build history tab (embedded gate check history)
-  Widget _buildHistoryTab() {
-    return SatpamDashboardWidgets.buildHistoryTab(
-      context: context,
-      historyFilters: _buildHistoryFilters(),
-      historyList: _buildHistoryList(),
-    );
-  }
-
-  /// Build history filters widget
-  Widget _buildHistoryFilters() {
-    return Card(
-      elevation: 2,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Filter: Hari ini',
-                style: Theme.of(context).textTheme.bodyMedium,
+          onSelected: (value) {
+            switch (value) {
+              case 'pos_settings':
+                _showPOSSettingsDialog();
+                break;
+              case 'sync':
+                _switchToTab(4); // Switch to Sync tab
+                break;
+              case 'validate':
+                 // Push Profile Page
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (context) => Scaffold(
+                       backgroundColor: const Color(0xFF111827),
+                       appBar: AppBar(
+                         title: const Text('Profil User'),
+                         backgroundColor: const Color(0xFF1F2937),
+                         elevation: 0,
+                       ),
+                       body: _buildProfileTab(),
+                    ),
+                  ),
+                );
+                break;
+              case 'biometric':
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (context) => BlocProvider(
+                      create: (context) => sl<BiometricAuthBloc>(),
+                      child: const BiometricSettingsPage(),
+                    ),
+                  ),
+                );
+                break;
+              case 'logout':
+                context.read<AuthBloc>().add(AuthLogoutRequested());
+                break;
+            }
+          },
+          itemBuilder: (context) => [
+            PopupMenuItem(
+              value: 'pos_settings',
+              child: Row(
+                children: [
+                  Icon(Icons.door_front_door, color: Colors.white.withOpacity(0.7), size: 20),
+                  const SizedBox(width: 12),
+                  const Text('Pengaturan POS', style: TextStyle(color: Colors.white)),
+                ],
               ),
             ),
-            IconButton(
-              icon: const Icon(Icons.filter_list),
-              onPressed: () {
-                // Show filter options
-              },
+            PopupMenuItem(
+              value: 'biometric',
+              child: Row(
+                children: [
+                  Icon(Icons.fingerprint_rounded, color: Colors.white.withOpacity(0.7), size: 20),
+                  const SizedBox(width: 12),
+                  const Text('Keamanan Biometrik', style: TextStyle(color: Colors.white)),
+                ],
+              ),
+            ),
+            PopupMenuItem(
+              value: 'sync',
+              child: Row(
+                children: [
+                  Icon(Icons.sync_rounded, color: Colors.white.withOpacity(0.7), size: 20),
+                  const SizedBox(width: 12),
+                  const Text('Sync', style: TextStyle(color: Colors.white)),
+                ],
+              ),
+            ),
+            PopupMenuItem(
+              value: 'validate',
+              child: Row(
+                children: [
+                  Icon(Icons.person_rounded, color: Colors.white.withOpacity(0.7), size: 20),
+                  const SizedBox(width: 12),
+                  const Text('Profil', style: TextStyle(color: Colors.white)),
+                ],
+              ),
+            ),
+            const PopupMenuDivider(),
+            PopupMenuItem(
+              value: 'logout',
+              child: Row(
+                children: [
+                  Icon(Icons.logout_rounded, color: Colors.red.withOpacity(0.8), size: 20),
+                  const SizedBox(width: 12),
+                  Text('Keluar', style: TextStyle(color: Colors.red.withOpacity(0.8))),
+                ],
+              ),
             ),
           ],
         ),
+        const SizedBox(width: 4),
+      ],
+    );
+  }
+
+
+  /// Build main body with tab view
+  Widget _buildMainBody() {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF111827), Color(0xFF1F2937)],
+        ),
+      ),
+      child: TabBarView(
+        controller: _mainTabController,
+        children: [
+          _buildDashboardTab(),
+          _buildRegistrationTab(),
+          _buildValidationTab(),
+          _buildHistoryTab(),
+          _buildSyncTab(),
+        ],
       ),
     );
   }
 
-  /// Build history list widget
-  Widget _buildHistoryList() {
+  /// Build Dashboard Tab with Gen Z styling
+  Widget _buildDashboardTab() {
     if (_isLoading) {
-      return SatpamDashboardHelpers.buildLoadingIndicator('Memuat riwayat...');
-    }
-
-    if (_recentLogs.isEmpty) {
-      return const Card(
-        child: Padding(
-          padding: EdgeInsets.all(16),
-          child: Center(
-            child: Text('Belum ada data riwayat'),
-          ),
-        ),
+      return const Center(
+        child: CircularProgressIndicator(color: Color(0xFF8B5CF6)),
       );
     }
 
-    return ListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: _recentLogs.length,
-      itemBuilder: (context, index) {
-        final log = _recentLogs[index];
-        return Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor: log.action == 'entry' ? Colors.green : Colors.orange,
-              child: Icon(
-                log.action == 'entry' ? Icons.input : Icons.output,
-                color: Colors.white,
-              ),
-            ),
-            title: Text(log.name),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Plat: ${log.vehiclePlate}'),
-                Text(_formatDateTime(log.timestamp)),
-              ],
-            ),
-            trailing: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: log.status == 'valid' ? Colors.green : Colors.red,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                log.status.toUpperCase(),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+    // Convert logs to activity data
+    final activities = _convertLogsToActivityData(_recentLogs, _recentAccessLogs);
+
+    // Calculate sync stats from repository stats
+    final totalRecords = ((_repositoryStats['total_gate_guest_logs'] as int?) ?? 0) + 
+                         ((_repositoryStats['total_employee_logs'] as int?) ?? 0);
+    final pendingRecords = (_repositoryStats['pending_sync'] as int?) ?? 0;
+    final syncedRecords = totalRecords - pendingRecords;
+    
+    return GenZDashboardTab(
+      userName: _userName,
+      userRole: _userRole,
+      companyName: _companyName,
+      shiftInfo: _shiftInfoText,
+      totalEntry: _todayStats?.todayEntries ?? 0,
+      totalExit: _todayStats?.todayExits ?? 0,
+      totalRecords: totalRecords,
+      syncedRecords: syncedRecords > 0 ? syncedRecords : 0,
+      pendingRecords: pendingRecords,
+      recentActivities: activities,
+      onRefresh: () => _loadDashboardData(),
+      onViewAllHistory: () => _switchToTab(3),
+      isLoading: _isLoading,
+    );
+  }
+
+  /// Build Registration Tab with Gen Z styling
+  Widget _buildRegistrationTab() {
+    return GenZRegistrationTab(
+      onVehiclePlateChanged: _handleVehiclePlateChanged,
+      onFormDataChanged: _handleFormDataChanged,
+      onCameraPressed: (type) => _handleRegistrationPhoto(type),
+      onQRGeneratePressed: _handleQRGeneration,
+      isLoading: _isLoading,
+      isLoadingAction: _isLoadingAction,
+      errorMessage: _errorMessage,
+      initialData: _registrationFormData,
+      generationIntent: _generationIntent,
+      onIntentChanged: _handleIntentChange,
+      isRegistered: _isFormRegistered,
+      onRegisterNewPressed: _handleRegisterNew,
+    );
+  }
+
+  /// Build Validation Tab with Gen Z styling
+  Widget _buildValidationTab() {
+    return GenZValidationTab(
+      onScanQR: _handleQRScan,
+      onManualEntry: _handleManualEntry,
+      onFlashToggle: _handleFlashToggle,
+      isScanning: _isScanning,
+      isFlashOn: _isFlashOn,
+      isProcessing: _isProcessingQR,
+      recentScans: _recentScans,
+      scannerWidget: MobileScanner(
+        controller: _scannerController,
+        onDetect: _onQRDetected,
+      ),
+    );
+  }
+
+  /// Build History Tab with Gen Z styling
+  Widget _buildHistoryTab() {
+    return GenZHistoryTab(
+      historyData: _historyData,
+      onRefresh: () => _loadDashboardData(),
+      isLoading: _isLoading,
+    );
+  }
+
+  /// Build Profile Tab with Gen Z styling
+  Widget _buildProfileTab() {
+    return GenZProfileTab(
+      onLogout: () {
+        // Logout handled internally by the widget
+      },
+      onBiometricSettings: () {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (context) => BlocProvider(
+              create: (context) => sl<BiometricAuthBloc>(),
+              child: const BiometricSettingsPage(),
             ),
           ),
         );
@@ -536,28 +529,26 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
     );
   }
 
-  // Helper methods for tabs
+  /// Build Sync Tab with Gen Z styling
+  Widget _buildSyncTab() {
+    return GenZSyncTab(
+      repositoryStats: _repositoryStats,
+      isLoading: _isLoading,
+      onManualSync: _performManualSync,
+    );
+  }
 
-  /// Handle vehicle plate input change
+  // Event Handlers
+
   void _handleVehiclePlateChanged(String plate) {
     final cleanedPlate = plate.trim().toUpperCase();
-    _logger.d('Vehicle plate changed to: "$cleanedPlate"');
-    
     setState(() {
       _registrationFormData.vehiclePlate = cleanedPlate;
     });
   }
 
-  /// Handle complete form data changes from form widget
   void _handleFormDataChanged(GateCheckFormData formData) {
-    _logger.d('=== Complete Form Data Received ===');
-    _logger.d('Vehicle Plate: "${formData.vehiclePlate}"');
-    _logger.d('Driver Name: "${formData.driverName}"');
-    _logger.d('Form Valid: ${formData.isValid}');
-    _logger.d('===================================');
-    
     setState(() {
-      // Update complete form data from widget
       _registrationFormData.posNumber = formData.posNumber;
       _registrationFormData.driverName = formData.driverName;
       _registrationFormData.vehiclePlate = formData.vehiclePlate;
@@ -573,7 +564,6 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
       _registrationFormData.notes = formData.notes;
       _registrationFormData.photos = formData.photos;
       
-      // Also save to _currentFormData for QR generation
       _currentFormData = {
         'posNumber': formData.posNumber,
         'driverName': formData.driverName,
@@ -581,10 +571,9 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
         'vehicleType': formData.vehicleType,
         'vehicleCharacteristics': formData.vehicleCharacteristics,
         'destination': formData.destination,
-        'purpose': formData.destination, // Use destination as purpose
+        'purpose': formData.destination,
         'cargoType': formData.loadType,
-        'cargoQty': formData.loadVolume.toInt(),
-        'unit': 'ton', // Default unit
+        'cargoVolume': formData.loadVolume, // "Seperempat", "Setengah", "Penuh"
         'cargoOwner': formData.loadOwner,
         'estimatedWeight': formData.estimatedWeight,
         'doNumber': formData.doNumber,
@@ -593,78 +582,106 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
     });
   }
 
-  /// Handle generation intent change
   void _handleIntentChange(String newIntent) {
     setState(() {
       _generationIntent = newIntent;
     });
-    _logger.d('Generation intent changed to: $newIntent');
   }
 
-  /// Handle registration photo capture
-  void _handleRegistrationPhoto() async {
+  void _handleRegistrationPhoto(String type) async {
     try {
-      // Check if vehicle plate is available
       final vehiclePlate = _registrationFormData.vehiclePlate.trim();
       
-      _logger.d('Photo capture initiated. Vehicle plate: "$vehiclePlate"');
-      
       if (vehiclePlate.isEmpty) {
-        _logger.w('Photo capture blocked: Vehicle plate is empty');
         SatpamDashboardHelpers.showSnackBar(
           context,
-          'Mohon isi nomor plat kendaraan terlebih dahulu sebelum mengambil foto',
+          'Mohon isi nomor plat kendaraan terlebih dahulu',
           isError: true,
         );
         return;
       }
 
-      if (vehiclePlate.length < 3) {
-        _logger.w('Photo capture blocked: Vehicle plate too short');
-        SatpamDashboardHelpers.showSnackBar(
-          context,
-          'Format plat kendaraan tidak valid. Minimal 3 karakter.',
-          isError: true,
-        );
-        return;
-      }
-
-      // Use existing service state to handle photo capture
       if (_serviceState != null) {
-        _logger.i('Proceeding with photo capture for vehicle: "$vehiclePlate"');
-        
-        await SatpamDashboardServices.handlePhotoCapture(
+        final photoPath = await SatpamDashboardServices.handlePhotoCapture(
           context: context,
           vehiclePlate: vehiclePlate,
           serviceState: _serviceState!,
+          note: type == 'FRONT' ? 'Foto Tampak Depan' : 'Foto Tampak Belakang',
         );
         
-        if (mounted) {
-          SatpamDashboardHelpers.showSnackBar(
-            context,
-            'Foto kendaraan berhasil disimpan',
-          );
+        if (photoPath != null && mounted) {
+          setState(() {
+            // Ensure photos list has at least 2 slots
+            var currentPhotos = List<String>.from(_registrationFormData.photos);
+            if (currentPhotos.length < 2) {
+              // Fill with empty strings if not enough
+              while (currentPhotos.length < 2) {
+                currentPhotos.add('');
+              }
+            }
+            
+            // Update specific slot
+            if (type == 'FRONT') {
+              currentPhotos[0] = photoPath;
+            } else {
+              currentPhotos[1] = photoPath;
+            }
+            
+            _registrationFormData.photos = currentPhotos;
+            
+            // Also update map for sync checks
+            if (_currentFormData != null) {
+              _currentFormData!['photos'] = currentPhotos;
+            }
+          });
         }
-      } else {
-        throw Exception('Service tidak tersedia, mohon tunggu inisialisasi selesai');
       }
     } catch (e) {
       _logger.e('Error during photo capture', error: e);
       if (mounted) {
         SatpamDashboardHelpers.showSnackBar(
           context,
-          'Error saat mengambil foto: ${e.toString()}',
+          'Error: ${e.toString()}',
           isError: true,
         );
       }
     }
   }
 
-  /// Handle QR generation
   void _handleQRGeneration() async {
     try {
-      _logger.i('QR generation triggered from registration tab');
-      
+      // === REPRINT PATH: Jika form sudah ter-register, tampilkan QR yang tersimpan ===
+      if (_isFormRegistered && _lastGeneratedQRData != null && _lastGeneratedQRData!.isNotEmpty) {
+        _logger.i('Reprint mode: reusing existing QR data (no new token/DB record created)');
+
+        final driverName = _currentFormData?['driverName'] as String? ?? '';
+        final vehiclePlate = _currentFormData?['vehiclePlate'] as String? ?? '';
+        final destination = _currentFormData?['purpose'] as String? ?? 'Tujuan umum';
+        final cargoType = _currentFormData?['cargoType'] as String? ?? 'Muatan umum';
+
+        await SatpamDashboardDialogs.showQRGenerationDialog(
+          context,
+          qrData: _lastGeneratedQRData!,
+          guestName: driverName,
+          vehiclePlate: vehiclePlate,
+          purpose: destination,
+          cargoType: cargoType,
+          generationIntent: _registeredIntent ?? _generationIntent,
+          metadata: {
+            'guest_id': _currentGuestLogId,
+            'is_reprint': true,
+            'expires_at': DateTime.now().add(const Duration(hours: 24)).toIso8601String(),
+          },
+        );
+
+        SatpamDashboardHelpers.showSnackBar(
+          context,
+          'Cetak ulang QR berhasil untuk $driverName ($vehiclePlate)',
+        );
+        return;
+      }
+
+      // === NEW REGISTRATION PATH ===
       if (_currentFormData == null || _currentFormData!.isEmpty) {
         SatpamDashboardHelpers.showSnackBar(
           context,
@@ -674,102 +691,77 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
         return;
       }
 
-      // Set loading state
-      setState(() {
-        _isLoadingAction = true;
-      });
+      // Wait for service initialization if needed
+      if (_serviceState == null) {
+        _logger.w('Service state not initialized, waiting...');
+        await Future.delayed(const Duration(milliseconds: 500));
+        if (_serviceState == null) {
+          throw Exception('Service tidak tersedia, mohon tunggu inisialisasi selesai');
+        }
+      }
 
-      // Extract form data
-      final vehiclePlate = _currentFormData!['vehiclePlate'] as String? ?? '';
-      final driverName = _currentFormData!['driverName'] as String? ?? '';
-      final purpose = _currentFormData!['purpose'] as String? ?? 'Tujuan umum';
-      final cargoType = _currentFormData!['cargoType'] as String? ?? 'Muatan umum';
-      final cargoQty = _currentFormData!['cargoQty'] as int?;
-      final unit = _currentFormData!['unit'] as String?;
-      final vehicleType = _currentFormData!['vehicleType'] as String? ?? 'Kendaraan';
-      final destination = _currentFormData!['destination'] as String?;
-      final cargoOwner = _currentFormData!['cargoOwner'] as String?;
-      final estimatedWeight = _currentFormData!['estimatedWeight'] as double?;
-      final doNumber = _currentFormData!['doNumber'] as String?;
-      final notes = _currentFormData!['notes'] as String?;
+      setState(() => _isLoadingAction = true);
 
-      // Get current user info for createdBy
-      final currentUser = await JWTStorageService().getUserInfo();
-      final createdBy = currentUser?.id;
+      // Build form data from current form
+      final formData = GateCheckFormData();
+      formData.posNumber = _registrationFormData.posNumber;
+      formData.driverName = _currentFormData!['driverName'] as String? ?? '';
+      formData.vehiclePlate = _currentFormData!['vehiclePlate'] as String? ?? '';
+      formData.destination = _currentFormData!['purpose'] as String? ?? 'Tujuan umum';
+      formData.loadOwner = _currentFormData!['cargoOwner'] as String? ?? '';
+      formData.loadType = _currentFormData!['cargoType'] as String? ?? '';
+      formData.loadVolume = _currentFormData!['cargoVolume'] as String? ?? '';
+      formData.vehicleType = _currentFormData!['vehicleType'] as String? ?? '';
+      formData.estimatedWeight = _currentFormData!['estimatedWeight'] as double?;
+      formData.doNumber = _currentFormData!['doNumber'] as String?;
+      formData.notes = _currentFormData!['notes'] as String?;
+      formData.photos = _registrationFormData.photos;
 
-      // Generate unique guest ID
-      final guestId = 'guest_${DateTime.now().millisecondsSinceEpoch}';
-
-      // Get generation intent from selected tab (if available) or default to ENTRY
-      String generationIntent = 'ENTRY'; // Default intent
-      
-      // Initialize JWT QR Service
-      final jwtQRService = JWTQRService();
-      await jwtQRService.initialize();
-
-      // Generate JWT token for guest access
-      final jwtToken = await jwtQRService.generateGuestToken(
-        guestId: guestId,
-        name: driverName,
-        vehiclePlate: vehiclePlate,
-        purpose: purpose,
-        cargoType: cargoType,
-        cargoQty: cargoQty,
-        unit: unit,
-        vehicleType: vehicleType,
-        destination: destination,
-        cargoOwner: cargoOwner,
-        estimatedWeight: estimatedWeight,
-        doNumber: doNumber,
-        notes: notes,
-        generationIntent: generationIntent,
-        expiry: const Duration(hours: 24), // 24 hour validity
-        createdBy: createdBy,
+      // Use the service layer which saves to database AND generates QR
+      final result = await SatpamDashboardServices.handleQRGeneration(
+        context: context,
+        formData: formData,
+        serviceState: _serviceState!,
+        generationIntent: _generationIntent,
       );
 
-      // Generate QR data from JWT token
-      final qrData = jwtQRService.generateQRData(jwtToken, metadata: {
-        'generated_at': DateTime.now().toIso8601String(),
-        'vehicle_plate': vehiclePlate,
-        'driver_name': driverName,
-        'generation_intent': generationIntent,
-      });
+      if (result != null && mounted) {
+        final driverName = result['guestName'] as String? ?? '';
+        final vehiclePlate = result['vehiclePlate'] as String? ?? '';
+        final qrData = result['qrData'] as String? ?? '';
+        final photosSaved = result['photosSaved'] as int? ?? 0;
 
-      _logger.i('QR Code generated successfully for vehicle: $vehiclePlate');
-      _logger.d('QR data length: ${qrData.length} characters');
-
-      // Show QR generation dialog with the generated QR data
-      if (mounted) {
         await SatpamDashboardDialogs.showQRGenerationDialog(
           context,
           qrData: qrData,
           guestName: driverName,
           vehiclePlate: vehiclePlate,
-          purpose: purpose,
-          cargoType: cargoType,
-          generationIntent: generationIntent,
+          purpose: formData.destination.isNotEmpty ? formData.destination : 'Tujuan umum',
+          cargoType: formData.loadType.isNotEmpty ? formData.loadType : 'Muatan umum',
+          generationIntent: _generationIntent,
           metadata: {
-            'guest_id': guestId,
-            'cargo_qty': cargoQty,
-            'unit': unit,
-            'vehicle_type': vehicleType,
-            'estimated_weight': estimatedWeight,
+            'guest_id': result['guestId'],
+            'vehicle_type': formData.vehicleType,
+            'estimated_weight': formData.estimatedWeight,
             'expires_at': DateTime.now().add(const Duration(hours: 24)).toIso8601String(),
           },
         );
 
-        // Show success message
+        // Store data for reprint (cetak ulang tanpa duplikasi)
+        setState(() {
+          _currentGuestLogId = result['guestId'] as String?;
+          _lastGeneratedQRData = qrData;
+          _registeredIntent = _generationIntent; // Simpan intent pilihan user saat registrasi
+          _isFormRegistered = true;
+        });
+
         SatpamDashboardHelpers.showSnackBar(
           context,
-          'QR Code berhasil dibuat untuk $driverName ($vehiclePlate)',
-          isError: false,
+          'QR Code berhasil dibuat untuk $driverName ($vehiclePlate). $photosSaved Foto tersimpan.',
         );
 
-        // Debug: Check stored data
-        await _debugCheckStoredTokens();
-
-        // Clear form after successful generation
-        _clearRegistrationForm();
+        // Refresh dashboard data to show the new entry
+        await _loadDashboardData(showLoading: false);
       }
     } catch (e) {
       _logger.e('Error during QR generation', error: e);
@@ -782,83 +774,370 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
       }
     } finally {
       if (mounted) {
-        setState(() {
-          _isLoadingAction = false;
-        });
+        setState(() => _isLoadingAction = false);
       }
     }
   }
 
-  /// Debug method to check stored tokens in database
-  Future<void> _debugCheckStoredTokens() async {
+  void _handleQRScan() {
+    setState(() {
+      _isScanning = !_isScanning;
+      // Turn off flash when stopping scan
+      if (!_isScanning && _isFlashOn) {
+        _isFlashOn = false;
+        _scannerController?.toggleTorch();
+      }
+    });
+    
+    if (_isScanning) {
+      _logger.i('Scanner started inline');
+      _scannerController?.start();
+    } else {
+      _logger.i('Scanner stopped inline');
+      _scannerController?.stop();
+    }
+  }
+
+  /// Toggle flash/torch for scanner
+  void _handleFlashToggle() {
+    if (_isScanning && _scannerController != null) {
+      setState(() {
+        _isFlashOn = !_isFlashOn;
+      });
+      _scannerController?.toggleTorch();
+      _logger.i('Flash toggled: $_isFlashOn');
+    }
+  }
+
+  void _onQRDetected(BarcodeCapture capture) {
+    final List<Barcode> barcodes = capture.barcodes;
+    if (barcodes.isNotEmpty) {
+      final String? qrData = barcodes.first.rawValue;
+      if (qrData != null) {
+        _processQRData(qrData);
+        _handleQRScan(); // Stop scanning (toggle off) after successful detection
+      }
+    }
+  }
+
+  Future<void> _processQRData(String qrData) async {
+    // Check if QR service is available
+    if (_serviceState == null || _serviceState!.qrService == null) {
+      SatpamDashboardHelpers.showSnackBar(
+        context,
+        'Service QR tidak tersedia, mohon tunggu...',
+        isError: true,
+      );
+      return;
+    }
+    
+    final qrService = _serviceState!.qrService!;
+
+    // Set processing state
+    if (mounted) {
+      setState(() => _isProcessingQR = true);
+    }
+
     try {
-      _logger.i('🔍 === DEBUG: Checking stored tokens ===');
-      
-      final jwtQRService = JWTQRService();
-      await jwtQRService.initialize();
-      
-      // Get recent tokens
-      final recentTokens = await jwtQRService.getRecentGuestTokens(limit: 5);
-      _logger.i('🔍 Recent guest tokens found: ${recentTokens.length}');
-      
-      for (int i = 0; i < recentTokens.length; i++) {
-        final token = recentTokens[i];
-        _logger.i('🔍 Token ${i+1}:');
-        _logger.i('  - JTI: ${token['jti']}');
-        _logger.i('  - Guest ID: ${token['guest_id']}');
-        _logger.i('  - Name: ${token['name']}');
-        _logger.i('  - Vehicle: ${token['vehicle_plate']}');
-        _logger.i('  - Purpose: ${token['purpose']}');
-        _logger.i('  - Cargo: ${token['cargo_type']}');
-        _logger.i('  - Created: ${DateTime.fromMillisecondsSinceEpoch(token['created_at'] ?? 0)}');
-        _logger.i('  - Expires: ${DateTime.fromMillisecondsSinceEpoch(token['expires_at'] ?? 0)}');
-        _logger.i('  - Used: ${token['is_used'] == 1 ? 'Yes' : 'No'}');
-        _logger.i('  - Sync Status: ${token['sync_status']}');
-        _logger.i('  ----');
+      // Parse QR data
+      final parseResult = await qrService.parseQRData(qrData);
+      if (!parseResult.isValid) {
+        _showValidationError('QR Code tidak valid: ${parseResult.error}');
+        _addRecentScan(
+          vehiclePlate: 'Unknown',
+          driverName: 'Invalid QR',
+          action: 'ERROR',
+          isSuccess: false,
+        );
+        return;
+      }
+
+      // Handle EMPLOYEE_ACCESS
+      if (parseResult.data!['type'] == 'EMPLOYEE_ACCESS') {
+        _logger.i('Processing employee QR: ${parseResult.data!['name']}');
+
+        // Use Gate ID from POS settings
+        final gateId = _registrationFormData.posNumber.isNotEmpty
+            ? _registrationFormData.posNumber
+            : 'MAIN_GATE';
+
+        // Process employee access
+        final success = await SatpamDashboardServices.handleEmployeeQR(
+          serviceState: _serviceState!,
+          employeeData: parseResult.data!,
+          gateId: gateId,
+          context: context,
+        );
+
+        if (success) {
+          // Add to recent scans
+          _addRecentScan(
+            vehiclePlate: parseResult.data!['employee_id'] ?? 'N/A',
+            driverName: parseResult.data!['name'] ?? 'Karyawan',
+            action: 'ENTRY',
+            isSuccess: true,
+          );
+          // Refresh dashboard data
+          _loadDashboardData(showLoading: false);
+        }
+        return;
       }
       
-      // Get token stats
-      final stats = await jwtQRService.getTokenStats();
-      _logger.i('🔍 Token Statistics:');
-      _logger.i('  - Total Issued: ${stats['total_issued']}');
-      _logger.i('  - Total Used: ${stats['total_used']}');
-      _logger.i('  - Total Blacklisted: ${stats['total_blacklisted']}');
-      _logger.i('  - Active Tokens: ${stats['active_tokens']}');
+      // Handle GUEST_ACCESS (Existing Logic)
       
-      _logger.i('🔍 === DEBUG: End token check ===');
+      // Extract data
+      final guestData = parseResult.data!;
+      final allowedScan = guestData['allowed_scan'] as String?;
+      
+      if (allowedScan == null) {
+        _showValidationError('QR Code tidak memiliki informasi scan yang valid');
+        return;
+      }
+      
+      // Auto-determine direction
+      final scanDirection = allowedScan.toUpperCase();
+      final detectedDirection = scanDirection == 'ENTRY' ? GateCheckDirection.entry : GateCheckDirection.exit;
+      
+      // Validate
+      final validation = await qrService.validateScanDirection(parseResult.token!, scanDirection);
+      
+      if (!validation.isValid) {
+        _showValidationError(validation.error ?? 'Validasi QR Code gagal');
+        _addRecentScan(
+          vehiclePlate: guestData['vehicle_plate'] ?? 'Unknown',
+          driverName: guestData['name'] ?? 'Unknown',
+          action: scanDirection,
+          isSuccess: false,
+        );
+        return;
+      }
+      
+      // Success - navigate to result page
+      // Requires QRScanResultPage to handle confirmation
+      final result = await Navigator.of(context).push<Map<String, dynamic>>(
+        MaterialPageRoute(
+          builder: (context) => QRScanResultPage(
+            guestData: guestData,
+            scannedToken: parseResult.token!,
+            detectedDirection: detectedDirection,
+          ),
+        ),
+      );
+      
+      // Handle the result from the result page
+      if (result != null && result['confirmed'] == true) {
+        await _handleConfirmedGateCheck(result);
+        
+        // Add to recent scans
+        _addRecentScan(
+          vehiclePlate: guestData['vehicle_plate'] ?? 'Unknown',
+          driverName: guestData['name'] ?? 'Guest',
+          action: scanDirection,
+          isSuccess: true,
+        );
+      }
+      
     } catch (e) {
-      _logger.e('❌ Error checking stored tokens', error: e);
+      _showValidationError('Error memproses QR: ${e.toString()}');
+    } finally {
+      // Reset processing state
+      if (mounted) {
+        setState(() => _isProcessingQR = false);
+      }
     }
   }
 
-  /// Clear registration form after successful QR generation
+  /// Add scan result to recent scans list
+  void _addRecentScan({
+    required String vehiclePlate,
+    required String driverName,
+    required String action,
+    required bool isSuccess,
+  }) {
+    if (mounted) {
+      setState(() {
+        _recentScans.insert(
+          0,
+          RecentScanData(
+            vehiclePlate: vehiclePlate,
+            driverName: driverName,
+            action: action,
+            timestamp: DateTime.now(),
+            isSuccess: isSuccess,
+          ),
+        );
+        // Keep only last 10 scans
+        if (_recentScans.length > 10) {
+          _recentScans = _recentScans.sublist(0, 10);
+        }
+      });
+    }
+  }
+
+  void _showValidationError(String message) {
+    SatpamDashboardHelpers.showSnackBar(context, message, isError: true);
+  }
+
+  Future<void> _handleConfirmedGateCheck(Map<String, dynamic> result) async {
+    try {
+      if (_serviceState == null) throw Exception('Service unavailable');
+
+      final guestData = result['guestData'] as Map<String, dynamic>?;
+      if (guestData == null) throw Exception('Guest data is missing');
+      
+      final scannedToken = result['scannedToken'] as String?;
+      if (scannedToken == null || scannedToken.isEmpty) {
+        throw Exception('Scanned token is missing');
+      }
+      
+      // Safe cast/extraction for detectedDirection
+      final directionRaw = result['detectedDirection'];
+      if (directionRaw == null || directionRaw is! GateCheckDirection) {
+        throw Exception('Invalid GateCheckDirection: $directionRaw');
+      }
+      final detectedDirection = directionRaw;
+      
+      final notes = result['notes'] as String? ?? '';
+
+      // Use POS number from POS settings
+      final validPosNumber = _registrationFormData.posNumber.isNotEmpty
+          ? _registrationFormData.posNumber
+          : 'MAIN_GATE';
+
+      if (detectedDirection == GateCheckDirection.exit) {
+        await _processExitGateCheckInline(validPosNumber, scannedToken, guestData, result);
+      } else {
+        await _processEntryGateCheckInline(validPosNumber, scannedToken, guestData, result);
+      }
+      
+      // Refresh dashboard
+      await _loadDashboardData(showLoading: false);
+
+    } catch (e) {
+      _logger.e('Error processing check confirmation', error: e);
+      SatpamDashboardHelpers.showSnackBar(context, 'Error processing check: ${e.toString()}', isError: true);
+    }
+  }
+
+  Future<void> _processEntryGateCheckInline(
+    String posNumber, 
+    String scannedToken, 
+    Map<String, dynamic> guestData,
+    Map<String, dynamic> resultData,
+  ) async {
+    final qrService = _serviceState!.qrService!;
+    final dbService = _serviceState!.databaseService!;
+    
+    // Mark QR phase as used
+    await qrService.markPhaseAsUsed(scannedToken, GateCheckDirection.entry.value);
+
+    final currentUserId = await _jwtStorage.getCurrentUserId();
+    final now = DateTime.now();
+    
+    final guestLogData = {
+      'driver_name': guestData['name'] ?? '',
+      'vehicle_plate': guestData['vehicle_plate'] ?? '',
+      'vehicle_type': guestData['vehicle_type'] ?? 'Lainnya',
+      'destination': guestData['destination'] ?? 'Business Visit',
+      'gate_position': posNumber,
+      'created_by': currentUserId ?? 'unknown_user',
+      'notes': resultData['notes'] as String?,
+      'second_cargo': resultData['secondCargo'] as String?,
+      'entry_time': now.millisecondsSinceEpoch,
+      'generation_intent': 'ENTRY',
+      'registration_source': 'QR_SCAN',
+    };
+
+    // Save to database
+    await dbService.createGuestLog(guestLogData);
+    
+    SatpamDashboardHelpers.showSnackBar(
+      context, 
+      'Gate Check MASUK Berhasil! (${guestData['vehicle_plate']})',
+    );
+  }
+
+  Future<void> _processExitGateCheckInline(
+    String posNumber, 
+    String scannedToken, 
+    Map<String, dynamic> guestData,
+    Map<String, dynamic> resultData,
+  ) async {
+    final qrService = _serviceState!.qrService!;
+    final dbService = _serviceState!.databaseService!;
+    final vehiclePlate = guestData['vehicle_plate'] ?? '';
+
+    // Validate token again
+    final qrValidation = await qrService.validateToken(scannedToken);
+    if (!qrValidation.isValid) throw Exception('QR Token invalid: ${qrValidation.error}');
+
+    // Cross device validation
+    final validationResult = await _crossDeviceService.validateExitProcessing(
+      vehiclePlate: vehiclePlate,
+      qrGuestData: qrValidation.data!,
+    );
+
+    if (!(validationResult['isValid'] as bool)) {
+      throw Exception(validationResult['error']);
+    }
+    
+    if (validationResult['warning'] != null) {
+      SatpamDashboardHelpers.showSnackBar(context, validationResult['warning']);
+    }
+
+    // Mark used
+    await qrService.markPhaseAsUsed(scannedToken, GateCheckDirection.exit.value);
+    
+    final currentUserId = await _jwtStorage.getCurrentUserId();
+    
+    // Create exit record
+    await _crossDeviceService.createExitRecord(
+      vehiclePlate: vehiclePlate,
+      driverName: guestData['name'] ?? '',
+      posNumber: posNumber,
+      entryReference: validationResult['entryReference'],
+      qrGuestData: QRScanData.fromJson(qrValidation.data!),
+      actualWeight: resultData['actualWeight'] as double?,
+      secondCargo: resultData['secondCargo'] as String?,
+      notes: resultData['notes'] as String?,
+      createdBy: currentUserId ?? 'unknown_user',
+    );
+
+    SatpamDashboardHelpers.showSnackBar(
+      context, 
+      'Gate Check KELUAR Berhasil! ($vehiclePlate)',
+    );
+  }
+
+  void _handleManualEntry() {
+    _logger.i('Manual entry initiated');
+    _switchToTab(1); // Switch to registration tab
+  }
+
   void _clearRegistrationForm() {
     setState(() {
       _currentFormData = null;
-      _generationIntent = 'ENTRY'; // Reset to default
+      // _generationIntent tetap berdasarkan pilihan user (ENTRY/EXIT toggle)
+      _currentGuestLogId = null;
+      _lastGeneratedQRData = null;
+      _registeredIntent = null;
+      _isFormRegistered = false;
     });
-    
-    // Reset the form data object
     _registrationFormData.clear();
-    
-    _logger.d('Registration form cleared after QR generation');
   }
 
-  /// Format datetime for display
-  String _formatDateTime(DateTime dateTime) {
-    return '${dateTime.day}/${dateTime.month}/${dateTime.year} '
-           '${dateTime.hour.toString().padLeft(2, '0')}:'
-           '${dateTime.minute.toString().padLeft(2, '0')}';
+  /// Handle "Daftar Tamu Baru" button - clears form and resets reprint state
+  void _handleRegisterNew() {
+    _clearRegistrationForm();
   }
 
-  // Navigation methods (now handled by bottom navigation)
-
-  /// Navigate to history tab via bottom navigation
-  void _navigateToHistoryTab() {
-    _switchToTab(3); // History is tab index 3
+  // Navigation
+  
+  void _switchToTab(int index) {
+    setState(() => _currentTabIndex = index);
+    _mainTabController.animateTo(index);
   }
 
-  /// Build bottom navigation
   Widget _buildBottomNavigation() {
     return SatpamDashboardWidgets.buildBottomNavigation(
       currentIndex: _currentTabIndex,
@@ -866,129 +1145,126 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
     );
   }
 
-
-  // Event handlers and utility methods
-
-  /// Switch to specified tab
-  void _switchToTab(int index) {
-    setState(() => _currentTabIndex = index);
-    _mainTabController.animateTo(index);
-  }
-
-  /// Check if app is in offline mode
-  bool _isOfflineMode() {
-    return context.read<AuthBloc>().state is AuthAuthenticated &&
-        (context.read<AuthBloc>().state as AuthAuthenticated).isOfflineMode;
-  }
-
-  /// Get current time formatted as HH:MM
-  String _getCurrentTime() {
-    final now = DateTime.now();
-    return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-  }
-
-  /// Convert logs to activity data format for recent activity section
-  List<Map<String, dynamic>> _convertLogsToActivityData(
-    List<GuestLog> guestLogs,
-    List<AccessLog> accessLogs,
-  ) {
-    final activities = <Map<String, dynamic>>[];
-    
-    // Convert guest logs to activities
-    for (final log in guestLogs.take(5)) {
-      final logTime = log.timestamp;
-      
-      // Add activity based on the actual action
-      activities.add({
-        'plate': log.vehiclePlate,
-        'action': log.action.toUpperCase(),
-        'time': '${logTime.hour.toString().padLeft(2, '0')}:${logTime.minute.toString().padLeft(2, '0')}',
-        'driver': log.name.isNotEmpty ? log.name : 'Guest',
-        'duration': null, // Duration would need to be calculated by matching entry/exit pairs
-        'is_real': true,
-      });
-    }
-    
-    // Sort by time (most recent first)
-    activities.sort((a, b) => b['time'].compareTo(a['time']));
-    
-    return activities.take(5).toList();
-  }
-
   // Dialog handlers
 
-  /// Show sync dialog
-  void _showSyncDialog() {
-    SatpamDashboardDialogs.showSyncDialog(
+  void _showPOSSettingsDialog() async {
+    final settings = await POSSettingsService.getSettings();
+    final posNumberController = TextEditingController(text: settings.posNumber);
+    final posNameController = TextEditingController(text: settings.posName);
+
+    if (!mounted) return;
+
+    showDialog(
       context: context,
-      repositoryStats: _repositoryStats,
-      onManualSync: _performManualSync,
-      onDatabaseHealth: () async {
-        // Database health check implementation
-        _logger.i('Performing database health check...');
-      },
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.door_front_door, color: Color(0xFF8B5CF6)),
+            SizedBox(width: 8),
+            Text('Pengaturan POS', style: TextStyle(color: Colors.black, fontSize: 18)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: posNumberController,
+              style: const TextStyle(color: Colors.black),
+              decoration: InputDecoration(
+                labelText: 'Nomor/ID POS',
+                labelStyle: const TextStyle(color: Colors.black54),
+                hintText: 'cth: MAIN_GATE, POS_1',
+                hintStyle: const TextStyle(color: Colors.black38),
+                prefixIcon: const Icon(Icons.tag, color: Color(0xFF8B5CF6)),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: Colors.grey[400]!),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: Color(0xFF8B5CF6)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: posNameController,
+              style: const TextStyle(color: Colors.black),
+              decoration: InputDecoration(
+                labelText: 'Nama POS',
+                labelStyle: const TextStyle(color: Colors.black54),
+                hintText: 'cth: Gerbang Utama',
+                hintStyle: const TextStyle(color: Colors.black38),
+                prefixIcon: const Icon(Icons.label_outline, color: Color(0xFF8B5CF6)),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: Colors.grey[400]!),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: Color(0xFF8B5CF6)),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await POSSettingsService.resetToDefaults();
+              posNumberController.text = 'MAIN_GATE';
+              posNameController.text = 'Gerbang Utama';
+            },
+            child: const Text('Reset', style: TextStyle(color: Colors.black54)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal', style: TextStyle(color: Colors.black54)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF8B5CF6),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: () async {
+              final posNumber = posNumberController.text.trim();
+              final posName = posNameController.text.trim();
+              if (posNumber.isEmpty) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Nomor POS tidak boleh kosong')),
+                );
+                return;
+              }
+              await POSSettingsService.saveSettings(
+                posNumber: posNumber,
+                posName: posName.isNotEmpty ? posName : posNumber,
+              );
+              await _loadPOSSettings();
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Simpan', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
     );
   }
 
-  /// Show POS settings dialog
-  void _showPOSSettingsDialog() {
-    SatpamDashboardDialogs.showPOSSettingsDialog(context);
-  }
-
-  /// Show advanced settings dialog
-  void _showAdvancedSettingsDialog() {
-    // Advanced settings placeholder
-    SatpamDashboardHelpers.showSnackBar(
-      context,
-      'Pengaturan Lanjutan - Fitur dalam pengembangan',
-    );
-  }
-
-
-  /// Run database validation test
-  void _runDatabaseValidationTest() async {
-    try {
-      // Database validation test placeholder
-      _logger.i('Running database validation test...');
-      
-      if (mounted) {
-        SatpamDashboardHelpers.showSnackBar(
-          context,
-          'Validasi Database - Fitur dalam pengembangan',
-        );
-      }
-    } catch (e) {
-      _logger.e('Database validation test failed', error: e);
-      if (mounted) {
-        SatpamDashboardHelpers.showSnackBar(
-          context,
-          'Database validation test failed: ${e.toString()}',
-          isError: true,
-        );
-      }
-    }
-  }
-
-  /// Perform manual sync
   Future<void> _performManualSync() async {
     try {
-      // Ensure service state is available
       if (_serviceState == null) {
-        throw Exception('Service tidak tersedia, mohon tunggu inisialisasi selesai');
+        throw Exception('Service tidak tersedia');
       }
 
       await SatpamDashboardServices.performManualSync(
         context: context,
         serviceState: _serviceState!,
         onSyncStart: () {
-          if (mounted) {
-            setState(() => _isLoading = true);
-          }
+          if (mounted) setState(() => _isLoading = true);
         },
         onSyncComplete: () {
-          if (mounted) {
-            setState(() => _isLoading = false);
-          }
+          if (mounted) setState(() => _isLoading = false);
         },
       );
       await _loadDashboardData(showLoading: false);
@@ -998,10 +1274,33 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
         setState(() => _isLoading = false);
         SatpamDashboardHelpers.showSnackBar(
           context,
-          'Sinkronisasi gagal: ${e.toString()}',
+          'Sync gagal: ${e.toString()}',
           isError: true,
         );
       }
     }
+  }
+
+  // Data conversion helpers
+
+  List<ActivityData> _convertLogsToActivityData(
+    List<GuestLog> guestLogs,
+    List<AccessLog> accessLogs,
+  ) {
+    final activities = <ActivityData>[];
+    
+    for (final log in guestLogs.take(5)) {
+      final logTime = log.timestamp;
+      activities.add(ActivityData(
+        plate: log.vehiclePlate,
+        driver: log.name.isNotEmpty ? log.name : 'Guest',
+        time: '${logTime.hour.toString().padLeft(2, '0')}:${logTime.minute.toString().padLeft(2, '0')}',
+        destination: log.destination ?? '',
+        isEntry: log.action.toUpperCase() == 'ENTRY',
+        registrationSource: log.registrationSource,
+      ));
+    }
+    
+    return activities;
   }
 }

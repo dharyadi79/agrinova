@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:gql/ast.dart';
 import 'package:graphql_flutter/graphql_flutter.dart';
 
@@ -18,7 +19,6 @@ class GateCheckQueries {
           guestName
           guestCompany
           vehiclePlate
-          purpose
           expiresAt
         }
         metadata {
@@ -38,15 +38,8 @@ class GateCheckQueries {
         success
         valid
         tokenData {
-          tokenId
-          generationIntent
-          scanIntent
-          guestName
-          guestCompany
           vehiclePlate
           vehicleType
-          purpose
-          estimatedDuration
           notes
         }
         metadata {
@@ -131,7 +124,7 @@ class GateCheckQueries {
 
   /// Sync guest log mutation
   static const String syncGuestLogMutation = r'''
-    mutation SyncGuestLog($input: GuestLogSyncInput!) {
+    mutation SyncGuestLog($input: GuestLogSyncIndividualInput!) {
       syncGuestLog(input: $input) {
         success
         guestLogId
@@ -160,21 +153,41 @@ class GateCheckQueries {
     }
   ''';
 
+  /// Sync employee log mutation
+  static const String syncEmployeeLogMutation = r'''
+    mutation SyncEmployeeLog($input: EmployeeLogSyncInput!) {
+      syncEmployeeLog(input: $input) {
+        success
+        employeeLogId
+        syncTransactionId
+        message
+      }
+    }
+  ''';
+
   /// Get QR tokens query
   static const String getQRTokensQuery = r'''
-    query GetQRTokens($limit: Int, $offset: Int) {
-      qrTokens(limit: $limit, offset: $offset) {
+    query GetQRTokens($input: QRTokenQuery) {
+      qrTokens(input: $input) {
         id
+        jti
         generationIntent
         allowedScan
-        guestName
-        guestCompany
-        vehiclePlate
-        vehicleType
+        currentUsage
+        maxUsage
         status
-        createdAt
-        usedAt
         expiresAt
+        generatedAt
+        lastUsedAt
+        guestLog {
+          id
+          guestName
+          guestCompany
+          vehiclePlate
+          vehicleType
+        }
+        createdAt
+        updatedAt
       }
     }
   ''';
@@ -215,30 +228,41 @@ class GateCheckQueries {
     }
   ''';
 
-  /// Get guest logs query
-  static const String getGuestLogsQuery = r'''
-    query GetGuestLogs($limit: Int, $offset: Int, $status: String) {
-      guestLogs(limit: $limit, offset: $offset, status: $status) {
-        id
-        qrToken
-        guestName
-        guestCompany
-        vehiclePlate
-        vehicleType
-        purpose
-        status
-        entryAt
-        exitAt
-        photos {
+  /// Get gate check sync records query
+  static const String gateCheckSyncRecordsQuery = r'''
+    query GateCheckSyncRecords($input: GateCheckSyncQuery!) {
+      gateCheckSyncRecords(input: $input) {
+        records {
           id
-          fileName
-          photoType
-          fileSize
-          format
-          uploadedAt
+          guestId
+          guestName
+          guestCompany
+          vehiclePlate
+          vehicleType
+          destination
+          gatePosition
+          notes
+          qrTokens {
+            id
+            jti
+            status
+          }
+          photos {
+            id
+            photoId
+            photoType
+            filePath
+          }
+          syncStatus
+          createdAt
+          updatedAt
         }
-        createdAt
-        updatedAt
+        totalCount
+        hasMore
+        syncMetadata {
+          lastSyncAt
+          pendingSyncCount
+        }
       }
     }
   ''';
@@ -262,9 +286,6 @@ class GateCheckQueries {
           }
           ... on GuestLogUpdated {
             guestLogId
-            guestName
-            status
-            updatedAt
           }
           ... on PhotoUploaded {
             photoId
@@ -289,7 +310,6 @@ class GateCheckQueries {
     required String vehicleType,
     required String purpose,
     String? notes,
-    int? estimatedDuration,
     String? deviceId,
   }) {
     return MutationOptions(
@@ -303,7 +323,6 @@ class GateCheckQueries {
           'vehicleType': vehicleType,
           'purpose': purpose,
           if (notes != null) 'notes': notes,
-          if (estimatedDuration != null) 'estimatedDuration': estimatedDuration,
           if (deviceId != null) 'deviceId': deviceId,
         },
       },
@@ -383,11 +402,11 @@ class GateCheckQueries {
     required String guestName,
     required String guestCompany,
     required String vehiclePlate,
-    required String status,
     required String entryAt,
     String? exitAt,
     List<Map<String, dynamic>>? photos,
     Map<String, dynamic>? metadata,
+    required String companyId,
   }) {
     return MutationOptions(
       document: gql(syncGuestLogMutation),
@@ -398,11 +417,11 @@ class GateCheckQueries {
           'guestName': guestName,
           'guestCompany': guestCompany,
           'vehiclePlate': vehiclePlate,
-          'status': status,
           'entryAt': entryAt,
           if (exitAt != null) 'exitAt': exitAt,
           if (photos != null) 'photos': photos,
-          if (metadata != null) 'metadata': metadata,
+          if (metadata != null) 'metadata': jsonEncode(metadata),
+          'companyId': companyId,
         },
       },
       errorPolicy: ErrorPolicy.all,
@@ -430,13 +449,44 @@ class GateCheckQueries {
     );
   }
 
+  /// Create sync employee log mutation options
+  static MutationOptions syncEmployeeLogOptions({
+    required String deviceId,
+    required Map<String, dynamic> record,
+    required String clientTimestamp,
+  }) {
+    return MutationOptions(
+      document: gql(syncEmployeeLogMutation),
+      variables: {
+        'input': {
+          'deviceId': deviceId,
+          'record': record,
+          'clientTimestamp': clientTimestamp,
+        },
+      },
+      errorPolicy: ErrorPolicy.all,
+      fetchPolicy: FetchPolicy.networkOnly,
+    );
+  }
+
   /// Create get QR tokens query options
-  static QueryOptions getQRTokensOptions({int? limit, int? offset}) {
+  static QueryOptions getQRTokensOptions({
+    int? limit,
+    String? deviceId,
+    String? status,
+    String? intent,
+    bool includeExpired = false,
+  }) {
     return QueryOptions(
       document: gql(getQRTokensQuery),
       variables: {
-        if (limit != null) 'limit': limit,
-        if (offset != null) 'offset': offset,
+        'input': {
+          if (limit != null) 'limit': limit,
+          if (deviceId != null) 'deviceId': deviceId,
+          if (status != null) 'status': status,
+          if (intent != null) 'intent': intent,
+          'includeExpired': includeExpired,
+        },
       },
       errorPolicy: ErrorPolicy.all,
       fetchPolicy: FetchPolicy.cacheAndNetwork,
@@ -469,27 +519,33 @@ class GateCheckQueries {
     );
   }
 
-  /// Create get guest logs query options
-  static QueryOptions getGuestLogsOptions({
-    int? limit,
-    int? offset,
-    String? status,
+  /// Create gate check sync records query options
+  static QueryOptions gateCheckSyncRecordsOptions({
+    required String deviceId,
+    int limit = 50,
+    int offset = 0,
+    DateTime? updatedSince,
+    bool includePhotos = false,
   }) {
     return QueryOptions(
-      document: gql(getGuestLogsQuery),
+      document: gql(gateCheckSyncRecordsQuery),
       variables: {
-        if (limit != null) 'limit': limit,
-        if (offset != null) 'offset': offset,
-        if (status != null) 'status': status,
+        'input': {
+          'deviceId': deviceId,
+          'limit': limit,
+          'offset': offset,
+          if (updatedSince != null) 'updatedSince': updatedSince.toIso8601String(),
+          'includePhotos': includePhotos,
+        },
       },
       errorPolicy: ErrorPolicy.all,
-      fetchPolicy: FetchPolicy.cacheAndNetwork,
+      fetchPolicy: FetchPolicy.networkOnly,
     );
   }
 
   /// Create gate check updates subscription options
-  static SubscriptionOptions gateCheckUpdatesOptions() {
-    return SubscriptionOptions(
+  static SubscriptionOptions<Map<String, dynamic>> gateCheckUpdatesOptions() {
+    return SubscriptionOptions<Map<String, dynamic>>(
       document: gql(gateCheckUpdatesSubscription),
       errorPolicy: ErrorPolicy.all,
     );
@@ -518,42 +574,31 @@ class GateCheckQueries {
           guestName
           guestCompany
           vehiclePlate
-          status
         }
       }
     }
   ''';
   
-  /// Guest log updates subscription
+  /// Vehicle entry subscription (matches backend satpamVehicleEntry)
   static const String guestLogUpdatesSubscription = r'''
-    subscription GuestLogUpdates(
-      $vehiclePlate: String
-      $status: String
-    ) {
-      guestLogUpdates(
-        vehiclePlate: $vehiclePlate
-        status: $status
-      ) {
-        guestId
-        guestName
-        guestCompany
+    subscription SatpamVehicleEntry {
+      satpamVehicleEntry {
+        id
+        localId
+        driverName
         vehiclePlate
-        purpose
+        vehicleType
+        destination
+        gatePosition
         entryTime
         exitTime
-        status
-        gatePosition
-        qrToken
-        photos {
-          photoId
-          type
-          photoUrl
-          thumbnailUrl
-        }
+        entryGate
+        exitGate
+        generationIntent
         notes
-        updatedAt
-        updateType
-        updatedBy
+        createdBy
+        createdAt
+        syncStatus
       }
     }
   ''';
@@ -562,8 +607,8 @@ class GateCheckQueries {
   static const String gateCheckStatisticsQuery = r'''
     query GetGateCheckStatistics(
       $gateId: String
-      $fromDate: DateTime
-      $toDate: DateTime
+      $fromDate: Time
+      $toDate: Time
     ) {
       gateCheckStatistics(
         gateId: $gateId
@@ -622,9 +667,6 @@ class GateCheckQueries {
           vehicleType
           purpose
           destination
-          entryTime
-          exitTime
-          status
           gatePosition
           qrToken
           photos {
@@ -660,9 +702,6 @@ class GateCheckQueries {
           guestCompany
           vehiclePlate
           purpose
-          entryTime
-          exitTime
-          status
           gatePosition
           notes
         }
@@ -726,16 +765,9 @@ class GateCheckQueries {
   }
   
   /// Create guest log updates subscription options
-  static SubscriptionOptions guestLogUpdatesOptions({
-    String? vehiclePlate,
-    String? status,
-  }) {
+  static SubscriptionOptions guestLogUpdatesOptions() {
     return SubscriptionOptions(
       document: gql(guestLogUpdatesSubscription),
-      variables: {
-        if (vehiclePlate != null) 'vehiclePlate': vehiclePlate,
-        if (status != null) 'status': status,
-      },
       errorPolicy: ErrorPolicy.all,
     );
   }

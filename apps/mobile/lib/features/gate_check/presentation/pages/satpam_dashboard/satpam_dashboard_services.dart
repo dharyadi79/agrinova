@@ -1,6 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:logger/logger.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../../../core/services/graphql_sync_service.dart';
 import '../../../../../core/services/role_based_sync_service.dart';
@@ -8,87 +11,52 @@ import '../../../../../core/services/jwt_qr_service.dart';
 import '../../../../../core/database/enhanced_database_service.dart';
 import '../../../../../core/services/connectivity_service.dart';
 import '../../../../../core/services/jwt_storage_service.dart';
-import '../../../../../core/services/pos_settings_service.dart';
 import '../../../../../core/services/gate_check_camera_service.dart';
 import '../../../../../core/graphql/graphql_client.dart';
 import '../../../data/models/gate_check_models.dart';
 import '../../widgets/vehicle_camera_widget.dart';
 import 'satpam_dashboard_constants.dart';
 import 'satpam_dashboard_helpers.dart';
+import '../../../../../core/di/dependency_injection.dart';
+import 'satpam_dashboard_dialogs.dart';
 
 /// Business logic and service handlers for Satpam Dashboard
 class SatpamDashboardServices {
   static final Logger _logger = Logger();
 
   /// Initialize all required services
+  /// Initialize all required services
   static Future<SatpamDashboardServiceState> initializeServices() async {
-    int retryCount = 0;
-    const int maxRetries = SatpamDashboardConstants.maxServiceInitRetries;
-    const Duration retryDelay = SatpamDashboardConstants.serviceInitRetryDelay;
-    
-    while (retryCount < maxRetries) {
-      try {
-        _logger.i('Initializing services (attempt ${retryCount + 1}/$maxRetries)');
-        
-        // Initialize database service
-        final databaseService = EnhancedDatabaseService();
-        _logger.d('Database service initialized successfully');
-        
-        // Initialize connectivity service
-        final connectivityService = ConnectivityService(Connectivity());
-        _logger.d('Connectivity service initialized successfully');
-        
-        // Initialize JWT storage service
-        final jwtStorageService = JWTStorageService();
-        _logger.d('JWT storage service initialized successfully');
-        
-        // Initialize QR service
-        final qrService = JWTQRService();
-        await qrService.initialize();
-        _logger.d('QR service initialized successfully');
-        
-        // Initialize role-based sync service
-        final roleBasedSyncService = RoleBasedSyncService(
-          database: databaseService,
-          jwtStorage: jwtStorageService,
-        );
-        
-        // Initialize sync service
-        final syncService = GraphQLSyncService(
-          database: databaseService,
-          graphqlClient: AgroGraphQLClient(
-            jwtStorageService: jwtStorageService,
-            connectivityService: connectivityService,
-          ),
-          connectivity: connectivityService,
-          jwtStorage: jwtStorageService,
-        );
-        _logger.d('Sync service initialized successfully');
-        
-        _logger.i('All services initialized successfully');
-        return SatpamDashboardServiceState(
-          databaseService: databaseService,
-          connectivityService: connectivityService,
-          jwtStorageService: jwtStorageService,
-          qrService: qrService,
-          syncService: syncService,
-          isInitialized: true,
-        );
-        
-      } catch (e) {
-        retryCount++;
-        _logger.w('Service initialization failed (attempt $retryCount/$maxRetries)', error: e);
-        
-        if (retryCount >= maxRetries) {
-          _logger.e('Service initialization failed after $maxRetries attempts - using fallback mode');
-          return await _initializeFallbackServices();
-        }
-        
-        await Future.delayed(retryDelay);
-      }
+    try {
+      _logger.i('Initializing SatpamDashboard services using Dependency Injection');
+      
+      // Retrieve already initialized singletons from GetIt
+      final databaseService = sl<EnhancedDatabaseService>();
+      final connectivityService = sl<ConnectivityService>();
+      final jwtStorageService = sl<JWTStorageService>();
+      
+      // JWTQRService - singleton factory
+      final qrService = JWTQRService(); 
+      await qrService.initialize();
+
+      // Retrieve loaded Sync Service
+      final syncService = sl<GraphQLSyncService>();
+      
+      _logger.i('All services retrieved from DI successfully');
+      
+      return SatpamDashboardServiceState(
+        databaseService: databaseService,
+        connectivityService: connectivityService,
+        jwtStorageService: jwtStorageService,
+        qrService: qrService,
+        syncService: syncService,
+        isInitialized: true,
+      );
+      
+    } catch (e) {
+      _logger.e('Service retrieval failed', error: e);
+      return await _initializeFallbackServices();
     }
-    
-    return SatpamDashboardServiceState(); // This should never be reached
   }
 
   /// Initialize fallback services for offline-only operation
@@ -98,6 +66,7 @@ class SatpamDashboardServices {
       
       final databaseService = EnhancedDatabaseService();
       final connectivityService = ConnectivityService(Connectivity());
+      await connectivityService.initialize(); // Initialize for connectivity detection
       final jwtStorageService = JWTStorageService();
       
       _logger.i('Fallback services initialized - dashboard will operate in offline-only mode');
@@ -141,8 +110,7 @@ class SatpamDashboardServices {
         
         _logger.d('Dashboard data loaded successfully from database');
       } else {
-        _logger.w('Database service not available - using mock data');
-        _simulateData(todayStats, recentLogs, recentAccessLogs, repositoryStats);
+        _logger.w('Database service not available - returning empty data');
       }
       
       return SatpamDashboardData(
@@ -181,38 +149,55 @@ class SatpamDashboardServices {
         'connectivity_service': serviceState.connectivityService != null,
         'jwt_storage_service': serviceState.jwtStorageService != null,
       };
+
+      // OPTIMIZATION: Run independent queries in parallel
+      final results = await Future.wait([
+        _getGuestLogCount(db),
+        _getTodayGuestLogCount(db),
+        _getEmployeeLogCount(db),
+        _getPendingSyncCount(db),
+        serviceState.syncService != null 
+            ? serviceState.syncService!.getLastSyncTime() 
+            : Future.value(null),
+      ]);
       
       // Basic counts
-      stats['total_guest_logs'] = await _getGuestLogCount(db) ?? 0;
-      stats['today_guest_logs'] = await _getTodayGuestLogCount(db) ?? 0;
-      stats['total_access_logs'] = await _getAccessLogCount(db) ?? 0;
-      stats['pending_sync'] = await _getPendingSyncCount(db) ?? 0;
+      stats['total_gate_guest_logs'] = results[0] ?? 0;
+      stats['today_gate_guest_logs'] = results[1] ?? 0;
+      stats['total_employee_logs'] = results[2] ?? 0;
+      stats['pending_sync'] = results[3] ?? 0;
       
-      // Database health
-      final dbHealth = await db.getDatabaseHealth();
-      stats['database_storage'] = {
-        'size_mb': dbHealth['size_mb'] ?? '0.00',
-        'health_status': dbHealth['status'] ?? 'unknown',
-      };
+      // Last sync time
+      if (results[4] != null) {
+        stats['last_sync'] = results[4];
+      }
       
+      // Database health - run this asynchronously/later if possible, 
+      // but for now keeping it here but noting it might differ in speed
+      // OPTIMIZATION: We could move this to a separate low-priority call if needed
+      // For now, we'll keep it but wrap in try-catch to not block unrelated stats if it fails
+      try {
+        final dbHealth = await db.getDatabaseHealth();
+        stats['database_storage'] = {
+          'size_mb': dbHealth['size_mb'] ?? '0.00',
+          'health_status': dbHealth['status'] ?? 'unknown',
+        };
+      } catch (e) {
+        stats['database_storage'] = {'status': 'error'};
+      }
+       
       // Connectivity status
+      // NON-BLOCKING CHECK: Use current property instead of awaiting check
       if (serviceState.connectivityService != null) {
         final isOnline = serviceState.connectivityService!.isOnline;
         stats['is_online'] = isOnline;
+        _logger.d('Connectivity status: isOnline=$isOnline');
       } else {
         stats['is_online'] = false;
       }
       
       // Photo storage info
-      stats['photo_storage'] = {
-        'total_files': 0, // Would be calculated from actual storage
-        'total_size_mb': '0.00',
-      };
-      
-      // Last sync time
-      if (serviceState.syncService != null) {
-        stats['last_sync'] = await serviceState.syncService!.getLastSyncTime();
-      }
+      stats['photo_storage'] = await _getPhotoStats(db);
       
       stats['is_syncing'] = false; // Would be updated during sync operations
       
@@ -224,10 +209,50 @@ class SatpamDashboardServices {
     return stats;
   }
 
+  /// Get photo storage stats
+  static Future<Map<String, dynamic>> _getPhotoStats(EnhancedDatabaseService db) async {
+    try {
+      // Check if table exists first
+      final tableCheck = await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='gate_check_photos'");
+      if (tableCheck.isEmpty) {
+        return {
+          'total_files': 0,
+          'pending_files': 0,
+          'synced_files': 0,
+          'total_size_mb': '0.00',
+        };
+      }
+
+      final totalResult = await db.rawQuery('SELECT COUNT(*) as count FROM gate_check_photos');
+      final total = totalResult.isNotEmpty ? totalResult.first['count'] as int? ?? 0 : 0;
+      
+      final pendingResult = await db.rawQuery(
+        "SELECT COUNT(*) as count FROM gate_check_photos WHERE sync_status = 'PENDING'"
+      );
+      final pending = pendingResult.isNotEmpty ? pendingResult.first['count'] as int? ?? 0 : 0;
+
+      return {
+        'total_files': total,
+        'pending_files': pending,
+        'synced_files': total - pending,
+        // Estimate 0.5MB per photo if we can't check file size easily
+        'total_size_mb': (total * 0.5).toStringAsFixed(2),
+      };
+    } catch (e) {
+      _logger.w('Error getting photo stats', error: e);
+      return {
+        'total_files': 0,
+        'pending_files': 0,
+        'synced_files': 0,
+        'total_size_mb': '0.00',
+      };
+    }
+  }
+    
   /// Get guest log count
   static Future<int?> _getGuestLogCount(EnhancedDatabaseService db) async {
     try {
-      final result = await db.rawQuery('SELECT COUNT(*) as count FROM guest_logs');
+      final result = await db.rawQuery('SELECT COUNT(*) as count FROM gate_guest_logs');
       return result.isNotEmpty ? result.first['count'] as int? : 0;
     } catch (e) {
       _logger.w('Error getting guest log count', error: e);
@@ -240,7 +265,7 @@ class SatpamDashboardServices {
     try {
       final todayStart = DateTime.now().subtract(const Duration(hours: 24)).millisecondsSinceEpoch;
       final result = await db.rawQuery(
-        'SELECT COUNT(*) as count FROM guest_logs WHERE created_at >= ?',
+        "SELECT COUNT(*) as count FROM gate_guest_logs WHERE created_at >= ? AND (generation_intent IS NULL OR generation_intent != 'EXIT')",
         [todayStart],
       );
       return result.isNotEmpty ? result.first['count'] as int? : 0;
@@ -250,14 +275,16 @@ class SatpamDashboardServices {
     }
   }
 
-  /// Get access log count
-  static Future<int?> _getAccessLogCount(EnhancedDatabaseService db) async {
+  /// Get employee log count
+  static Future<int?> _getEmployeeLogCount(EnhancedDatabaseService db) async {
     try {
-      final result = await db.rawQuery('SELECT COUNT(*) as count FROM access_logs');
+      // OPTIMIZATION: Removed expensive sqlite_master check.
+      // Just try query directly. If table doesn't exist, it will throw, catch it.
+      final result = await db.rawQuery('SELECT COUNT(*) as count FROM gate_employee_logs');
       return result.isNotEmpty ? result.first['count'] as int? : 0;
     } catch (e) {
-      _logger.w('Error getting access log count', error: e);
-      return null;
+      // Table likely doesn't exist yet or other error - return 0 silently
+      return 0;
     }
   }
 
@@ -282,41 +309,44 @@ class SatpamDashboardServices {
       final todayStart = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
       final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59).millisecondsSinceEpoch;
 
-      // Count vehicles inside (entries without exits)
-      final vehiclesInsideQuery = await db.rawQuery('''
-        SELECT COUNT(*) as count FROM guest_logs 
-        WHERE status = 'INSIDE' AND entry_time >= ? AND entry_time <= ?
-      ''', [todayStart, todayEnd]);
+      // OPTIMIZATION: Run independent queries in parallel
+      final results = await Future.wait([
+        // Count vehicles inside (entries without corresponding exit)
+        db.rawQuery('''
+          SELECT COUNT(*) as count FROM gate_guest_logs
+          WHERE generation_intent = 'ENTRY' AND exit_time IS NULL AND entry_time >= ? AND entry_time <= ?
+        ''', [todayStart, todayEnd]),
+        
+        // Count today's entries
+        db.rawQuery('''
+          SELECT COUNT(*) as count FROM gate_guest_logs 
+          WHERE entry_time >= ? AND entry_time <= ? AND (generation_intent IS NULL OR generation_intent != 'EXIT')
+        ''', [todayStart, todayEnd]),
+        
+        // Count today's exits
+        db.rawQuery('''
+          SELECT COUNT(*) as count FROM gate_guest_logs 
+          WHERE exit_time >= ? AND exit_time <= ? AND exit_time IS NOT NULL
+        ''', [todayStart, todayEnd])
+      ]);
+
+      final vehiclesInsideQuery = results[0];
       final vehiclesInside = vehiclesInsideQuery.isNotEmpty 
           ? vehiclesInsideQuery.first['count'] as int? ?? 0 
           : 0;
 
-      // Count today's entries
-      final todayEntriesQuery = await db.rawQuery('''
-        SELECT COUNT(*) as count FROM guest_logs 
-        WHERE entry_time >= ? AND entry_time <= ?
-      ''', [todayStart, todayEnd]);
+      final todayEntriesQuery = results[1];
       final todayEntries = todayEntriesQuery.isNotEmpty 
           ? todayEntriesQuery.first['count'] as int? ?? 0 
           : 0;
 
-      // Count today's exits
-      final todayExitsQuery = await db.rawQuery('''
-        SELECT COUNT(*) as count FROM guest_logs 
-        WHERE exit_time >= ? AND exit_time <= ? AND exit_time IS NOT NULL
-      ''', [todayStart, todayEnd]);
+      final todayExitsQuery = results[2];
       final todayExits = todayExitsQuery.isNotEmpty 
           ? todayExitsQuery.first['count'] as int? ?? 0 
           : 0;
 
-      // Count access logs for today
-      final accessLogsQuery = await db.rawQuery('''
-        SELECT COUNT(*) as count FROM access_logs 
-        WHERE created_at >= ? AND created_at <= ?
-      ''', [todayStart, todayEnd]);
-      final accessLogsCount = accessLogsQuery.isNotEmpty 
-          ? accessLogsQuery.first['count'] as int? ?? 0 
-          : 0;
+      // Access Logs Deprecated
+      final accessLogsCount = 0;
 
       // Calculate compliance rate (simplified)
       final complianceRate = todayEntries > 0 
@@ -348,7 +378,7 @@ class SatpamDashboardServices {
   static Future<List<GuestLog>> _loadRecentGuestLogs(EnhancedDatabaseService db) async {
     try {
       final recentLogsQuery = await db.rawQuery('''
-        SELECT * FROM guest_logs 
+        SELECT * FROM gate_guest_logs 
         ORDER BY created_at DESC 
         LIMIT 10
       ''');
@@ -364,22 +394,11 @@ class SatpamDashboardServices {
 
   /// Load recent access logs from database
   static Future<List<AccessLog>> _loadRecentAccessLogs(EnhancedDatabaseService db) async {
-    try {
-      final recentAccessQuery = await db.rawQuery('''
-        SELECT * FROM access_logs 
-        ORDER BY created_at DESC 
-        LIMIT 10
-      ''');
-
-      return recentAccessQuery.map((row) {
-        return AccessLog.fromDatabase(row);
-      }).toList();
-    } catch (e) {
-      _logger.e('Error loading recent access logs from database', error: e);
-      return [];
-    }
+    // Access logs are deprecated
+    return [];
   }
 
+  /// Load comprehensive history data from database
   /// Load comprehensive history data from database
   static Future<List<Map<String, dynamic>>> loadHistoryData({
     required SatpamDashboardServiceState serviceState,
@@ -394,6 +413,9 @@ class SatpamDashboardServices {
       }
 
       final db = serviceState.databaseService!;
+      
+      // DEBUG: RAW DUMP REMOVED
+
       final historyItems = <Map<String, dynamic>>[];
       
       // Calculate date range based on filter
@@ -418,113 +440,152 @@ class SatpamDashboardServices {
       final startMillis = startDate.millisecondsSinceEpoch;
       final endMillis = endDate.millisecondsSinceEpoch;
 
-      // Load guest logs from database
+      // 1. QUERY GUEST LOGS
       String guestLogQuery = '''
-        SELECT * FROM guest_logs 
+        SELECT * FROM gate_guest_logs 
         WHERE created_at >= ? AND created_at <= ?
       ''';
       
-      final guestLogsResult = await db.rawQuery(
-        guestLogQuery + ' ORDER BY created_at DESC LIMIT ?',
-        [startMillis, endMillis, limit],
-      );
-
-      // Convert guest logs to history format
+      List<dynamic> guestQueryArgs = [startMillis, endMillis];
+      
+      // Add action filter for guests if specified
+      if (actionFilter != null && actionFilter != 'all') {
+        guestLogQuery += ' AND UPPER(generation_intent) = ?';
+        guestQueryArgs.add(actionFilter.toUpperCase());
+      }
+      
+      guestLogQuery += ' ORDER BY created_at DESC LIMIT ?';
+      guestQueryArgs.add(limit);
+      
+      final guestLogsResult = await db.rawQuery(guestLogQuery, guestQueryArgs);
+      
+      // Process Guest Logs (Split into Entry/Exit events)
       for (final row in guestLogsResult) {
-        final entryTime = row['entry_time'] != null 
-            ? DateTime.fromMillisecondsSinceEpoch(row['entry_time'] as int)
-            : DateTime.now();
-        final exitTime = row['exit_time'] != null 
-            ? DateTime.fromMillisecondsSinceEpoch(row['exit_time'] as int)
-            : null;
+        final entryTime = row['entry_time'] as int?;
+        final exitTime = row['exit_time'] as int?;
+        // Use generation_intent as the single source of truth
+        var intent = row['generation_intent']?.toString().toUpperCase();
 
-        // Add entry record
-        if (actionFilter == 'all' || actionFilter == 'entry') {
+        // Fallback: derive intent from time fields if generation_intent is missing
+        if (intent == null || intent.isEmpty) {
+          intent = (exitTime != null && entryTime == null) ? 'EXIT' : 'ENTRY';
+        }
+
+        final generationIntent = intent!;
+
+        _logger.w('HISTORY DEBUG: ID=${row['id']} INTENT=$generationIntent ENTRY=${row['entry_time']} EXIT=${row['exit_time']}');
+        
+        // Helper to add guest item
+        void addGuestItem(String type, int timestamp) {
+          final displayTime = DateTime.fromMillisecondsSinceEpoch(timestamp);
           historyItems.add({
-            'id': '${row['id']}_entry',
-            'vehicle_plate': row['vehicle_plate'] as String? ?? 'N/A',
-            'action': 'ENTRY',
-            'time': '${entryTime.hour.toString().padLeft(2, '0')}:${entryTime.minute.toString().padLeft(2, '0')}',
-            'date': '${entryTime.year}-${entryTime.month.toString().padLeft(2, '0')}-${entryTime.day.toString().padLeft(2, '0')}',
-            'driver_name': null,
-            'guest_name': row['guest_name'] as String?,
-            'purpose': row['guest_purpose'] as String? ?? 'Visit',
-            'duration': null,
+            'id': '${row['id']}_${type.toLowerCase()}', // Unique ID for list
+            'original_id': row['id'],
+            'type': 'GUEST',
+            'vehicle_plate': row['vehicle_plate']?.toString() ?? 'N/A',
+            'action': type, // ENTRY or EXIT
+            'generation_intent': type,
+            'time': '${displayTime.hour.toString().padLeft(2, '0')}:${displayTime.minute.toString().padLeft(2, '0')}',
+            'date': '${displayTime.year}-${displayTime.month.toString().padLeft(2, '0')}-${displayTime.day.toString().padLeft(2, '0')}',
+            'timestamp': timestamp,
+            'driver_name': row['driver_name']?.toString(),
+            'destination': row['destination']?.toString(),
+            'sync_status': row['sync_status']?.toString() ?? 'PENDING',
+            'qr_code_data': row['qr_code_data']?.toString(),
+            'entry_gate': row['entry_gate']?.toString(),
+            'exit_gate': row['exit_gate']?.toString(),
             'is_real': true,
           });
         }
 
-        // Add exit record if exists
-        if (exitTime != null && (actionFilter == 'all' || actionFilter == 'exit')) {
-          final duration = exitTime.difference(entryTime);
-          final durationText = duration.inHours > 0 
-              ? '${duration.inHours}h ${duration.inMinutes % 60}m'
-              : '${duration.inMinutes} min';
+        // Add Entry Event if exists and matches filter - SUPPRESS IF INTENT IS EXIT
+        if (entryTime != null && (actionFilter == 'all' || actionFilter == 'entry')) {
+           // Fix: If intent is EXIT, do NOT show the artificial entry event
+           if (generationIntent != 'EXIT') {
+             addGuestItem('ENTRY', entryTime);
+           }
+        }
 
-          historyItems.add({
-            'id': '${row['id']}_exit',
-            'vehicle_plate': row['vehicle_plate'] as String? ?? 'N/A',
-            'action': 'EXIT',
-            'time': '${exitTime.hour.toString().padLeft(2, '0')}:${exitTime.minute.toString().padLeft(2, '0')}',
-            'date': '${exitTime.year}-${exitTime.month.toString().padLeft(2, '0')}-${exitTime.day.toString().padLeft(2, '0')}',
-            'driver_name': null,
-            'guest_name': row['guest_name'] as String?,
-            'purpose': row['guest_purpose'] as String? ?? 'Visit',
-            'duration': durationText,
-            'is_real': true,
-          });
+        // Add Exit Event if exists and matches filter
+        if (exitTime != null && (actionFilter == 'all' || actionFilter == 'exit')) {
+          addGuestItem('EXIT', exitTime);
+        }
+        
+        // Fallback: If no entry/exit time but has created_at (e.g. pending), use created_at based on intent
+        if (entryTime == null && exitTime == null) {
+           final createdAt = row['created_at'] as int? ?? DateTime.now().millisecondsSinceEpoch;
+           if (actionFilter == 'all' || actionFilter == generationIntent.toLowerCase()) {
+             // For EXIT intent without exit_time (shouldn't happen with new logic but for safety), show as EXIT
+             addGuestItem(generationIntent, createdAt);
+           }
         }
       }
 
-      // Sort by timestamp (most recent first)
-      historyItems.sort((a, b) {
-        try {
-          final dateTimeA = DateTime.parse('${a['date']} ${a['time']}:00');
-          final dateTimeB = DateTime.parse('${b['date']} ${b['time']}:00');
-          return dateTimeB.compareTo(dateTimeA);
-        } catch (e) {
-          return 0;
+      // 2. QUERY EMPLOYEE LOGS
+      // Check if table exists first (migrations might be pending)
+      try {
+        final tableCheck = await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='gate_employee_logs'");
+        
+        if (tableCheck.isNotEmpty) {
+          String empLogQuery = '''
+            SELECT * FROM gate_employee_logs 
+            WHERE created_at >= ? AND created_at <= ?
+          ''';
+          
+          List<dynamic> empQueryArgs = [startMillis, endMillis];
+          
+          if (actionFilter != null && actionFilter != 'all') {
+              empLogQuery += ' AND UPPER(action) = ?';
+              empQueryArgs.add(actionFilter.toUpperCase());
+          }
+          
+          empLogQuery += ' ORDER BY created_at DESC LIMIT ?';
+          empQueryArgs.add(limit);
+
+          final empLogsResult = await db.rawQuery(empLogQuery, empQueryArgs);
+
+          // Process Employee Logs
+          for (final row in empLogsResult) {
+            final createdAt = row['created_at'] as int? ?? DateTime.now().millisecondsSinceEpoch;
+            final displayTime = DateTime.fromMillisecondsSinceEpoch(createdAt);
+            final action = row['action']?.toString().toUpperCase() ?? 'ENTRY';
+            
+            historyItems.add({
+              'id': 'emp_${row['id']}',
+              'original_id': row['id'],
+              'type': 'EMPLOYEE',
+              'vehicle_plate': row['vehicle_plate']?.toString() ?? 'N/A',
+              'action': action,
+              'generation_intent': action,
+              'time': '${displayTime.hour.toString().padLeft(2, '0')}:${displayTime.minute.toString().padLeft(2, '0')}',
+              'date': '${displayTime.year}-${displayTime.month.toString().padLeft(2, '0')}-${displayTime.day.toString().padLeft(2, '0')}',
+              'timestamp': createdAt,
+              'driver_name': row['employee_name']?.toString(),
+              'destination': 'Employee Access',
+              'sync_status': row['sync_status']?.toString() ?? 'PENDING',
+              'is_real': true,
+            });
+          }
         }
+      } catch (e) {
+        // Ignore employee table error if it doesn't exist yet
+        _logger.w('Employee logs table error (might not exist yet): ${e.toString()}');
+      }
+
+      // Sort combined list by timestamp (most recent first)
+      historyItems.sort((a, b) {
+        final timestampA = a['timestamp'] as int? ?? 0;
+        final timestampB = b['timestamp'] as int? ?? 0;
+        return timestampB.compareTo(timestampA);
       });
 
-      _logger.d('Loaded ${historyItems.length} history items from database');
+      _logger.d('Loaded ${historyItems.length} history items (Guests + Employees)');
       return historyItems;
       
     } catch (e) {
       _logger.e('Error loading history data from database', error: e);
       return [];
     }
-  }
-
-  /// Simulate data for fallback mode
-  static void _simulateData(
-    GateCheckStats? todayStats,
-    List<GuestLog> recentLogs,
-    List<AccessLog> recentAccessLogs,
-    Map<String, dynamic> repositoryStats,
-  ) {
-    repositoryStats.addAll({
-      'total_guest_logs': 156,
-      'today_guest_logs': 23,
-      'total_access_logs': 89,
-      'pending_sync': 5,
-      'is_online': false,
-      'database_storage': {
-        'size_mb': '2.34',
-        'health_status': 'healthy',
-      },
-      'photo_storage': {
-        'total_files': 45,
-        'total_size_mb': '12.8',
-      },
-      'service_status': {
-        'database_service': true,
-        'sync_service': false,
-        'qr_service': false,
-        'connectivity_service': true,
-        'jwt_storage_service': true,
-      },
-    });
   }
 
   /// Perform manual sync operation
@@ -540,7 +601,7 @@ class SatpamDashboardServices {
       // Show loading indicator
       SatpamDashboardHelpers.showSnackBar(
         context,
-        'Memulai sinkronisasi manual...',
+        'Memulai sync manual...',
       );
 
       // Perform sync
@@ -568,12 +629,12 @@ class SatpamDashboardServices {
       if (syncSuccess) {
         SatpamDashboardHelpers.showSnackBar(
           context,
-          'Sinkronisasi berhasil',
+          'Sync berhasil',
         );
       } else {
         SatpamDashboardHelpers.showSnackBar(
           context,
-          'Sinkronisasi gagal: $syncErrorMessage',
+          'Sync gagal: $syncErrorMessage',
           isError: true,
         );
       }
@@ -590,17 +651,6 @@ class SatpamDashboardServices {
     }
   }
 
-  /// Load POS settings
-  static Future<POSSettings?> loadPOSSettings() async {
-    try {
-      final settings = await POSSettingsService.getSettings();
-      return settings;
-    } catch (e) {
-      _logger.e('Error loading POS settings', error: e);
-      return null;
-    }
-  }
-
   /// Handle guest registration
   static Future<void> handleGuestRegistration({
     required BuildContext context,
@@ -608,6 +658,7 @@ class SatpamDashboardServices {
     required SatpamDashboardServiceState serviceState,
     required Function(bool) setLoading,
     required Function(String?) setError,
+    String generationIntent = 'ENTRY', // New parameter
   }) async {
     try {
       setLoading(true);
@@ -623,33 +674,58 @@ class SatpamDashboardServices {
       }
 
       // Save to database (if available)
+      int photosSaved = 0;
       if (serviceState.databaseService != null) {
         final now = DateTime.now();
+        
+        final gateName = formData.posNumber.isNotEmpty ? formData.posNumber : 'MAIN_GATE';
+
         final guestLogData = {
-          'guest_name': formData.guestName!,
-          'guest_company': formData.guestCompany ?? '',
-          'guest_purpose': formData.purposeOfVisit ?? 'Visit',
+          'driver_name': formData.guestName!,
+          'destination': formData.purposeOfVisit ?? 'Visit',
           'vehicle_plate': formData.vehiclePlate,
-          'gate_position': 'MAIN_GATE', // Default gate position
-          'created_by': 'current_user_id', // TODO: Get from current user session
-          'status': 'INSIDE',
-          'entry_time': now.millisecondsSinceEpoch,
+          'vehicle_type': formData.vehicleType.isNotEmpty ? formData.vehicleType : 'Lainnya',
+          'gate_position': gateName,
+          'created_by': await _getUserIdFromJWT() ?? 'system_user',
+          'company_id': await _getCompanyIdFromJWT() ?? '',
+          'generation_intent': generationIntent,
+          'entry_time': generationIntent == 'ENTRY' ? now.millisecondsSinceEpoch : null,
+          'exit_time': generationIntent == 'EXIT' ? now.millisecondsSinceEpoch : null,
+          'entry_gate': generationIntent == 'ENTRY' ? gateName : null,
+          'exit_gate': generationIntent == 'EXIT' ? gateName : null,
           'created_at': now.millisecondsSinceEpoch,
           'updated_at': now.millisecondsSinceEpoch,
+          'load_type': formData.loadType.isNotEmpty ? formData.loadType : null,
+          'cargo_volume': formData.loadVolume.isNotEmpty ? formData.loadVolume : null,
+          'cargo_owner': formData.loadOwner.isNotEmpty ? formData.loadOwner : null,
+          'estimated_weight': formData.estimatedWeight,
+          'delivery_order_number': formData.doNumber?.isNotEmpty == true ? formData.doNumber : null,
+          'notes': formData.notes?.isNotEmpty == true ? formData.notes : null,
+          'registration_source': 'MANUAL',
         };
         
         final guestId = await serviceState.databaseService!.createGuestLog(guestLogData);
         _logger.i('Guest registration saved to database: $guestId');
+
+        // Store photos to gate_check_photos table for sync
+        if (formData.photos.isNotEmpty) {
+          photosSaved = await _storePhotosForGuestLog(
+            databaseService: serviceState.databaseService!,
+            guestLogId: guestId,
+            photoPaths: formData.photos,
+            createdBy: guestLogData['created_by'] as String,
+          );
+        }
       }
 
-      // Generate QR code (if service available) - default to ENTRY for new guest registration
+      // Generate QR code (if service available)
       if (serviceState.qrService != null) {
-        await _generateGuestQRToken(serviceState.qrService!, formData, 'ENTRY');
+        await _generateGuestQRToken(serviceState.qrService!, formData, generationIntent);
       }
 
       SatpamDashboardHelpers.showSnackBar(
         context,
-        'Registrasi tamu berhasil',
+        'Registrasi tamu berhasil. $photosSaved Foto tersimpan.',
       );
 
     } catch (e) {
@@ -665,11 +741,12 @@ class SatpamDashboardServices {
     }
   }
 
-  /// Handle photo capture with preview
-  static Future<void> handlePhotoCapture({
+  /// Handle photo capture with preview - Returns the path of the captured photo or null
+  static Future<String?> handlePhotoCapture({
     required BuildContext context,
     required String? vehiclePlate,
     required SatpamDashboardServiceState serviceState,
+    String note = '', // Added note parameter for context (Front/Back)
   }) async {
     try {
       _logger.i('Capturing photo for vehicle: $vehiclePlate');
@@ -678,7 +755,7 @@ class SatpamDashboardServices {
         throw Exception('Mohon isi nomor plat kendaraan terlebih dahulu sebelum mengambil foto');
       }
 
-      await _showCameraInterface(context, vehiclePlate!, serviceState);
+      return await _showCameraInterface(context, vehiclePlate!, serviceState, note);
 
     } catch (e) {
       _logger.e('Error capturing photo', error: e);
@@ -687,14 +764,16 @@ class SatpamDashboardServices {
         'Error mengambil foto: ${e.toString()}',
         isError: true,
       );
+      return null;
     }
   }
 
   /// Show camera interface with full preview support
-  static Future<void> _showCameraInterface(
+  static Future<String?> _showCameraInterface(
     BuildContext context,
     String vehiclePlate,
     SatpamDashboardServiceState serviceState,
+    String note,
   ) async {
     try {
       _logger.i('Opening camera interface for vehicle: $vehiclePlate');
@@ -706,7 +785,7 @@ class SatpamDashboardServices {
             gateCheckId: 'temp_${DateTime.now().millisecondsSinceEpoch}',
             vehiclePlate: vehiclePlate,
             category: 'GUEST_ENTRY',
-            notes: 'Entry photo for guest registration',
+            notes: note.isNotEmpty ? note : 'Entry photo for guest registration',
             onPhotoTaken: (GateCheckPhoto capturedPhoto) {
               // Photo captured successfully - VehicleCameraWidget handles navigation
               _logger.d('Photo captured in callback: ${capturedPhoto.filePath}');
@@ -721,12 +800,10 @@ class SatpamDashboardServices {
 
       if (photo != null) {
         _logger.i('Photo captured successfully: ${photo.filePath}');
-        SatpamDashboardHelpers.showSnackBar(
-          context,
-          'Foto kendaraan berhasil disimpan: ${vehiclePlate}',
-        );
+        return photo.filePath;
       } else {
         _logger.d('Photo capture cancelled by user');
+        return null;
       }
 
     } catch (e) {
@@ -736,81 +813,144 @@ class SatpamDashboardServices {
         'Error membuka kamera: ${e.toString()}',
         isError: true,
       );
+      return null;
     }
   }
 
 
   /// Handle QR code generation with intent selection
+  ///
+  /// [existingGuestLogId] - Jika di-set, ini adalah mode regenerate/cetak ulang.
+  /// Database record TIDAK akan dibuat ulang, hanya generate token baru.
   static Future<Map<String, dynamic>?> handleQRGeneration({
     required BuildContext context,
     required GateCheckFormData formData,
     required SatpamDashboardServiceState serviceState,
-    required String generationIntent, // NEW: 'ENTRY' or 'EXIT'
+    required String generationIntent, // 'ENTRY' or 'EXIT'
+    String? existingGuestLogId, // ID untuk regenerate (cetak ulang tanpa duplikasi)
   }) async {
     try {
-      _logger.i('Generating QR code for guest: ${formData.guestName} with intent: $generationIntent');
-      
+      final isRegeneration = existingGuestLogId != null && existingGuestLogId.isNotEmpty;
+      _logger.i('Generating QR code for guest: ${formData.guestName} with intent: $generationIntent (regenerate: $isRegeneration)');
+
       // Validate form data
       if (formData.guestName == null || formData.guestName!.isEmpty) {
         throw Exception('Nama tamu tidak boleh kosong');
       }
-      
+
       if (formData.vehiclePlate.isEmpty) {
         throw Exception('Nomor plat kendaraan tidak boleh kosong');
       }
+
+      // Gunakan existing ID jika ini adalah regeneration (cetak ulang)
+      String? guestId = existingGuestLogId;
+      int photosSaved = 0;
+
+      // Check for duplicate vehicle entry - SKIP jika regeneration
+      if (!isRegeneration && generationIntent == 'ENTRY' && serviceState.databaseService != null) {
+        // cleaned plate
+        final cleanPlate = formData.vehiclePlate.trim().toUpperCase();
+        
+        // Query for active sessions
+        final activeLogs = await serviceState.databaseService!.query(
+          'gate_guest_logs',
+          where: 'vehicle_plate = ? AND generation_intent = ? AND exit_time IS NULL',
+          whereArgs: [cleanPlate, 'ENTRY'],
+          orderBy: 'created_at DESC',
+          limit: 1,
+        );
+        
+        if (activeLogs.isNotEmpty) {
+          final lastLog = activeLogs.first;
+          _logger.i('Duplicate vehicle entry attempt: $cleanPlate - reusing existing session');
+          
+          // Notify user
+          SatpamDashboardHelpers.showSnackBar(
+            context,
+            'Kendaraan tercatat di dalam area. Menampilkan ulang QR Code...',
+          );
+          
+          // Use existing ID and skip DB creation
+          guestId = lastLog['id']?.toString();
+        }
+      }
       
-      // Save guest data to database first (according to user requirement: generate QR = save data immediately)
-      String? guestId;
-      if (serviceState.databaseService != null) {
+      // Save guest data to database first (only if new)
+      if (guestId == null && serviceState.databaseService != null) {
         final now = DateTime.now();
         
-        // Determine status based on generation intent
-        String status;
-        int? entryTime;
-        int? exitTime;
-        
-        if (generationIntent == 'ENTRY') {
-          // Generate QR for ENTRY = guest is registering to ENTER (will be INSIDE after scanning)
-          status = 'REGISTERED_FOR_ENTRY';  // Pre-entry status
-          entryTime = now.millisecondsSinceEpoch;  // Set registration/entry time immediately
-          exitTime = null;  // Will be filled when QR is scanned for exit
-        } else {
-          // Generate QR for EXIT = guest is already INSIDE, registering to EXIT
-          status = 'INSIDE';  // Guest is currently inside, will exit when QR is scanned
-          entryTime = now.millisecondsSinceEpoch;  // Set entry time as they're already inside
-          exitTime = null;  // Will be filled when QR is scanned for exit
-        }
-        
+        final gateName = formData.posNumber.isNotEmpty ? formData.posNumber : 'MAIN_GATE';
+
         final guestLogData = {
-          'guest_name': formData.guestName!,
-          'guest_company': formData.guestCompany ?? '',
-          'guest_purpose': formData.purposeOfVisit ?? 'Visit',
+          'driver_name': formData.guestName!,
+          'destination': formData.purposeOfVisit ?? 'Visit',
           'vehicle_plate': formData.vehiclePlate,
-          'gate_position': 'MAIN_GATE', // Default gate position
+          'vehicle_type': formData.vehicleType.isNotEmpty ? formData.vehicleType : 'Lainnya',
+          'gate_position': gateName,
           'created_by': await _getUserIdFromJWT() ?? 'system_user',
-          'status': status,
-          'entry_time': entryTime,
-          'exit_time': exitTime,
-          'generation_intent': generationIntent, // Track original intent
+          'company_id': await _getCompanyIdFromJWT() ?? '',
+          'generation_intent': generationIntent,
+          'entry_time': generationIntent == 'ENTRY' ? now.millisecondsSinceEpoch : null,
+          'exit_time': generationIntent == 'EXIT' ? now.millisecondsSinceEpoch : null,
+          'entry_gate': generationIntent == 'ENTRY' ? gateName : null,
+          'exit_gate': generationIntent == 'EXIT' ? gateName : null,
           'created_at': now.millisecondsSinceEpoch,
           'updated_at': now.millisecondsSinceEpoch,
+          // Cargo fields - required for sync to server
+          'load_type': formData.loadType.isNotEmpty ? formData.loadType : null,
+          'cargo_volume': formData.loadVolume.isNotEmpty ? formData.loadVolume : null,
+          'cargo_owner': formData.loadOwner.isNotEmpty ? formData.loadOwner : null,
+          'estimated_weight': formData.estimatedWeight,
+          'delivery_order_number': formData.doNumber?.isNotEmpty == true ? formData.doNumber : null,
+          'notes': formData.notes?.isNotEmpty == true ? formData.notes : null,
+          'registration_source': 'MANUAL',
         };
         
         guestId = await serviceState.databaseService!.createGuestLog(guestLogData);
         _logger.i('Guest data saved to database with ID: $guestId for intent: $generationIntent');
+
+        // Store photos to gate_check_photos table for sync
+        if (formData.photos.isNotEmpty) {
+          photosSaved = await _storePhotosForGuestLog(
+            databaseService: serviceState.databaseService!,
+            guestLogId: guestId,
+            photoPaths: formData.photos,
+            createdBy: guestLogData['created_by'] as String,
+          );
+        }
+      } else if (isRegeneration) {
+        // Regeneration mode: skip database creation, reuse existing ID
+        _logger.i('Regenerating QR for existing guest log ID: $guestId (no new database record created)');
       }
-      
+
       // Generate QR token after saving to database
       if (serviceState.qrService != null) {
         final qrData = await _generateGuestQRToken(serviceState.qrService!, formData, generationIntent);
-        
-        _logger.i('QR code generated successfully for guest: ${formData.guestName}');
+
+        // Persist QR data back to the guest log record for reprint support
+        if (guestId != null && serviceState.databaseService != null) {
+          try {
+            await serviceState.databaseService!.update(
+              'gate_guest_logs',
+              {'qr_code_data': qrData, 'updated_at': DateTime.now().millisecondsSinceEpoch},
+              where: 'guest_id = ?',
+              whereArgs: [guestId],
+            );
+            _logger.i('QR data persisted to guest log: $guestId');
+          } catch (e) {
+            _logger.w('Failed to persist QR data to guest log (non-fatal)', error: e);
+          }
+        }
+
+        _logger.i('QR code generated successfully for guest: ${formData.guestName} (regenerate: $isRegeneration)');
         return {
           'qrData': qrData,
           'guestName': formData.guestName,
           'vehiclePlate': formData.vehiclePlate,
           'guestId': guestId,
           'generationIntent': generationIntent,
+          'isRegeneration': isRegeneration,
+          'photosSaved': photosSaved,
         };
       } else {
         _logger.w('QR service not available - cannot generate QR code');
@@ -825,6 +965,79 @@ class SatpamDashboardServices {
         isError: true,
       );
       return null;
+    }
+  }
+
+  /// Handle employee QR scan
+  static Future<bool> handleEmployeeQR({
+    required SatpamDashboardServiceState serviceState,
+    required Map<String, dynamic> employeeData,
+    required String gateId,
+    required BuildContext context,
+  }) async {
+    try {
+      if (serviceState.databaseService == null) {
+        throw Exception('Database service not initialized');
+      }
+
+      // Prompt for Entry/Exit action
+      final actionStr = await SatpamDashboardDialogs.showEmployeeActionDialog(
+        context, 
+        employeeData['name'] ?? 'Unknown Employee'
+      );
+
+      if (actionStr == null) {
+        // User cancelled
+        return false;
+      }
+
+      // Generate unique log ID
+      final logId = const Uuid().v4();
+      final now = DateTime.now();
+      
+      // Get current user ID (Satpam)
+      final currentUserId = await _getUserIdFromJWT();
+      
+      final accessLogData = {
+        'log_id': logId,
+        'employee_id': employeeData['nik'] ?? 'UNKNOWN', // Fallback as employee_id is required
+        'iddata': employeeData['iddata'], // HRIS ID
+        'employee_name': employeeData['name'] ?? 'Unknown Employee',
+        'department': employeeData['department'],
+        'gate_id': gateId,
+        'action': actionStr, // Use selected action (ENTRY or EXIT)
+        'status': 'SUCCESS',
+        'entry_time': actionStr == 'ENTRY' ? now.millisecondsSinceEpoch : null,
+        'exit_time': actionStr == 'EXIT' ? now.millisecondsSinceEpoch : null,
+        'validation_method': 'QR_CODE',
+        'notes': 'Employee QR Scan: ${employeeData['department']} ($actionStr)',
+        'created_by': currentUserId ?? 'system',
+        'created_at': now.millisecondsSinceEpoch,
+        'updated_at': now.millisecondsSinceEpoch,
+        'sync_status': 'PENDING',
+      };
+
+      // Insert into gate_employee_logs
+      await serviceState.databaseService!.insertWithId('gate_employee_logs', accessLogData);
+      
+      _logger.i('Employee access log created: $logId - ${employeeData['name']}');
+      
+      // Show success feedback
+      SatpamDashboardHelpers.showSnackBar(
+        context,
+        'Akses Karyawan Berhasil: ${employeeData['name']}',
+      );
+      
+      return true;
+
+    } catch (e) {
+      _logger.e('Error handling employee QR', error: e);
+      SatpamDashboardHelpers.showSnackBar(
+        context,
+        'Gagal memproses QR Karyawan: ${e.toString()}',
+        isError: true,
+      );
+      return false;
     }
   }
 
@@ -859,7 +1072,63 @@ class SatpamDashboardServices {
     }
   }
 
+  /// Get current company ID from JWT storage
+  static Future<String?> _getCompanyIdFromJWT() async {
+    try {
+      final jwtStorageService = JWTStorageService();
+      final user = await jwtStorageService.getUserInfo();
+      
+      if (user?.companyId == null) {
+         _logger.d('No company ID found in user info');
+         return null;
+      }
+      return user!.companyId;
+    } catch (e) {
+      _logger.w('Error getting company ID from JWT: $e');
+      return null;
+    }
+  }
 
+
+
+  /// Store photos to gate_check_photos table for sync - Returns count of saved photos
+  static Future<int> _storePhotosForGuestLog({
+    required EnhancedDatabaseService databaseService,
+    required String guestLogId,
+    required List<String> photoPaths,
+    required String createdBy,
+  }) async {
+    int savedCount = 0;
+    for (int i = 0; i < photoPaths.length; i++) {
+      final filePath = photoPaths[i];
+      try {
+        final file = File(filePath);
+        if (!await file.exists()) {
+          _logger.w('Photo file not found, skipping: $filePath');
+          continue;
+        }
+        final fileSize = await file.length();
+        final fileName = filePath.split('/').last;
+        // First photo = VEHICLE_FRONT, second = VEHICLE_BACK
+        final photoType = i == 0 ? 'VEHICLE_FRONT' : 'VEHICLE_BACK';
+
+        await databaseService.storeGateCheckPhoto(
+          relatedRecordType: 'GUEST_LOG',
+          relatedRecordId: guestLogId,
+          filePath: filePath,
+          fileName: fileName,
+          fileSize: fileSize,
+          photoType: photoType,
+          createdBy: createdBy,
+        );
+        _logger.i('Photo stored to gate_check_photos: $fileName ($photoType) for guest: $guestLogId');
+        savedCount++;
+      } catch (e) {
+        _logger.e('Failed to store photo to gate_check_photos: $filePath', error: e);
+      }
+    }
+    return savedCount;
+  }
 
   /// Generate guest QR token using the correct JWT service method
   static Future<String> _generateGuestQRToken(
@@ -886,13 +1155,11 @@ class SatpamDashboardServices {
         guestId: guestId,
         name: formData.guestName ?? formData.driverName,
         vehiclePlate: formData.vehiclePlate,
-        purpose: formData.purposeOfVisit ?? formData.destination,
+        destination: formData.purposeOfVisit ?? formData.destination,
         cargoType: formData.loadType.isNotEmpty ? formData.loadType : 'GUEST',
         generationIntent: generationIntent, // NEW: Intent-based system
-        cargoQty: formData.loadVolume > 0 ? formData.loadVolume.round() : null,
-        unit: formData.loadVolume > 0 ? 'Kg' : null,
+        cargoVolume: formData.loadVolume.isNotEmpty ? formData.loadVolume : null, // "Seperempat", "Setengah", "Penuh"
         vehicleType: formData.vehicleType.isNotEmpty ? formData.vehicleType : null,
-        destination: formData.destination.isNotEmpty ? formData.destination : null,
         cargoOwner: formData.guestCompany ?? formData.loadOwner,
         estimatedWeight: formData.estimatedWeight,
         doNumber: formData.doNumber,

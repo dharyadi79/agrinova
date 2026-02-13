@@ -33,7 +33,6 @@ class GuestLog {
   final String guestId;
   final String name;
   final String vehiclePlate;
-  final String purpose;
   final String cargoType;
   final int? cargoQty;
   final String? unit;
@@ -42,8 +41,6 @@ class GuestLog {
   final DateTime timestamp;
   final String? qrToken;
   final String status; // 'valid', 'invalid'
-  final String? photoIn;
-  final String? photoOut;
   final String? vehicleType;
   final String? vehicleCharacteristics;
   final String? destination;
@@ -58,13 +55,21 @@ class GuestLog {
   final String? createdBy;
   final String syncStatus; // 'PENDING', 'SYNCED', 'FAILED'
   final int version;
+  
+  // New server fields
+  final String? secondCargo;
+  final String? idCardNumber;
+  final double? latitude;
+  final double? longitude;
+  final String? cargoVolume;
+  final String? serverRecordId;
+  final String? registrationSource; // 'MANUAL' or 'QR_SCAN'
 
   const GuestLog({
     this.logId,
     required this.guestId,
     required this.name,
     required this.vehiclePlate,
-    required this.purpose,
     required this.cargoType,
     this.cargoQty,
     this.unit,
@@ -73,8 +78,6 @@ class GuestLog {
     required this.timestamp,
     this.qrToken,
     required this.status,
-    this.photoIn,
-    this.photoOut,
     this.vehicleType,
     this.vehicleCharacteristics,
     this.destination,
@@ -89,6 +92,13 @@ class GuestLog {
     this.createdBy,
     this.syncStatus = 'PENDING',
     this.version = 1,
+    this.secondCargo,
+    this.idCardNumber,
+    this.latitude,
+    this.longitude,
+    this.cargoVolume,
+    this.serverRecordId,
+    this.registrationSource,
   });
 
   factory GuestLog.fromJson(Map<String, dynamic> json) => _$GuestLogFromJson(json);
@@ -98,73 +108,70 @@ class GuestLog {
     return GuestLog(
       logId: map['id'] as int?,
       guestId: map['guest_id'] as String,
-      name: map['guest_name'] as String,
+      name: map['driver_name'] as String,
       vehiclePlate: map['vehicle_plate'] as String,
-      purpose: map['guest_purpose'] as String,
-      cargoType: 'GUEST', // Default for guest logs
-      cargoQty: null,
+      cargoType: map['load_type'] as String? ?? 'GUEST',
+      cargoQty: map['cargo_volume'] != null ? int.tryParse(map['cargo_volume'].toString()) : null,
       unit: null,
       gateId: map['gate_position'] as String,
-      action: 'entry', // Default action for guest logs
-      timestamp: DateTime.fromMillisecondsSinceEpoch(map['entry_time'] as int),
+      action: map['generation_intent']?.toString().toLowerCase() ?? 'entry',
+      timestamp: DateTime.fromMillisecondsSinceEpoch(map['created_at'] as int? ?? DateTime.now().millisecondsSinceEpoch),
       qrToken: map['qr_code_data'] as String?,
-      status: _mapGuestStatus(map['status'] as String),
-      photoIn: map['photo_path'] as String?,
-      photoOut: null,
-      vehicleType: null,
+      status: 'valid',
+      vehicleType: map['vehicle_type'] as String?,
       vehicleCharacteristics: null,
       destination: map['destination'] as String?,
-      cargoOwner: map['guest_company'] as String?,
+      cargoOwner: map['cargo_owner'] as String? ?? map['guest_company'] as String?,
       notes: map['notes'] as String?,
-      estimatedWeight: null,
-      actualWeight: null,
-      doNumber: null,
+      estimatedWeight: map['estimated_weight'] != null ? (map['estimated_weight'] as num).toDouble() : null,
+      actualWeight: map['actual_weight'] != null ? (map['actual_weight'] as num).toDouble() : null,
+      doNumber: map['delivery_order_number'] as String?,
       coordinates: null,
-      deviceId: null,
+      deviceId: map['device_id'] as String?,
       clientTimestamp: map['created_at'] as int?,
       createdBy: map['created_by'] as String?,
       syncStatus: map['sync_status'] as String? ?? 'PENDING',
       version: 1,
+      secondCargo: map['second_cargo'] as String?,
+      idCardNumber: map['id_card_number'] as String?,
+      latitude: map['latitude'] != null ? (map['latitude'] as num).toDouble() : null,
+      longitude: map['longitude'] != null ? (map['longitude'] as num).toDouble() : null,
+      cargoVolume: map['cargo_volume'] as String?,
+      serverRecordId: map['server_record_id'] as String?,
+      registrationSource: map['registration_source'] as String?,
     );
-  }
-
-  // Helper method to map guest log status to model status
-  static String _mapGuestStatus(String guestStatus) {
-    switch (guestStatus.toUpperCase()) {
-      case 'INSIDE':
-        return 'valid';
-      case 'EXITED':
-        return 'valid';
-      case 'CANCELLED':
-        return 'invalid';
-      default:
-        return 'invalid';
-    }
   }
 
   Map<String, dynamic> toDatabase() {
     final now = DateTime.now().millisecondsSinceEpoch;
     return {
       'guest_id': guestId,
-      'guest_name': name,
-      'guest_company': cargoOwner, // Map cargoOwner to guest_company
-      'guest_purpose': purpose,
-      'contact_person': null, // Not available in current model
-      'driver_name': null, // Not available in current model
+      'driver_name': name,
+      'contact_person': null,
       'destination': destination,
-      'entry_time': timestamp.millisecondsSinceEpoch,
-      'exit_time': null, // Set when guest exits
-      'vehicle_plate': vehiclePlate,
-      'gate_position': gateId, // Map gateId to gate_position
+      'gate_position': gateId,
       'created_by': createdBy,
-      'status': status == 'valid' ? 'INSIDE' : 'CANCELLED', // Map status
+      'generation_intent': action?.toUpperCase() == 'EXIT' ? 'EXIT' : 'ENTRY',
+      'entry_time': action?.toUpperCase() != 'EXIT' ? (clientTimestamp ?? now) : null,
+      'exit_time': action?.toUpperCase() == 'EXIT' ? (clientTimestamp ?? now) : null,
       'notes': notes,
-      'photo_path': photoIn, // Map photoIn to photo_path
       'qr_code_data': qrToken,
-      'created_at': now,
+      'created_at': clientTimestamp ?? now,
       'updated_at': now,
       'synced_at': null,
       'sync_status': syncStatus,
+      'cargo_volume': cargoVolume ?? cargoQty?.toString(),
+      'cargo_owner': cargoOwner,
+      'estimated_weight': estimatedWeight,
+      'delivery_order_number': doNumber,
+      'load_type': cargoType,
+      'second_cargo': secondCargo,
+      'id_card_number': idCardNumber,
+      'latitude': latitude,
+      'longitude': longitude,
+      'server_record_id': serverRecordId,
+      'device_id': deviceId,
+      'registration_source': registrationSource,
     };
   }
 
@@ -173,7 +180,6 @@ class GuestLog {
     String? guestId,
     String? name,
     String? vehiclePlate,
-    String? purpose,
     String? cargoType,
     int? cargoQty,
     String? unit,
@@ -182,8 +188,6 @@ class GuestLog {
     DateTime? timestamp,
     String? qrToken,
     String? status,
-    String? photoIn,
-    String? photoOut,
     String? vehicleType,
     String? vehicleCharacteristics,
     String? destination,
@@ -198,13 +202,19 @@ class GuestLog {
     String? createdBy,
     String? syncStatus,
     int? version,
+    String? secondCargo,
+    String? idCardNumber,
+    double? latitude,
+    double? longitude,
+    String? cargoVolume,
+    String? serverRecordId,
+    String? registrationSource,
   }) {
     return GuestLog(
       logId: logId ?? this.logId,
       guestId: guestId ?? this.guestId,
       name: name ?? this.name,
       vehiclePlate: vehiclePlate ?? this.vehiclePlate,
-      purpose: purpose ?? this.purpose,
       cargoType: cargoType ?? this.cargoType,
       cargoQty: cargoQty ?? this.cargoQty,
       unit: unit ?? this.unit,
@@ -213,8 +223,6 @@ class GuestLog {
       timestamp: timestamp ?? this.timestamp,
       qrToken: qrToken ?? this.qrToken,
       status: status ?? this.status,
-      photoIn: photoIn ?? this.photoIn,
-      photoOut: photoOut ?? this.photoOut,
       vehicleType: vehicleType ?? this.vehicleType,
       vehicleCharacteristics: vehicleCharacteristics ?? this.vehicleCharacteristics,
       destination: destination ?? this.destination,
@@ -229,6 +237,13 @@ class GuestLog {
       createdBy: createdBy ?? this.createdBy,
       syncStatus: syncStatus ?? this.syncStatus,
       version: version ?? this.version,
+      secondCargo: secondCargo ?? this.secondCargo,
+      idCardNumber: idCardNumber ?? this.idCardNumber,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      cargoVolume: cargoVolume ?? this.cargoVolume,
+      serverRecordId: serverRecordId ?? this.serverRecordId,
+      registrationSource: registrationSource ?? this.registrationSource,
     );
   }
 }
@@ -318,7 +333,6 @@ class AccessLog {
   final String action; // 'entry', 'exit'
   final DateTime timestamp;
   final String status; // 'valid', 'invalid'
-  final String? photoPath;
   final String? validationNotes;
   final String? coordinates;
   final String? deviceId;
@@ -338,7 +352,6 @@ class AccessLog {
     required this.action,
     required this.timestamp,
     required this.status,
-    this.photoPath,
     this.validationNotes,
     this.coordinates,
     this.deviceId,
@@ -363,7 +376,6 @@ class AccessLog {
       action: map['action'] as String,
       timestamp: DateTime.fromMillisecondsSinceEpoch(map['timestamp'] as int),
       status: map['status'] as String,
-      photoPath: map['photo_path'] as String?,
       validationNotes: map['validation_notes'] as String?,
       coordinates: map['coordinates'] as String?,
       deviceId: map['device_id'] as String?,
@@ -386,7 +398,6 @@ class AccessLog {
       'action': action,
       'timestamp': timestamp.millisecondsSinceEpoch,
       'status': status,
-      'photo_path': photoPath,
       'validation_notes': validationNotes,
       'coordinates': coordinates,
       'device_id': deviceId,
@@ -482,7 +493,6 @@ class QRScanData {
   final String guestId;
   final String name;
   final String vehiclePlate;
-  final String purpose;
   final String cargoType;
   final int? cargoQty;
   final String? unit;
@@ -500,7 +510,6 @@ class QRScanData {
     required this.guestId,
     required this.name,
     required this.vehiclePlate,
-    required this.purpose,
     required this.cargoType,
     this.cargoQty,
     this.unit,
@@ -523,7 +532,6 @@ class QRScanData {
       guestId: payload['guest_id'] as String,
       name: payload['name'] as String,
       vehiclePlate: payload['vehicle_plate'] as String,
-      purpose: payload['purpose'] as String,
       cargoType: payload['cargo_type'] as String,
       cargoQty: payload['cargo_qty'] as int?,
       unit: payload['unit'] as String?,
@@ -545,7 +553,6 @@ class QRScanData {
       'guest_id': guestId,
       'name': name,
       'vehicle_plate': vehiclePlate,
-      'purpose': purpose,
       'cargo_type': cargoType,
       'cargo_qty': cargoQty,
       'unit': unit,
@@ -574,13 +581,17 @@ class GateCheckFormData {
   String? vehicleCharacteristics;
   String destination;
   String loadType;
-  double loadVolume;
+  String loadVolume; // "Seperempat", "Setengah", "Penuh"
   String loadOwner;
   double? estimatedWeight;
   double? actualWeight;
   String? doNumber;
   String? notes;
   List<String> photos;
+
+  // Tracking untuk regenerate QR (cetak ulang tanpa duplikasi data)
+  String? registeredGuestLogId;  // ID dari database setelah generate pertama
+  DateTime? registeredAt;        // Waktu registrasi pertama
 
   GateCheckFormData({
     this.posNumber = '',
@@ -590,19 +601,24 @@ class GateCheckFormData {
     this.vehicleCharacteristics,
     this.destination = '',
     this.loadType = '',
-    this.loadVolume = 0.0,
+    this.loadVolume = '',
     this.loadOwner = '',
     this.estimatedWeight,
     this.actualWeight,
     this.doNumber,
     this.notes,
     this.photos = const [],
+    this.registeredGuestLogId,
+    this.registeredAt,
   });
 
   // Getters for compatibility with dialog usage
   String? get guestName => driverName.isNotEmpty ? driverName : null;
   String? get guestCompany => loadOwner.isNotEmpty ? loadOwner : null;
   String? get purposeOfVisit => destination.isNotEmpty ? destination : null;
+
+  /// Cek apakah data ini sudah pernah di-register (untuk regenerate QR)
+  bool get isRegistered => registeredGuestLogId != null && registeredGuestLogId!.isNotEmpty;
 
   bool get isValid {
     final baseFieldsValid = posNumber.isNotEmpty &&
@@ -612,11 +628,11 @@ class GateCheckFormData {
         destination.isNotEmpty &&
         loadType.isNotEmpty &&
         loadOwner.isNotEmpty;
-    
+
     // Special validation for "Kosong" load type - volume is not required
     final isEmptyLoad = loadType == 'Kosong';
-    final volumeValid = isEmptyLoad || loadVolume > 0;
-    
+    final volumeValid = isEmptyLoad || loadVolume.isNotEmpty;
+
     return baseFieldsValid && volumeValid;
   }
 
@@ -647,13 +663,16 @@ class GateCheckFormData {
     vehicleCharacteristics = null;
     destination = '';
     loadType = '';
-    loadVolume = 0.0;
+    loadVolume = '';
     loadOwner = '';
     estimatedWeight = null;
     actualWeight = null;
     doNumber = null;
     notes = null;
     photos = [];
+    // Reset registration tracking untuk regenerate QR
+    registeredGuestLogId = null;
+    registeredAt = null;
   }
 
   /// Set posNumber from POS settings
@@ -689,6 +708,7 @@ class GateCheckConstants {
   static const List<String> vehicleTypes = [
     'Truk',
     'Mobil',
+    'PickUp',
     'Van',
     'Motor',
     'Bus',
@@ -700,17 +720,12 @@ class GateCheckConstants {
     'Kelapa Sawit',
     'Kosong',
     'Muatan Umum',
-    'BBM',
-    'Peralatan',
-    'Lainnya',
   ];
-
-  // Units (Indonesian)
-  static const List<String> units = [
-    'Kg',
-    'Ton',
-    'Liter',
-    'Unit',
-    'Buah',
+  
+  // Volume Options (Indonesian)
+  static const List<String> volumeOptions = [
+    'Seperempat',
+    'Setengah',
+    'Penuh',
   ];
 }

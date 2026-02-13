@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:logger/logger.dart';
 import '../database/enhanced_database_service.dart';
+import '../services/device_service.dart';
 import '../../features/gate_check/data/models/gate_check_models.dart';
 
 /// Service untuk handle cross-device gate check operations
@@ -47,12 +48,12 @@ class CrossDeviceGateService {
   Future<bool> hasExistingExitRecord(String vehiclePlate) async {
     try {
       final result = await _db.query(
-        'gate_check_records',
-        where: 'vehicle_plate = ? AND status IN (?, ?) AND exit_time IS NOT NULL',
-        whereArgs: [vehiclePlate, 'EXITING', 'EXITED'],
+        'gate_guest_logs',
+        where: 'vehicle_plate = ? AND exit_time IS NOT NULL AND generation_intent = ?',
+        whereArgs: [vehiclePlate, 'EXIT'],
         limit: 1,
       );
-      
+
       return result.isNotEmpty;
     } catch (e) {
       _logger.w('Error checking existing exit record', error: e);
@@ -131,9 +132,9 @@ class CrossDeviceGateService {
   Future<Map<String, dynamic>?> _findLocalEntryRecord(String vehiclePlate) async {
     try {
       final result = await _db.query(
-        'gate_check_records',
-        where: 'vehicle_plate = ? AND status = ? AND exit_time IS NULL',
-        whereArgs: [vehiclePlate, 'INSIDE'],
+        'gate_guest_logs',
+        where: 'vehicle_plate = ? AND entry_time IS NOT NULL AND exit_time IS NULL',
+        whereArgs: [vehiclePlate],
         orderBy: 'entry_time DESC',
         limit: 1,
       );
@@ -167,8 +168,7 @@ class CrossDeviceGateService {
   }
 
   Future<String> _getCurrentDeviceId() async {
-    // This should return actual device ID
-    return 'flutter-device-${DateTime.now().millisecondsSinceEpoch}';
+    return await DeviceService.getDeviceId();
   }
 
   /// Create exit record for gate check with username tracking
@@ -179,6 +179,7 @@ class CrossDeviceGateService {
     required Map<String, dynamic>? entryReference,
     required QRScanData qrGuestData,
     double? actualWeight,
+    String? secondCargo,
     String? notes,
     required String createdBy,
   }) async {
@@ -188,16 +189,18 @@ class CrossDeviceGateService {
       // Create guest log exit data
       final now = DateTime.now();
       final guestLogExitData = {
-        'guest_name': driverName,
-        'vehicle_plate': vehiclePlate,
-        'guest_purpose': 'Exit Processing',
-        'gate_position': posNumber,
         'driver_name': driverName,
+        'vehicle_plate': vehiclePlate,
+        'vehicle_type': qrGuestData.vehicleType ?? entryReference?['vehicle_type'] ?? 'Lainnya',
+        'destination': 'Exit Processing',
+        'gate_position': posNumber,
         'created_by': createdBy,
         'notes': notes,
-        'status': 'EXITED', // Mark as exited
-        'entry_time': entryReference?['entry_time'] ?? now.millisecondsSinceEpoch, // Use entry time from reference or current time
+        'second_cargo': secondCargo,
+        'generation_intent': 'EXIT',
+        'entry_time': null,
         'exit_time': now.millisecondsSinceEpoch,
+        'registration_source': 'QR_SCAN',
       };
 
       // Save exit record to database with createdBy for audit trail
@@ -216,11 +219,11 @@ class CrossDeviceGateService {
         );
       }
 
-      _logger.i('✅ Exit record created successfully: $exitId');
+      _logger.i('Exit record created successfully: $exitId');
       
       return exitId;
     } catch (e) {
-      _logger.e('❌ Failed to create exit record for $vehiclePlate', error: e);
+      _logger.e('Failed to create exit record for $vehiclePlate', error: e);
       rethrow;
     }
   }

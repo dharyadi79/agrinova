@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:logger/logger.dart';
 import 'package:graphql_flutter/graphql_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -8,7 +7,10 @@ import 'package:uuid/uuid.dart';
 import '../database/enhanced_database_service.dart';
 import '../graphql/graphql_client.dart';
 import '../graphql/gate_check_queries.dart';
+import '../graphql/satpam_queries.dart';
+import '../constants/api_constants.dart';
 import 'connectivity_service.dart' as core;
+import 'device_service.dart';
 import 'jwt_storage_service.dart';
 import 'photo_compression_service.dart';
 import 'enhanced_conflict_resolution_service.dart';
@@ -38,6 +40,10 @@ class GraphQLSyncService {
   static const int _photoBatchSize = 5;
   static const Duration _syncInterval = Duration(minutes: 3);
   static const Duration _retryDelay = Duration(seconds: 30);
+
+  // Sync queue limits to prevent storage exhaustion
+  static const int _maxSyncQueueSize = 10000;
+  static const Duration _recordRetentionPeriod = Duration(days: 30);
   
   // Sync state
   bool _isSyncing = false;
@@ -65,6 +71,67 @@ class GraphQLSyncService {
     _initializeSyncService();
   }
 
+  /// Add item to sync queue
+  Future<void> addToSyncQueue(Map<String, dynamic> data) async {
+    try {
+      final db = await _db.database;
+
+      // Check queue size before inserting to prevent storage exhaustion
+      final countResult = await db.rawQuery(
+        "SELECT COUNT(*) as count FROM sync_queue WHERE status IN ('PENDING', 'FAILED')"
+      );
+      final currentCount = countResult.first['count'] as int? ?? 0;
+
+      if (currentCount >= _maxSyncQueueSize) {
+        _logger.w('Sync queue at maximum capacity ($currentCount). Pruning old records...');
+        await _pruneSyncQueue();
+
+        // Recheck after pruning
+        final recheckResult = await db.rawQuery(
+          "SELECT COUNT(*) as count FROM sync_queue WHERE status IN ('PENDING', 'FAILED')"
+        );
+        final recheckCount = recheckResult.first['count'] as int? ?? 0;
+
+        if (recheckCount >= _maxSyncQueueSize) {
+          _logger.e('Sync queue still full after pruning ($recheckCount)');
+          throw Exception('Sync queue full. Please sync data before adding more records.');
+        }
+      }
+
+      String opType = data['operationType'] ?? data['type'] ?? 'UNKNOWN';
+
+      // Map domain specific types to generic DB operation types
+      if (opType.startsWith('harvest_')) {
+        final action = opType.replaceFirst('harvest_', '').toUpperCase();
+        if (['CREATE', 'UPDATE', 'DELETE'].contains(action)) {
+          opType = action;
+        }
+      }
+
+      // Use table_name from caller (required)
+      final tableName = data['tableName'] ?? data['table_name'] ?? 'unknown';
+
+      await db.insert('sync_queue', {
+        'operation_id': _uuid.v4(),
+        'operation_type': opType,
+        'table_name': tableName,
+        'record_id': data['recordId'] ?? data['id'] ?? '',
+        'data': jsonEncode(data['data'] ?? {}),
+        'created_at': DateTime.now().millisecondsSinceEpoch,
+        'status': 'PENDING',
+      });
+      _logger.d('Added to sync queue: ${data['type']}');
+
+      // Trigger immediate sync if online
+      if (_connectivity.isOnline) {
+        _scheduleImediateSync();
+      }
+    } catch (e) {
+      _logger.e('Error adding to sync queue: $e');
+      throw Exception('Failed to add to sync queue');
+    }
+  }
+
   /// Get the last sync time
   Future<DateTime?> getLastSyncTime() async {
     return _lastSuccessfulSync;
@@ -74,29 +141,54 @@ class GraphQLSyncService {
   void _initializeSyncService() {
     _logger.i('Initializing GraphQL sync service...');
     
-    // Monitor connectivity changes
-    _subscriptions.add(
-      _connectivity.networkStatusStream.listen((status) {
-        if (status == core.NetworkStatus.online && _autoSyncEnabled) {
-          _scheduleImediateSync();
+    // Start periodic sync
+    _periodicSyncTimer = Timer.periodic(_syncInterval, (_) {
+      if (_autoSyncEnabled && !_isSyncing && _connectivity.isOnline && _graphqlClient.isInitialized) {
+        _performFullSync();
+      }
+    });
+
+    // Listen to connectivity changes
+    _connectivity.networkStatusStream.listen((status) async {
+      if (status == core.NetworkStatus.online && _autoSyncEnabled) {
+        // Try to initialize GraphQL client if not already initialized
+        if (!_graphqlClient.isInitialized) {
+          _logger.i('Network online but GraphQL client not initialized, attempting initialization...');
+          try {
+            await _graphqlClient.initialize(baseUrl: ApiConstants.baseUrl);
+            _logger.i('GraphQL client initialized after connectivity restored');
+            _setupRealTimeSubscriptions();
+          } catch (e) {
+            _logger.e('Failed to initialize GraphQL client after connectivity restored', error: e);
+            return;
+          }
         }
-      })
-    );
-    
-    // Setup periodic sync when online
-    _setupPeriodicSync();
-    
-    // Setup real-time subscriptions
-    _setupRealTimeSubscriptions();
-    
-    _logger.i('GraphQL sync service initialized');
+        _scheduleImediateSync();
+      }
+    });
+
+    // Setup real-time subscriptions (only if client is initialized)
+    if (_graphqlClient.isInitialized) {
+      _setupRealTimeSubscriptions();
+    }
   }
-  
+
+  /// Force immediate synchronization
+  Future<GraphQLSyncResult> forceSyncNow() async {
+    return await syncNow(forceFullSync: true);
+  }
+
+  void _scheduleImediateSync() {
+    if (!_isSyncing && _graphqlClient.isInitialized) {
+      _performFullSync();
+    }
+  }
+    
   /// Setup periodic sync timer
   void _setupPeriodicSync() {
     _periodicSyncTimer?.cancel();
     _periodicSyncTimer = Timer.periodic(_syncInterval, (_) {
-      if (_autoSyncEnabled && _connectivity.isOnline && !_isSyncing) {
+      if (_autoSyncEnabled && _connectivity.isOnline && !_isSyncing && _graphqlClient.isInitialized) {
         _performFullSync();
       }
     });
@@ -105,6 +197,22 @@ class GraphQLSyncService {
   /// Setup real-time GraphQL subscriptions
   void _setupRealTimeSubscriptions() {
     try {
+      // Check if GraphQL client is properly initialized before subscribing
+      // The client may not be ready if called too early during app startup
+      try {
+        // This will throw if _client is not initialized
+        _graphqlClient.client;
+      } catch (e) {
+        _logger.w('GraphQL client not yet initialized, skipping real-time subscriptions setup');
+        // Schedule retry after a short delay
+        Timer(const Duration(seconds: 5), () {
+          if (_autoSyncEnabled && _connectivity.isOnline) {
+            _setupRealTimeSubscriptions();
+          }
+        });
+        return;
+      }
+      
       // Subscribe to gate check updates
       final subscription = _graphqlClient.subscribe<Map<String, dynamic>>(
         GateCheckQueries.gateCheckUpdatesOptions(),
@@ -171,7 +279,7 @@ class GraphQLSyncService {
         // Update local cache with server-generated token info
         await _db.insert('qr_tokens_cache', {
           'token_id': tokenId,
-          'guest_name': guestName,
+          'driver_name': guestName,
           'generation_intent': intent,
           'status': 'ACTIVE',
           'created_at': DateTime.now().millisecondsSinceEpoch,
@@ -202,8 +310,8 @@ class GraphQLSyncService {
                 : DateTime.now().millisecondsSinceEpoch,
             'updated_at': DateTime.now().millisecondsSinceEpoch,
           },
-          'token_id = ?',
-          [tokenId],
+          where: 'token_id = ?',
+          whereArgs: [tokenId],
         );
         
         _logger.d('QR token validation update cached: $tokenId');
@@ -222,7 +330,7 @@ class GraphQLSyncService {
       if (guestLogId != null) {
         // Check for conflicts with local data
         final localRecord = await _db.query(
-          'guest_logs',
+          'gate_guest_logs',
           where: 'guest_id = ? OR server_record_id = ?',
           whereArgs: [guestLogId, guestLogId],
           limit: 1,
@@ -258,8 +366,8 @@ class GraphQLSyncService {
             'server_photo_id': photoId,
             'synced_at': DateTime.now().millisecondsSinceEpoch,
           },
-          'photo_id = ? OR (gate_check_id IN (SELECT guest_id FROM guest_logs WHERE qr_token = ?))',
-          [photoId, tokenId],
+          where: 'photo_id = ? OR (gate_check_id IN (SELECT guest_id FROM gate_guest_logs WHERE qr_token = ?))',
+          whereArgs: [photoId, tokenId],
         );
         
         _logger.d('Photo upload update processed: $photoId');
@@ -287,16 +395,7 @@ class GraphQLSyncService {
     });
   }
   
-  /// Schedule immediate sync
-  void _scheduleImediateSync() {
-    if (_isSyncing) return;
-    
-    Timer(const Duration(seconds: 2), () {
-      if (_autoSyncEnabled && _connectivity.isOnline && !_isSyncing) {
-        _performFullSync();
-      }
-    });
-  }
+
   
   /// Perform manual sync with progress tracking
   Future<GraphQLSyncResult> syncNow({bool forceFullSync = false}) async {
@@ -304,8 +403,32 @@ class GraphQLSyncService {
       return GraphQLSyncResult.error('Sync already in progress');
     }
     
+    // Check connectivity - do an active check for USB debugging scenarios
     if (!_connectivity.isOnline) {
-      return GraphQLSyncResult.error('No internet connection');
+      _logger.w('Connectivity reports offline, attempting active connection check...');
+      final hasConnection = await _connectivity.checkConnection();
+      if (!hasConnection) {
+        return GraphQLSyncResult.error('No internet connection');
+      }
+      _logger.i('Active connection check succeeded - proceeding with sync');
+    }
+    
+    // Try to initialize GraphQL client if not initialized
+    if (!_graphqlClient.isInitialized) {
+      _logger.w('GraphQL client not initialized, attempting to initialize...');
+      try {
+        await _graphqlClient.initialize(baseUrl: ApiConstants.baseUrl);
+        _logger.i('GraphQL client initialized successfully during sync');
+      } catch (e) {
+        _logger.e('Failed to initialize GraphQL client during sync', error: e);
+        return GraphQLSyncResult.error('GraphQL client initialization failed. Please restart the app.');
+      }
+    }
+    
+    // Double check after initialization attempt
+    if (!_graphqlClient.isInitialized) {
+      _logger.w('GraphQL client still not initialized after attempt');
+      return GraphQLSyncResult.error('GraphQL client not initialized. Please restart the app.');
     }
     
     return await _performFullSync(forceFullSync: forceFullSync);
@@ -317,6 +440,37 @@ class GraphQLSyncService {
     _lastSyncAttempt = DateTime.now();
     
     try {
+      // Check if GraphQL client is initialized before proceeding
+      if (!_graphqlClient.isInitialized) {
+        _logger.w('GraphQL client not initialized, skipping sync operations');
+        _isSyncing = false;
+        return GraphQLSyncResult.error('GraphQL client not initialized');
+      }
+      
+      // Check for valid authentication before making authenticated requests
+      final accessToken = await _jwtStorage.getAccessToken();
+      final isAuthenticated = await _jwtStorage.isAuthenticated();
+      
+      if (accessToken == null || accessToken.isEmpty) {
+        _logger.w('No valid authentication token, skipping sync operations. User needs to login first.');
+        _isSyncing = false;
+        return GraphQLSyncResult.error('Token tidak ditemukan');
+      }
+
+      if (!isAuthenticated) {
+        _logger.w('Authentication invalid or expired, skipping sync operations.');
+        _isSyncing = false;
+        return GraphQLSyncResult.error('Token kadaluarsa');
+      }
+      
+      // Check if token needs refresh before proceeding
+      final needsRefresh = await _jwtStorage.needsTokenRefresh();
+      if (needsRefresh) {
+        _logger.i('Access token needs refresh before sync');
+        // Token refresh should be handled by the auth service
+        // For now, we proceed with the current token and let the GraphQL client handle auth errors
+      }
+      
       _notifyProgress(SyncProgress(
         phase: GraphQLSyncPhase.starting,
         message: 'Starting GraphQL synchronization...',
@@ -329,14 +483,14 @@ class GraphQLSyncService {
       final guestLogResult = await _syncGuestLogs();
       result.mergeWith(guestLogResult);
       
-      // Phase 2: Upload access logs
-      final accessLogResult = await _syncAccessLogs();
-      result.mergeWith(accessLogResult);
+      // Phase 2: Upload employee logs
+      final employeeLogResult = await _syncEmployeeLogs();
+      result.mergeWith(employeeLogResult);
       
       // Phase 3: Sync QR tokens
       final qrTokenResult = await _syncQRTokens();
       result.mergeWith(qrTokenResult);
-      
+
       // Phase 4: Upload photos (batch processing)
       final photoResult = await _syncPhotos();
       result.mergeWith(photoResult);
@@ -366,8 +520,12 @@ class GraphQLSyncService {
       
     } catch (e) {
       _logger.e('GraphQL sync failed', error: e);
-      
-      final errorResult = GraphQLSyncResult.error('Sync failed: ${e.toString()}');
+
+      final errorMessage = await _resolveSyncErrorMessage(
+        e,
+        fallback: 'Sync failed: ${e.toString()}',
+      );
+      final errorResult = GraphQLSyncResult.error(errorMessage);
       
       _notifyProgress(SyncProgress(
         phase: GraphQLSyncPhase.error,
@@ -387,8 +545,23 @@ class GraphQLSyncService {
   }
   
   /// Sync guest logs using GraphQL mutations
+  /// Note: Guest log sync is only available for SATPAM role
   Future<GraphQLSyncResult> _syncGuestLogs() async {
     try {
+      // Check if current user is SATPAM - guest log sync is only for security role
+      final user = await _jwtStorage.getUserInfo();
+      final userRole = user?.role?.toUpperCase() ?? '';
+      
+      if (userRole != 'SATPAM') {
+        _logger.d('Skipping guest log sync - not available for role: $userRole');
+        return GraphQLSyncResult(
+          success: true,
+          message: 'Guest log sync skipped (not applicable for $userRole role)',
+          recordsProcessed: 0,
+          errors: [],
+        );
+      }
+      
       _notifyProgress(SyncProgress(
         phase: GraphQLSyncPhase.syncingGuestLogs,
         message: 'Syncing guest logs to server...',
@@ -396,139 +569,437 @@ class GraphQLSyncService {
       ));
       
       final pendingLogs = await _db.query(
-        'guest_logs',
+        'gate_guest_logs',
         where: 'sync_status IN (?, ?)',
         whereArgs: ['PENDING', 'FAILED'],
         limit: _maxBatchSize,
-        orderBy: 'timestamp ASC',
+        orderBy: 'created_at ASC',
       );
       
-      int processedCount = 0;
+      if (pendingLogs.isEmpty) {
+        _logger.d('No pending guest logs to sync');
+        return GraphQLSyncResult(
+          success: true,
+          message: 'No guest logs to sync',
+          recordsProcessed: 0,
+          errors: [],
+        );
+      }
+      
+      final deviceId = await _getDeviceId();
       final errors = <String>[];
       
+      // Build batch records for Satpam sync
+      final guestLogRecords = <Map<String, dynamic>>[];
       for (final logData in pendingLogs) {
-        try {
-          final mutationOptions = GateCheckQueries.syncGuestLogOptions(
-            localId: logData['guest_id'],
-            qrToken: logData['qr_token'] ?? '',
-            guestName: logData['name'],
-            guestCompany: logData['cargo_owner'] ?? 'Unknown',
-            vehiclePlate: logData['vehicle_plate'],
-            status: logData['action'] == 'entry' ? 'ENTERED' : 'EXITED',
-            entryAt: DateTime.fromMillisecondsSinceEpoch(logData['timestamp']).toIso8601String(),
-            exitAt: logData['exit_time'] != null 
-                ? DateTime.fromMillisecondsSinceEpoch(logData['exit_time']).toIso8601String() 
+        // STRICT ID CHECK: Must have guest_id to sync back status correctly
+        final localId = logData['guest_id']?.toString();
+        if (localId == null || localId.isEmpty) {
+           _logger.e('Found guest log without guest_id in pending queue. Skipping to avoid sync status mismatch. Record: $logData');
+           continue; 
+        }
+        
+        // Handle timestamps based on generation_intent
+        final intent = logData['generation_intent']?.toString();
+        int? entryTimeMs = logData['entry_time'] as int?;
+        int? exitTimeMs = logData['exit_time'] as int?;
+
+        // Only fallback to created_at for ENTRY records
+        if (intent == 'ENTRY' && entryTimeMs == null) {
+          entryTimeMs = logData['timestamp'] as int? ?? logData['created_at'] as int?;
+        }
+        // Only fallback to created_at for EXIT records
+        if (intent == 'EXIT' && exitTimeMs == null) {
+          exitTimeMs = logData['timestamp'] as int? ?? logData['created_at'] as int?;
+        }
+        
+        // Map Indonesian vehicle types to GraphQL VehicleType enum
+        // Backend enum: CAR, TRUCK, PICKUP, VAN, MOTORBIKE, BUS, OTHER
+        // Mobile uses: Truk, Mobil, PickUp, Van, Motor, Bus, Lainnya
+        String mapVehicleType(String? vehicleType) {
+          final type = (vehicleType ?? '').toLowerCase().trim();
+          switch (type) {
+            case 'truk':
+            case 'truck':
+              return 'TRUCK';
+            case 'mobil':
+            case 'car':
+              return 'CAR';
+            case 'pickup':
+            case 'pick up':
+            case 'pick-up':
+              return 'PICKUP';
+            case 'van':
+            case 'minibus':
+              return 'VAN';
+            case 'motor':
+            case 'motorbike':
+            case 'motorcycle':
+              return 'MOTORBIKE';
+            case 'bus':
+              return 'BUS';
+            case 'lainnya':
+            case 'other':
+            default:
+              return 'OTHER';
+          }
+        }
+
+        // Status is raw ENTRY/EXIT from generation_intent
+        guestLogRecords.add({
+          'id': localId,
+          'serverId': logData['server_record_id'],
+          'operation': logData['server_record_id'] != null ? 'UPDATE' : 'CREATE',
+          'data': {
+            'localId': logData['guest_id']?.toString() ?? localId,
+            'driverName': logData['driver_name']?.toString() ?? 'Unknown',
+            'vehiclePlate': logData['vehicle_plate']?.toString() ?? '',
+            'vehicleType': mapVehicleType(logData['vehicle_type']?.toString()),
+            'destination': logData['destination']?.toString(),
+            // Cargo Fields
+            'loadType': logData['load_type']?.toString(),
+            'cargoVolume': logData['cargo_volume']?.toString(),
+            'cargoOwner': logData['cargo_owner']?.toString(),
+            'estimatedWeight': logData['estimated_weight'] != null ? (logData['estimated_weight'] is num ? logData['estimated_weight'].toDouble() : double.tryParse(logData['estimated_weight'].toString())) : null,
+            'deliveryOrderNumber': logData['delivery_order_number']?.toString(),
+            'gatePosition': logData['gate_position']?.toString() ?? logData['entry_gate']?.toString() ?? logData['exit_gate']?.toString(),
+            'notes': logData['notes']?.toString(),
+            'latitude': logData['latitude'] as double?,
+            'longitude': logData['longitude'] as double?,
+            'idCardNumber': logData['id_card_number']?.toString(),
+            'secondCargo': logData['second_cargo']?.toString(),
+            // Time and gate fields
+            'entryTime': entryTimeMs != null
+                ? DateTime.fromMillisecondsSinceEpoch(entryTimeMs).toUtc().toIso8601String()
                 : null,
-            metadata: {
-              'vehicle_type': logData['vehicle_type'],
-              'cargo_type': logData['cargo_type'],
-              'cargo_qty': logData['cargo_qty'],
-              'unit': logData['unit'],
-              'purpose': logData['purpose'],
-              'destination': logData['destination'],
-              'notes': logData['notes'],
-              'coordinates': logData['coordinates'],
-              'device_id': logData['device_id'],
-              'client_timestamp': logData['client_timestamp'],
+            'exitTime': exitTimeMs != null
+                ? DateTime.fromMillisecondsSinceEpoch(exitTimeMs).toUtc().toIso8601String()
+                : null,
+            'entryGate': logData['entry_gate']?.toString(),
+            'exitGate': logData['exit_gate']?.toString(),
+            'generationIntent': logData['generation_intent']?.toString(),
+            'registrationSource': logData['registration_source']?.toString(),
+          },
+          'localVersion': logData['local_version'] ?? 1,
+          'lastUpdated': DateTime.now().toUtc().toIso8601String(),
+          'photoIds': <String>[],
+        });
+      }
+      
+      // Use Satpam batch sync mutation
+      final mutationOptions = SatpamQueries.syncSatpamRecordsOptions(
+        deviceId: deviceId,
+        guestLogs: guestLogRecords,
+        clientTimestamp: DateTime.now().toUtc(),
+        conflictResolution: 'LATEST_WINS',
+      );
+      
+      final result = await _graphqlClient.mutate(mutationOptions);
+      
+      if (result.hasException) {
+        _logger.e('GraphQL mutation failed', error: result.exception);
+        final errorMessage = await _resolveSyncErrorMessage(
+          result.exception!,
+          fallback: 'Sync failed: ${result.exception}',
+        );
+        return GraphQLSyncResult.error(errorMessage);
+      }
+      
+      final syncData = result.data?['syncSatpamRecords'];
+      if (syncData == null) {
+        return GraphQLSyncResult.error('No sync response from server');
+      }
+      
+      final success = syncData['success'] as bool? ?? false;
+      final transactionId = syncData['transactionId'] as String?;
+      final syncResults = syncData['results'] as List<dynamic>? ?? [];
+      
+      // Update local records based on sync results
+      int processedCount = 0;
+      for (final syncResult in syncResults) {
+        final localId = syncResult['id'] as String?;
+        final itemSuccess = syncResult['success'] as bool? ?? false;
+        final serverId = syncResult['serverId'] as String?;
+        final error = syncResult['error'] as String?;
+        
+        if (localId == null) {
+          _logger.w('Sync result missing localId, skipping update');
+          continue;
+        }
+        
+        if (itemSuccess && serverId != null) {
+          final rowsUpdated = await _db.update(
+            'gate_guest_logs',
+            {
+              'sync_status': 'SYNCED',
+              'server_record_id': serverId,
+              'sync_transaction_id': transactionId,
+              'synced_at': DateTime.now().millisecondsSinceEpoch,
             },
+            where: 'guest_id = ?',
+            whereArgs: [localId],
           );
           
-          final result = await _graphqlClient.mutate(mutationOptions);
-          
-          if (result.hasException) {
-            throw Exception('GraphQL mutation failed: ${result.exception}');
-          }
-          
-          final syncData = result.data?['syncGuestLog'];
-          if (syncData?['success'] == true) {
-            // Update local record as synced
-            await _db.update(
-              'guest_logs',
-              {
-                'sync_status': 'SYNCED',
-                'server_record_id': syncData['guestLogId'],
-                'sync_transaction_id': syncData['syncTransactionId'],
-                'synced_at': DateTime.now().millisecondsSinceEpoch,
-              },
-              'guest_id = ?',
-              [logData['guest_id']],
-            );
-            
+          if (rowsUpdated > 0) {
             processedCount++;
-            _logger.d('Guest log synced: ${logData['guest_id']}');
+            _logger.d('Guest log synced and updated locally: $localId -> $serverId');
+            
+            // Update sync_queue to clear the "Pending" count on dashboard
+            try {
+              final queueUpdated = await _db.update(
+                'sync_queue',
+                {
+                  'status': 'COMPLETED',
+                  'completed_at': DateTime.now().millisecondsSinceEpoch,
+                  'server_record_id': serverId,
+                },
+                where: 'table_name = ? AND record_id = ? AND status = ?',
+                whereArgs: ['gate_guest_logs', localId, 'PENDING'],
+              );
+              _logger.d('Updated sync_queue for guest log $localId: $queueUpdated items completed');
+            } catch (queueError) {
+              _logger.w('Failed to update sync_queue for $localId', error: queueError);
+            }
           } else {
-            throw Exception('Server rejected guest log sync');
+             _logger.w('Guest log synced to server but failed to update local status. GuestID: $localId (Rows updated: 0)');
+             // This logic path confirms the user's issue: Server OK, but Local DB not updated.
+             // Usually implies guest_id mismatch or record deleted.
           }
-          
-        } catch (e) {
-          errors.add('Failed to sync guest log ${logData['guest_id']}: $e');
-          
-          // Mark as failed for retry
+        } else {
+          errors.add('Failed to sync $localId: ${error ?? "unknown error"}');
           await _db.update(
-            'guest_logs',
-            {'sync_status': 'FAILED', 'sync_error': e.toString()},
-            'guest_id = ?',
-            [logData['guest_id']],
+            'gate_guest_logs',
+            {'sync_status': 'FAILED'},
+            where: 'guest_id = ?',
+            whereArgs: [localId],
           );
         }
       }
       
       return GraphQLSyncResult(
-        success: errors.isEmpty,
-        message: 'Guest logs sync completed',
+        success: success && errors.isEmpty,
+        message: syncData['message'] as String? ?? 'Sync completed',
         recordsProcessed: processedCount,
         errors: errors,
       );
       
     } catch (e) {
       _logger.e('Error syncing guest logs', error: e);
-      return GraphQLSyncResult.error('Guest logs sync failed: $e');
+      final errorMessage = await _resolveSyncErrorMessage(
+        e,
+        fallback: 'Guest logs sync failed: $e',
+      );
+      return GraphQLSyncResult.error(errorMessage);
     }
   }
   
-  /// Sync access logs using GraphQL mutations
-  Future<GraphQLSyncResult> _syncAccessLogs() async {
+  /// Sync employee logs using GraphQL mutations
+  Future<GraphQLSyncResult> _syncEmployeeLogs() async {
     try {
       _notifyProgress(SyncProgress(
         phase: GraphQLSyncPhase.syncingAccessLogs,
-        message: 'Syncing access logs to server...',
+        message: 'Syncing employee logs to server...',
         progress: 0.2,
       ));
       
-      // Similar implementation to guest logs but for access logs
+      // Query pending employee logs from local database
       final pendingLogs = await _db.query(
-        'access_logs',
+        'gate_employee_logs',
         where: 'sync_status IN (?, ?)',
         whereArgs: ['PENDING', 'FAILED'],
         limit: _maxBatchSize,
-        orderBy: 'timestamp ASC',
+        orderBy: 'created_at ASC',
       );
+      
+      if (pendingLogs.isEmpty) {
+        _logger.d('No pending employee logs to sync');
+        return GraphQLSyncResult(
+          success: true,
+          message: 'No employee logs to sync',
+          recordsProcessed: 0,
+          errors: [],
+        );
+      }
       
       int processedCount = 0;
       final errors = <String>[];
       
-      // Process access logs (implementation similar to guest logs)
+      // Build batch records for sync - based on EMPLOYEE_ACCESS QR format
+      final records = <Map<String, dynamic>>[];
       for (final logData in pendingLogs) {
+        records.add({
+          'localId': logData['log_id'],
+          'serverId': logData['server_record_id'],
+          'companyId': logData['company_id'], // Added companyId
+          // QR Code fields
+          'iddata': logData['iddata'],
+          'nik': logData['employee_id'], // Mapped from employee_id
+          'nama': logData['employee_name'], // Mapped from employee_name
+          'departement': logData['department'], // Mapped from department
+          // Gate check fields
+          'action': logData['action'],
+          'gatePosition': logData['gate_id'], // Mapped from gate_id
+          'scannedAt': (logData['entry_time'] ?? logData['created_at'])?.toString(), // Mapped from entry_time
+          'qrTimestamp': logData['created_at']?.toString(), // Mapped from created_at
+          // Scan info
+          'scannedById': logData['created_by'], // Mapped from created_by
+          'deviceId': logData['device_id'],
+          // Optional
+          'photoPath': logData['photo_path'],
+          'notes': logData['notes'],
+          // Coordinates not in schema, ignoring or assuming null
+          // 'latitude': logData['latitude'],
+          // 'longitude': logData['longitude'],
+          // Sync
+          'localVersion': logData['local_version'] ?? 1,
+        });
+      }
+      
+      // Process each log individually (can be optimized to batch later)
+      for (int i = 0; i < pendingLogs.length; i++) {
+        final logData = pendingLogs[i];
+        final record = records[i];
+        
         try {
-          // Create access log sync mutation
-          // Implementation would be similar to guest logs
-          processedCount++;
+          // Use existing syncGuestLog mutation structure adapted for employee
+          final mutationOptions = GateCheckQueries.syncEmployeeLogOptions(
+            deviceId: await _getDeviceId(),
+            record: record,
+            clientTimestamp: DateTime.now().toUtc().toIso8601String(),
+          );
+          
+          final result = await _graphqlClient.mutate(mutationOptions);
+          
+          if (result.hasException) {
+            final errorMessage = await _resolveSyncErrorMessage(
+              result.exception!,
+              fallback: 'GraphQL mutation failed: ${result.exception}',
+            );
+            throw Exception(errorMessage);
+          }
+          
+          final syncData = result.data?['syncEmployeeLog'];
+          if (syncData?['success'] == true) {
+            // Update local record as synced
+            await _db.update(
+              'gate_employee_logs',
+              {
+                'sync_status': 'SYNCED',
+                'server_record_id': syncData['employeeLogId'],
+                'synced_at': DateTime.now().millisecondsSinceEpoch,
+              },
+              where: 'log_id = ?',
+              whereArgs: [logData['log_id']],
+            );
+            
+            processedCount++;
+            _logger.d('Employee log synced: ${logData['local_id'] ?? logData['log_id']}');
+          } else {
+            throw Exception('Server rejected employee log sync: ${syncData?['message']}');
+          }
+          
         } catch (e) {
-          errors.add('Failed to sync access log: $e');
+          final logId = logData['local_id'] ?? logData['log_id'];
+          errors.add('Failed to sync employee log $logId: $e');
+          
+          // Mark as failed for retry
+          await _db.update(
+            'gate_employee_logs',
+            {'sync_status': 'FAILED'},
+            where: 'log_id = ?',
+            whereArgs: [logData['log_id']],
+          );
         }
       }
       
       return GraphQLSyncResult(
         success: errors.isEmpty,
-        message: 'Access logs sync completed',
+        message: 'Employee logs sync completed: $processedCount processed',
         recordsProcessed: processedCount,
         errors: errors,
       );
       
     } catch (e) {
-      _logger.e('Error syncing access logs', error: e);
-      return GraphQLSyncResult.error('Access logs sync failed: $e');
+      _logger.e('Error syncing employee logs', error: e);
+      final errorMessage = await _resolveSyncErrorMessage(
+        e,
+        fallback: 'Employee logs sync failed: $e',
+      );
+      return GraphQLSyncResult.error(errorMessage);
     }
+  }
+  
+  /// Get device ID for sync operations
+  Future<String> _getDeviceId() async {
+    return DeviceService.getDeviceId();
+  }
+
+  /// Map local database photo type to backend schema enum
+  String _mapPhotoType(String localType) {
+    switch (localType.toUpperCase()) {
+      case 'ENTRY':
+        return 'ENTRY';
+      case 'EXIT':
+        return 'EXIT';
+      case 'VEHICLE':
+        return 'VEHICLE';
+      case 'VEHICLE_FRONT':
+        return 'FRONT';
+      case 'VEHICLE_BACK':
+        return 'BACK';
+      case 'GUEST':
+        return 'GENERAL';
+      case 'DOCUMENT':
+        return 'DOCUMENT';
+      case 'QR_CODE':
+        return 'GENERAL';
+      default:
+        return 'GENERAL';
+    }
+  }
+
+  Future<String?> _resolveAuthErrorMessage(OperationException exception) async {
+    var isUnauthenticated = false;
+
+    for (final error in exception.graphqlErrors) {
+      final code = error.extensions?['code']?.toString();
+      final message = error.message.toLowerCase();
+
+      if (code == 'UNAUTHENTICATED' ||
+          message.contains('authentication required') ||
+          message.contains('no user context') ||
+          message.contains('tidak terautentikasi')) {
+        isUnauthenticated = true;
+        break;
+      }
+    }
+
+    if (!isUnauthenticated) {
+      return null;
+    }
+
+    final token = await _jwtStorage.getAccessToken();
+    if (token == null || token.trim().isEmpty) {
+      return 'Token tidak ditemukan';
+    }
+
+    if (_jwtStorage.isTokenExpired(token)) {
+      return 'Token kadaluarsa';
+    }
+
+    // Token exists but auth failed (revoked/invalid). Treat as expired for user clarity.
+    return 'Token kadaluarsa';
+  }
+
+  Future<String> _resolveSyncErrorMessage(Object error, {String? fallback}) async {
+    if (error is OperationException) {
+      final authMessage = await _resolveAuthErrorMessage(error);
+      if (authMessage != null) {
+        return authMessage;
+      }
+    }
+
+    return fallback ?? error.toString();
   }
   
   /// Sync QR tokens using GraphQL mutations
@@ -541,7 +1012,7 @@ class GraphQLSyncService {
       ));
       
       final pendingTokens = await _db.query(
-        'qr_tokens',
+        'gate_qr_tokens',
         where: 'sync_status = ?',
         whereArgs: ['PENDING'],
         limit: _maxBatchSize,
@@ -564,7 +1035,11 @@ class GraphQLSyncService {
             final result = await _graphqlClient.mutate(mutationOptions);
             
             if (result.hasException) {
-              throw Exception('QR validation sync failed: ${result.exception}');
+              final errorMessage = await _resolveSyncErrorMessage(
+                result.exception!,
+                fallback: 'QR validation sync failed: ${result.exception}',
+              );
+              throw Exception(errorMessage);
             }
             
             final validationData = result.data?['validateQRToken'];
@@ -576,8 +1051,8 @@ class GraphQLSyncService {
                   'server_validation_id': validationData['tokenData']?['tokenId'],
                   'synced_at': DateTime.now().millisecondsSinceEpoch,
                 },
-                'id = ?',
-                [tokenData['id']],
+                where: 'id = ?',
+                whereArgs: [tokenData['id']],
               );
               processedCount++;
             }
@@ -590,8 +1065,8 @@ class GraphQLSyncService {
           await _db.update(
             'qr_tokens',
             {'sync_status': 'FAILED', 'sync_error': e.toString()},
-            'id = ?',
-            [tokenData['id']],
+            where: 'id = ?',
+            whereArgs: [tokenData['id']],
           );
         }
       }
@@ -602,13 +1077,17 @@ class GraphQLSyncService {
         recordsProcessed: processedCount,
         errors: errors,
       );
-      
+
     } catch (e) {
       _logger.e('Error syncing QR tokens', error: e);
-      return GraphQLSyncResult.error('QR tokens sync failed: $e');
+      final errorMessage = await _resolveSyncErrorMessage(
+        e,
+        fallback: 'QR tokens sync failed: $e',
+      );
+      return GraphQLSyncResult.error(errorMessage);
     }
   }
-  
+
   /// Sync photos using GraphQL mutations with compression
   Future<GraphQLSyncResult> _syncPhotos() async {
     try {
@@ -618,90 +1097,213 @@ class GraphQLSyncService {
         progress: 0.6,
       ));
       
-      final pendingPhotos = await _db.query(
-        'gate_check_photos',
-        where: 'sync_status IN (?, ?)',
-        whereArgs: ['PENDING', 'FAILED'],
-        limit: _photoBatchSize,
-        orderBy: 'timestamp ASC',
-      );
+      final pendingPhotos = await _db.rawQuery('''
+        SELECT p.* FROM gate_check_photos p
+        LEFT JOIN gate_guest_logs l ON p.related_record_id = l.guest_id
+        WHERE p.sync_status IN ('PENDING', 'FAILED')
+        AND (p.related_record_type != 'GUEST_LOG' OR l.sync_status = 'SYNCED')
+        ORDER BY p.taken_at ASC
+        LIMIT ?
+      ''', [_photoBatchSize]);
+      
+      // --- DEBUG START ---
+      try {
+        final allPhotosCount = await _db.rawQuery('SELECT COUNT(*) as count FROM gate_check_photos');
+        _logger.i('📸 DEBUG: Total photos in DB: ${allPhotosCount.first['count']}');
+        
+        final statusCounts = await _db.rawQuery('SELECT sync_status, COUNT(*) as count FROM gate_check_photos GROUP BY sync_status');
+        _logger.i('📸 DEBUG: Photo status breakdown: $statusCounts');
+
+        final blockedPhotos = await _db.rawQuery('''
+          SELECT p.photo_id, p.related_record_id, l.sync_status as parent_status 
+          FROM gate_check_photos p
+          LEFT JOIN gate_guest_logs l ON p.related_record_id = l.guest_id
+          WHERE p.sync_status IN ('PENDING', 'FAILED')
+          AND p.related_record_type = 'GUEST_LOG'
+          AND (l.sync_status != 'SYNCED' OR l.sync_status IS NULL)
+          LIMIT 5
+        ''');
+        if (blockedPhotos.isNotEmpty) {
+           _logger.w('📸 DEBUG: Sample blocked photos (Parent not synced): $blockedPhotos');
+        }
+      } catch (e) {
+        _logger.e('📸 DEBUG ERROR: $e');
+      }
+      // --- DEBUG END ---
+
+      _logger.i('📸 Syncing photos: Found ${pendingPhotos.length} pending photos eligible for sync');
+
+      if (pendingPhotos.isEmpty) {
+        return GraphQLSyncResult(
+          success: true,
+          message: 'No photos to sync',
+          recordsProcessed: 0,
+          errors: [],
+        );
+      }
       
       int processedCount = 0;
       final errors = <String>[];
       
-      // Group photos by gate check ID for batch upload
+      // Group photos by guest log ID for Satpam sync
       final photoGroups = <String, List<Map<String, dynamic>>>{};
       for (final photo in pendingPhotos) {
-        final gateCheckId = photo['gate_check_id'];
-        photoGroups[gateCheckId] ??= [];
-        photoGroups[gateCheckId]!.add(photo);
+        // Correct column is related_record_id in enhanced_database_service
+        final guestLogId = photo['related_record_id']?.toString() ?? '';
+        if (guestLogId.isEmpty) {
+           _logger.w('⚠️ Photo ${photo['photo_id']} skipped: Missing related_record_id');
+           continue;
+        }
+        
+        photoGroups[guestLogId] ??= [];
+        photoGroups[guestLogId]!.add(photo);
       }
       
+      final deviceId = await _getDeviceId();
+      final batchId = _uuid.v4();
+
+      _logger.d('📸 Photo groups to sync: ${photoGroups.keys.length}');
+
       for (final entry in photoGroups.entries) {
         try {
-          final gateCheckId = entry.key;
+          final guestLogId = entry.key;
           final photos = entry.value;
           
-          // Compress photos before upload
-          final compressedPhotos = <Map<String, dynamic>>[];
+          _logger.i('📸 Processing batch for GuestLog: $guestLogId (${photos.length} photos)');
+
+          // Map to SatpamPhotoSyncRecord for backend
+          final syncPhotosInput = <Map<String, dynamic>>[];
           for (final photo in photos) {
-            final compressedData = await _photoService.compressPhotoForUpload(
-              filePath: photo['file_path'],
-              quality: 85,
-              maxWidth: 1920,
-              maxHeight: 1080,
-            );
-            
-            compressedPhotos.add({
-              'photoData': compressedData['base64Data'],
-              'photoType': photo['type'],
-              'fileName': photo['file_name'],
-              'originalSize': photo['file_size'],
-              'compressedSize': compressedData['compressedSize'],
-            });
+            try {
+              final compressedData = await _photoService.compressPhotoForUpload(
+                filePath: photo['file_path'],
+                quality: 85,
+                maxWidth: 1920,
+                maxHeight: 1080,
+              );
+              
+              syncPhotosInput.add({
+                'localId': photo['photo_id'],
+                'photoId': photo['photo_id'],
+                'guestLogId': guestLogId,
+                'photoType': _mapPhotoType(photo['photo_type']?.toString() ?? ''),
+                'localPath': photo['file_path'],
+                'fileName': photo['file_name'],
+                'fileSize': photo['file_size'],
+                'fileHash': '', // Optional hash
+                'photoData': compressedData['base64Data'],
+                'takenAt': DateTime.fromMillisecondsSinceEpoch(
+                  photo['taken_at'] as int? ?? DateTime.now().millisecondsSinceEpoch
+                ).toUtc().toIso8601String(),
+              });
+            } catch (e) {
+               _logger.e('❌ Error compressing photo ${photo['photo_id']}: $e');
+               errors.add('Compression failed for ${photo['photo_id']}: $e');
+               
+               // Mark as FAILED so it doesn't block future syncs
+               await _db.update(
+                 'gate_check_photos',
+                 {
+                   'sync_status': 'FAILED',
+                   'sync_error': 'Compression failed: $e'
+                 },
+                 where: 'photo_id = ?',
+                 whereArgs: [photo['photo_id']],
+               );
+            }
+          }
+
+          if (syncPhotosInput.isEmpty) {
+             _logger.w('⚠️ Batch for $guestLogId skipped: No valid photos after compression');
+             continue;
           }
           
-          // Upload batch of photos
-          final mutationOptions = GateCheckQueries.uploadBatchPhotosOptions(
-            tokenId: gateCheckId,
-            photos: compressedPhotos,
+          // Upload via SyncSatpamPhotos mutation (Correct for backend)
+          final mutationOptions = SatpamQueries.syncSatpamPhotosOptions(
+            deviceId: deviceId,
+            photos: syncPhotosInput,
+            batchId: batchId,
           );
           
+          _logger.d('📡 Sending Mutation SyncSatpamPhotos for batch $batchId...');
           final result = await _graphqlClient.mutate(mutationOptions);
           
           if (result.hasException) {
-            throw Exception('Photo upload failed: ${result.exception}');
+            final errorMessage = await _resolveSyncErrorMessage(
+              result.exception!,
+              fallback: 'Photo sync failed: ${result.exception}',
+            );
+            _logger.e('❌ Photo sync mutation failed: $errorMessage');
+            throw Exception(errorMessage);
           }
           
-          final uploadResult = result.data?['uploadBatchPhotos'];
-          if (uploadResult?['success'] == true) {
-            // Update all photos in batch as synced
-            for (final photo in photos) {
-              await _db.update(
-                'gate_check_photos',
-                {
-                  'sync_status': 'SYNCED',
-                  'synced_at': DateTime.now().millisecondsSinceEpoch,
-                },
-                'photo_id = ?',
-                [photo['photo_id']],
-              );
+          final syncResult = result.data?['syncSatpamPhotos'];
+          _logger.i('✅ Server Response: $syncResult');
+
+          if (syncResult != null) {
+            final successfulUploads = syncResult['successfulUploads'] as int? ?? 0;
+            final failedUploads = syncResult['failedUploads'] as int? ?? 0;
+            final serverErrors = (syncResult['errors'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+
+            // 1. Mark FAILED photos
+            for (final error in serverErrors) {
+              final targetId = error['photoId'] as String?;
+              
+              if (targetId != null) {
+                await _db.update(
+                  'gate_check_photos',
+                  {
+                    'sync_status': 'FAILED',
+                    'sync_error': error['error'] ?? 'Unknown server error'
+                  },
+                  where: 'photo_id = ?',
+                  whereArgs: [targetId],
+                );
+                _logger.w('⚠️ Photo $targetId failed sync: ${error['error']}');
+              }
+            }
+
+            // 2. Mark SYNCED photos (All in batch EXCEPT those in errors)
+            // This assumes batch wasn't completely rejected
+            if (successfulUploads > 0) {
+               final failedIds = serverErrors
+                   .map((e) => e['photoId'] as String?)
+                   .where((id) => id != null)
+                   .toSet();
+
+               for (final photo in photos) {
+                 if (!failedIds.contains(photo['photo_id'])) {
+                    await _db.update(
+                      'gate_check_photos',
+                      {
+                        'sync_status': 'SYNCED',
+                        'synced_at': DateTime.now().millisecondsSinceEpoch,
+                        'sync_error': null // Clear any previous error
+                      },
+                      where: 'photo_id = ?',
+                      whereArgs: [photo['photo_id']],
+                    );
+                 }
+               }
+               processedCount += successfulUploads;
             }
             
-            processedCount += photos.length;
-            _logger.d('Photo batch uploaded: $gateCheckId (${photos.length} photos)');
+            if (failedUploads > 0) {
+               errors.add('Batch $guestLogId finished with $failedUploads failures');
+            }
           }
           
         } catch (e) {
-          errors.add('Failed to upload photo batch: $e');
+          _logger.e('❌ Failed to upload photo batch for $entry.key', error: e);
+          errors.add('Failed to upload photo batch for $entry.key: $e');
           
           // Mark photos as failed
           for (final photo in entry.value) {
             await _db.update(
               'gate_check_photos',
-              {'sync_status': 'FAILED', 'sync_error': e.toString()},
-              'photo_id = ?',
-              [photo['photo_id']],
+              {'sync_status': 'FAILED'},
+              where: 'photo_id = ?',
+              whereArgs: [photo['photo_id']],
             );
           }
         }
@@ -715,8 +1317,12 @@ class GraphQLSyncService {
       );
       
     } catch (e) {
-      _logger.e('Error syncing photos', error: e);
-      return GraphQLSyncResult.error('Photos sync failed: $e');
+      _logger.e('❌ Error in _syncPhotos top-level', error: e);
+      final errorMessage = await _resolveSyncErrorMessage(
+        e,
+        fallback: 'Photos sync failed: $e',
+      );
+      return GraphQLSyncResult.error(errorMessage);
     }
   }
   
@@ -762,7 +1368,11 @@ class GraphQLSyncService {
       
     } catch (e) {
       _logger.e('Error resolving conflicts', error: e);
-      return GraphQLSyncResult.error('Conflict resolution failed: $e');
+      final errorMessage = await _resolveSyncErrorMessage(
+        e,
+        fallback: 'Conflict resolution failed: $e',
+      );
+      return GraphQLSyncResult.error(errorMessage);
     }
   }
   
@@ -788,30 +1398,76 @@ class GraphQLSyncService {
       
     } catch (e) {
       _logger.e('Error pulling server updates', error: e);
-      return GraphQLSyncResult.error('Pull updates failed: $e');
+      final errorMessage = await _resolveSyncErrorMessage(
+        e,
+        fallback: 'Pull updates failed: $e',
+      );
+      return GraphQLSyncResult.error(errorMessage);
     }
   }
   
   /// Pull QR tokens from server
+  /// NOTE: Disabled - Backend doesn't have a root qrTokens query in schema.
+  /// QR tokens are managed via role-specific APIs (e.g., satpam).
   Future<void> _pullQRTokens() async {
+    // Skip QR token pull - not supported by current backend schema
+    _logger.d('Skipping QR token pull: Not supported by backend schema');
+    return;
+    
+    // ignore: dead_code
     try {
       final queryOptions = GateCheckQueries.getQRTokensOptions(limit: 50);
       final result = await _graphqlClient.query(queryOptions);
       
-      if (!result.hasException && result.data != null) {
+      // Check for GraphQL errors including authentication errors
+      if (result.hasException) {
+        final errors = result.exception?.graphqlErrors ?? [];
+        for (final error in errors) {
+          if (error.message.contains('authentication required') ||
+              error.message.contains('no user context')) {
+            _logger.w('Authentication error pulling QR tokens: ${error.message}. Skipping QR token sync.');
+            return; // Skip gracefully, don't throw
+          }
+        }
+        _logger.w('GraphQL error pulling QR tokens: ${result.exception}');
+        return;
+      }
+      
+      if (result.data != null) {
         final tokens = result.data!['qrTokens'] as List<dynamic>?;
         
         if (tokens != null) {
           for (final tokenData in tokens) {
+            // Extract guest data from nested guestLog if available
+            final guestLog = tokenData['guestLog'] as Map<String, dynamic>?;
+            
             await _db.insert('qr_tokens_cache', {
               'token_id': tokenData['id'],
+              'jti': tokenData['jti'],
               'generation_intent': tokenData['generationIntent'],
               'allowed_scan': tokenData['allowedScan'],
-              'guest_name': tokenData['guestName'],
-              'guest_company': tokenData['guestCompany'],
-              'vehicle_plate': tokenData['vehiclePlate'],
+              'current_usage': tokenData['currentUsage'],
+              'max_usage': tokenData['maxUsage'],
               'status': tokenData['status'],
-              'created_at': DateTime.parse(tokenData['createdAt']).millisecondsSinceEpoch,
+              'expires_at': tokenData['expiresAt'] != null 
+                  ? DateTime.parse(tokenData['expiresAt']).millisecondsSinceEpoch 
+                  : null,
+              'generated_at': tokenData['generatedAt'] != null 
+                  ? DateTime.parse(tokenData['generatedAt']).millisecondsSinceEpoch 
+                  : null,
+              'last_used_at': tokenData['lastUsedAt'] != null 
+                  ? DateTime.parse(tokenData['lastUsedAt']).millisecondsSinceEpoch 
+                  : null,
+              // Guest info from nested guestLog
+              'driver_name': guestLog?['driverName'] ?? guestLog?['guestName'],
+              'vehicle_plate': guestLog?['vehiclePlate'],
+              'vehicle_type': guestLog?['vehicleType'],
+              'guest_log_id': guestLog?['id'],
+              'guest_log_status': guestLog?['status'],
+              // Timestamps
+              'created_at': tokenData['createdAt'] != null 
+                  ? DateTime.parse(tokenData['createdAt']).millisecondsSinceEpoch 
+                  : DateTime.now().millisecondsSinceEpoch,
               'updated_at': DateTime.now().millisecondsSinceEpoch,
             });
           }
@@ -824,22 +1480,127 @@ class GraphQLSyncService {
     }
   }
   
-  /// Pull guest logs updates
+  /// Pull guest logs updates from server using satpamServerUpdates query
+  /// Only available for SATPAM role
   Future<void> _pullGuestLogs() async {
     try {
-      final queryOptions = GateCheckQueries.getGuestLogsOptions(limit: 50);
+      // Check if current user is SATPAM
+      final user = await _jwtStorage.getUserInfo();
+      final userRole = user?.role?.toUpperCase() ?? '';
+      
+      if (userRole != 'SATPAM') {
+        _logger.d('Skipping guest log pull - not available for role: $userRole');
+        return;
+      }
+      
+      final deviceId = await _getDeviceId();
+      
+      // Get last sync time
+      final lastSync = await _db.query(
+        'sync_logs', 
+        orderBy: 'sync_completed_at DESC', 
+        limit: 1
+      );
+      
+      DateTime since;
+      if (lastSync.isNotEmpty && lastSync.first['sync_completed_at'] != null) {
+        since = DateTime.fromMillisecondsSinceEpoch(lastSync.first['sync_completed_at'] as int);
+      } else {
+        // Default to 7 days ago if no sync history
+        since = DateTime.now().subtract(const Duration(days: 7));
+      }
+      
+      final queryOptions = SatpamQueries.satpamServerUpdatesOptions(
+        since: since,
+        deviceId: deviceId,
+      );
+      
       final result = await _graphqlClient.query(queryOptions);
       
-      if (!result.hasException && result.data != null) {
-        final guestLogs = result.data!['guestLogs'] as List<dynamic>?;
+      // Check for GraphQL errors including authentication errors
+      if (result.hasException) {
+        final errors = result.exception?.graphqlErrors ?? [];
+        for (final error in errors) {
+          if (error.message.contains('authentication required') ||
+              error.message.contains('no user context') ||
+              error.message.contains('tidak terautentikasi')) {
+            _logger.w('Authentication error pulling guest logs: ${error.message}. Skipping.');
+            return;
+          }
+        }
+        _logger.w('GraphQL error pulling guest logs: ${result.exception}');
+        return;
+      }
+      
+      if (result.data != null) {
+        final serverLogs = result.data!['satpamServerUpdates'] as List<dynamic>?;
         
-        if (guestLogs != null) {
-          for (final logData in guestLogs) {
-            // Check for conflicts and update local data
-            await _conflictResolver.processServerGuestLog(logData);
+        if (serverLogs != null && serverLogs.isNotEmpty) {
+          int processedCount = 0;
+          
+          for (final logData in serverLogs) {
+            try {
+              final serverId = logData['id'] as String?;
+              final localId = logData['localId'] as String?;
+              
+              if (serverId == null) continue;
+              
+              // Check if record exists locally
+              final existingRecords = await _db.query(
+                'gate_guest_logs',
+                where: 'server_record_id = ? OR guest_id = ?',
+                whereArgs: [serverId, localId],
+                limit: 1,
+              );
+              
+              final guestLogData = {
+                'server_record_id': serverId,
+                'gate_position': logData['gatePosition'] ?? 'OUTSIDE', // Use server value or default
+                'guest_id': logData['guestId'] ?? serverId,
+                'driver_name': logData['driverName'] ?? logData['guestName'],
+                'destination': logData['destination'] ?? logData['guestPurpose'],
+                // guest_phone removed as it doesn't exist in local DB
+                'vehicle_plate': logData['vehiclePlate'],
+                'vehicle_type': logData['vehicleType'],
+                'notes': logData['notes'],
+                'sync_status': 'SYNCED',
+                'synced_at': DateTime.now().millisecondsSinceEpoch,
+                'updated_at': DateTime.now().millisecondsSinceEpoch,
+                'id_card_number': logData['idCardNumber'],
+                'second_cargo': logData['secondCargo'],
+                'latitude': logData['latitude'] != null ? (logData['latitude'] as num).toDouble() : null,
+                'cargo_volume': logData['cargoVolume'],
+                'cargo_owner': logData['cargoOwner'],
+                'estimated_weight': logData['estimatedWeight'] != null ? (logData['estimatedWeight'] as num).toDouble() : null,
+                'delivery_order_number': logData['deliveryOrderNumber'],
+                'load_type': logData['loadType'],
+                'created_by': logData['createdBy'] ?? 'SERVER',
+                'generation_intent': logData['generationIntent']
+              };
+              
+              if (existingRecords.isNotEmpty) {
+                // Update existing record
+                await _db.update(
+                  'gate_guest_logs',
+                  guestLogData,
+                  where: 'server_record_id = ? OR guest_id = ?',
+                  whereArgs: [serverId, localId],
+                );
+              } else {
+                // Insert new record
+                guestLogData['created_at'] = DateTime.now().millisecondsSinceEpoch;
+                await _db.insert('gate_guest_logs', guestLogData);
+              }
+              
+              processedCount++;
+            } catch (e) {
+              _logger.w('Error processing server guest log: $e');
+            }
           }
           
-          _logger.d('Processed ${guestLogs.length} guest logs from server');
+          _logger.d('Pulled $processedCount guest logs from server');
+        } else {
+          _logger.d('No new guest logs from server');
         }
       }
     } catch (e) {
@@ -848,7 +1609,10 @@ class GraphQLSyncService {
   }
   
   /// Pull sync transactions status
+  /// Pull sync transactions status
   Future<void> _pullSyncTransactions() async {
+    // Disabled: Not supported by backend currently
+    /*
     try {
       final queryOptions = GateCheckQueries.getSyncTransactionsOptions(limit: 100);
       final result = await _graphqlClient.query(queryOptions);
@@ -876,15 +1640,52 @@ class GraphQLSyncService {
     } catch (e) {
       _logger.e('Error pulling sync transactions', error: e);
     }
+    */
   }
   
   /// Update sync timestamp
   Future<void> _updateSyncTimestamp(bool success) async {
     try {
+      final user = await _jwtStorage.getUserInfo();
+      
+      // We need user info for the log. If user is null or missing required fields, 
+      // we cannot satisfy the database constraints (user_role CHECK, company_id NOT NULL).
+      if (user == null || user.companyId == null) {
+        _logger.w('Skipping sync log: Missing user or company info (User: ${user?.username})');
+        return;
+      }
+      
+      // Ensure role is valid for the CHECK constraint
+      // simple check, strict validation is done by DB
+      if (user.role.isEmpty) {
+        _logger.w('Skipping sync log: Empty user role');
+        return;
+      }
+      
+      
+      // Check if referenced user and company exist to avoid FK violation
+      // This is common during initial sync when master data hasn't been pulled yet
+      final userExists = await _db.rawQuery(
+        'SELECT 1 FROM users WHERE user_id = ? LIMIT 1',
+        [user.id]
+      );
+      
+      final companyExists = await _db.rawQuery(
+        'SELECT 1 FROM companies WHERE company_id = ? LIMIT 1',
+        [user.companyId]
+      );
+      
+      if (userExists.isEmpty || companyExists.isEmpty) {
+        _logger.w('Skipping sync log: Referenced user (${userExists.isNotEmpty}) or company (${companyExists.isNotEmpty}) not found locally');
+        return;
+      }
+
       await _db.insert('sync_logs', {
         'log_id': _uuid.v4(),
         'device_id': await _getDeviceId(),
-        'user_id': await _getCurrentUserId(),
+        'user_id': user.id,
+        'user_role': user.role,
+        'company_id': user.companyId!, 
         'operation_type': 'GRAPHQL_FULL_SYNC',
         'sync_started_at': _lastSyncAttempt?.millisecondsSinceEpoch ?? DateTime.now().millisecondsSinceEpoch,
         'sync_completed_at': DateTime.now().millisecondsSinceEpoch,
@@ -913,18 +1714,22 @@ class GraphQLSyncService {
     }
   }
   
-  /// Get device ID
-  Future<String> _getDeviceId() async {
-    return 'flutter-graphql-${DateTime.now().millisecondsSinceEpoch}';
-  }
-  
   /// Get current user ID
   Future<String?> _getCurrentUserId() async {
-    // Implementation to get current user from JWT or storage
-    return 'current_user_id';
+    final user = await _jwtStorage.getUserInfo();
+    return user?.id;
   }
   
   // Public API
+  
+  /// Get current sync status
+  SyncServiceStatus getSyncStatus() {
+    return SyncServiceStatus(
+      isOnline: _connectivity.isOnline,
+      isSyncing: _isSyncing,
+      lastSuccessfulSync: _lastSuccessfulSync,
+    );
+  }
   
   /// Get sync progress stream
   Stream<SyncProgress> get progressStream => _progressController.stream;
@@ -951,9 +1756,9 @@ class GraphQLSyncService {
     try {
       final result = await _db.rawQuery('''
         SELECT COUNT(*) as count FROM (
-          SELECT 1 FROM guest_logs WHERE sync_status IN ('PENDING', 'FAILED')
+          SELECT 1 FROM gate_guest_logs WHERE sync_status IN ('PENDING', 'FAILED')
           UNION ALL
-          SELECT 1 FROM access_logs WHERE sync_status IN ('PENDING', 'FAILED')
+          SELECT 1 FROM gate_employee_logs WHERE sync_status IN ('PENDING', 'FAILED')
           UNION ALL
           SELECT 1 FROM gate_check_photos WHERE sync_status IN ('PENDING', 'FAILED')
         )
@@ -969,36 +1774,99 @@ class GraphQLSyncService {
   /// Reset failed records for retry
   Future<void> resetFailedRecords() async {
     try {
-      await _db.update('guest_logs', {'sync_status': 'PENDING', 'sync_error': null}, 'sync_status = ?', ['FAILED']);
-      await _db.update('access_logs', {'sync_status': 'PENDING', 'sync_error': null}, 'sync_status = ?', ['FAILED']);
-      await _db.update('gate_check_photos', {'sync_status': 'PENDING', 'sync_error': null}, 'sync_status = ?', ['FAILED']);
-      
+      await _db.update('gate_guest_logs', {'sync_status': 'PENDING'}, where: 'sync_status = ?', whereArgs: ['FAILED']);
+      await _db.update('gate_employee_logs', {'sync_status': 'PENDING'}, where: 'sync_status = ?', whereArgs: ['FAILED']);
+      await _db.update('gate_check_photos', {'sync_status': 'PENDING'}, where: 'sync_status = ?', whereArgs: ['FAILED']);
+
       _logger.i('Failed records reset for retry');
     } catch (e) {
       _logger.e('Error resetting failed records', error: e);
     }
   }
-  
-  /// Force immediate sync
-  Future<GraphQLSyncResult> forceSyncNow() async {
-    return await syncNow(forceFullSync: true);
+
+  /// Prune old sync queue records to prevent storage exhaustion
+  Future<void> _pruneSyncQueue() async {
+    try {
+      final db = await _db.database;
+      final cutoffTime = DateTime.now()
+          .subtract(_recordRetentionPeriod)
+          .millisecondsSinceEpoch;
+
+      // Delete successfully synced records older than retention period
+      final deletedSynced = await db.delete(
+        'sync_queue',
+        where: "status = 'SYNCED' AND created_at < ?",
+        whereArgs: [cutoffTime],
+      );
+      _logger.d('Pruned $deletedSynced old synced records');
+
+      // Delete failed records older than retention period with max retries exhausted
+      final deletedFailed = await db.delete(
+        'sync_queue',
+        where: "status = 'FAILED' AND created_at < ? AND retry_count >= 5",
+        whereArgs: [cutoffTime],
+      );
+      _logger.d('Pruned $deletedFailed old failed records');
+
+      _logger.i('Sync queue pruned: ${deletedSynced + deletedFailed} records removed');
+    } catch (e) {
+      _logger.e('Error pruning sync queue', error: e);
+    }
   }
-  
+
+  /// Get sync queue statistics for monitoring
+  Future<Map<String, int>> getSyncQueueStats() async {
+    try {
+      final db = await _db.database;
+      final stats = <String, int>{};
+
+      final pending = await db.rawQuery(
+        "SELECT COUNT(*) as count FROM sync_queue WHERE status = 'PENDING'"
+      );
+      stats['pending'] = pending.first['count'] as int? ?? 0;
+
+      final failed = await db.rawQuery(
+        "SELECT COUNT(*) as count FROM sync_queue WHERE status = 'FAILED'"
+      );
+      stats['failed'] = failed.first['count'] as int? ?? 0;
+
+      final synced = await db.rawQuery(
+        "SELECT COUNT(*) as count FROM sync_queue WHERE status = 'SYNCED'"
+      );
+      stats['synced'] = synced.first['count'] as int? ?? 0;
+
+      stats['total'] = stats['pending']! + stats['failed']! + stats['synced']!;
+      stats['maxSize'] = _maxSyncQueueSize;
+
+      return stats;
+    } catch (e) {
+      _logger.e('Error getting sync queue stats', error: e);
+      return {'total': 0, 'maxSize': _maxSyncQueueSize};
+    }
+  }
+
   /// Dispose resources
   Future<void> dispose() async {
     try {
       _periodicSyncTimer?.cancel();
+      _periodicSyncTimer = null;
+
       _retrySyncTimer?.cancel();
-      
+      _retrySyncTimer = null;
+
       for (final subscription in _subscriptions) {
         await subscription.cancel();
       }
       _subscriptions.clear();
-      
+
       if (!_progressController.isClosed) {
         await _progressController.close();
       }
-      
+
+      // Reset state flags
+      _isSyncing = false;
+      _autoSyncEnabled = false;
+
       _logger.i('GraphQL sync service disposed');
     } catch (e) {
       _logger.e('Error disposing GraphQL sync service', error: e);
@@ -1051,7 +1919,7 @@ class GraphQLSyncResult {
       'message': message,
       'records_processed': recordsProcessed,
       'errors': errors,
-      'timestamp': timestamp.toIso8601String(),
+      'timestamp': timestamp.toUtc().toIso8601String(),
     };
   }
 }
@@ -1083,4 +1951,19 @@ enum GraphQLSyncPhase {
   pullingUpdates,
   completed,
   error,
+}
+
+/// Sync service status DTO
+class SyncServiceStatus {
+  final bool isOnline;
+  final bool isSyncing;
+  final DateTime? lastSuccessfulSync;
+  final int pendingCount;
+  
+  SyncServiceStatus({
+    required this.isOnline,
+    required this.isSyncing,
+    this.lastSuccessfulSync,
+    this.pendingCount = 0,
+  });
 }
