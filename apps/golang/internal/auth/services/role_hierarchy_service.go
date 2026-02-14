@@ -22,7 +22,7 @@ package services
 import (
 	"fmt"
 
-	"agrinovagraphql/server/internal/graphql/generated"
+	"agrinovagraphql/server/internal/graphql/domain/auth"
 )
 
 // RoleLevel represents the hierarchical level of a role (1 = highest authority)
@@ -55,7 +55,7 @@ func NewRoleHierarchyService() *RoleHierarchyService {
 
 // RoleInfo contains information about a role including its level and permissions
 type RoleInfo struct {
-	Role        generated.UserRole `json:"role"`
+	Role        auth.UserRole `json:"role"`
 	Level       RoleLevel          `json:"level"`
 	Name        string             `json:"name"`
 	Description string             `json:"description"`
@@ -65,9 +65,9 @@ type RoleInfo struct {
 }
 
 // roleHierarchy defines the complete role hierarchy with levels and permissions
-var roleHierarchy = map[generated.UserRole]RoleInfo{
-	generated.UserRoleSuperAdmin: {
-		Role:        generated.UserRoleSuperAdmin,
+var roleHierarchy = map[auth.UserRole]RoleInfo{
+	auth.UserRoleSuperAdmin: {
+		Role:        auth.UserRoleSuperAdmin,
 		Level:       LevelSuperAdmin,
 		Name:        "Super Administrator",
 		Description: "System administrator with full access to all companies and functions",
@@ -75,8 +75,8 @@ var roleHierarchy = map[generated.UserRole]RoleInfo{
 		WebAccess:   true,
 		MobileAccess: false,
 	},
-	generated.UserRoleAreaManager: {
-		Role:        generated.UserRoleAreaManager,
+	auth.UserRoleAreaManager: {
+		Role:        auth.UserRoleAreaManager,
 		Level:       LevelAreaManager,
 		Name:        "Area Manager", 
 		Description: "Area manager overseeing multiple companies with cross-company access",
@@ -91,8 +91,8 @@ var roleHierarchy = map[generated.UserRole]RoleInfo{
 		WebAccess:   true,
 		MobileAccess: true,
 	},
-	generated.UserRoleCompanyAdmin: {
-		Role:        generated.UserRoleCompanyAdmin,
+	auth.UserRoleCompanyAdmin: {
+		Role:        auth.UserRoleCompanyAdmin,
 		Level:       LevelCompanyAdmin,
 		Name:        "Company Administrator",
 		Description: "Company administrator with user management and company-level access",
@@ -107,8 +107,8 @@ var roleHierarchy = map[generated.UserRole]RoleInfo{
 		WebAccess:   true,
 		MobileAccess: false,
 	},
-	generated.UserRoleManager: {
-		Role:        generated.UserRoleManager,
+	auth.UserRoleManager: {
+		Role:        auth.UserRoleManager,
 		Level:       LevelManager,
 		Name:        "Estate Manager",
 		Description: "Estate manager with monitoring, reporting, and multi-estate access",
@@ -122,8 +122,8 @@ var roleHierarchy = map[generated.UserRole]RoleInfo{
 		WebAccess:   true,
 		MobileAccess: true,
 	},
-	generated.UserRoleAsisten: {
-		Role:        generated.UserRoleAsisten,
+	auth.UserRoleAsisten: {
+		Role:        auth.UserRoleAsisten,
 		Level:       LevelAsisten,
 		Name:        "Assistant Manager",
 		Description: "Assistant manager who approves/rejects harvest records with multi-division access",
@@ -136,8 +136,8 @@ var roleHierarchy = map[generated.UserRole]RoleInfo{
 		WebAccess:   true,
 		MobileAccess: true,
 	},
-	generated.UserRoleMandor: {
-		Role:        generated.UserRoleMandor,
+	auth.UserRoleMandor: {
+		Role:        auth.UserRoleMandor,
 		Level:       LevelMandor,
 		Name:        "Field Supervisor", 
 		Description: "Field supervisor responsible for harvest data input and field operations",
@@ -149,8 +149,8 @@ var roleHierarchy = map[generated.UserRole]RoleInfo{
 		WebAccess:   false,
 		MobileAccess: true,
 	},
-	generated.UserRoleSatpam: {
-		Role:        generated.UserRoleSatpam,
+	auth.UserRoleSatpam: {
+		Role:        auth.UserRoleSatpam,
 		Level:       LevelSatpam,
 		Name:        "Security Personnel",
 		Description: "Security personnel managing gate check operations and vehicle access",
@@ -165,7 +165,7 @@ var roleHierarchy = map[generated.UserRole]RoleInfo{
 }
 
 // GetRoleInfo returns the role information for a given role
-func (s *RoleHierarchyService) GetRoleInfo(role generated.UserRole) (*RoleInfo, error) {
+func (s *RoleHierarchyService) GetRoleInfo(role auth.UserRole) (*RoleInfo, error) {
 	info, exists := roleHierarchy[role]
 	if !exists {
 		return nil, fmt.Errorf("role %s not found in hierarchy", role)
@@ -174,7 +174,7 @@ func (s *RoleHierarchyService) GetRoleInfo(role generated.UserRole) (*RoleInfo, 
 }
 
 // GetRoleLevel returns the hierarchical level of a role
-func (s *RoleHierarchyService) GetRoleLevel(role generated.UserRole) (RoleLevel, error) {
+func (s *RoleHierarchyService) GetRoleLevel(role auth.UserRole) (RoleLevel, error) {
 	info, err := s.GetRoleInfo(role)
 	if err != nil {
 		return 0, err
@@ -201,7 +201,7 @@ func (s *RoleHierarchyService) GetAllRoles() []RoleInfo {
 
 // CanAccess checks if requesterRole can access targetRole data/functions
 // Higher level roles (lower number) can access lower level roles (higher number)
-func (s *RoleHierarchyService) CanAccess(requesterRole, targetRole generated.UserRole) bool {
+func (s *RoleHierarchyService) CanAccess(requesterRole, targetRole auth.UserRole) bool {
 	requesterLevel, err := s.GetRoleLevel(requesterRole)
 	if err != nil {
 		return false
@@ -224,7 +224,7 @@ func (s *RoleHierarchyService) CanAccess(requesterRole, targetRole generated.Use
 
 // CanManage checks if requesterRole can manage (create/update/delete) targetRole
 // Only higher level roles can manage lower level roles
-func (s *RoleHierarchyService) CanManage(requesterRole, targetRole generated.UserRole) bool {
+func (s *RoleHierarchyService) CanManage(requesterRole, targetRole auth.UserRole) bool {
 	requesterLevel, err := s.GetRoleLevel(requesterRole)
 	if err != nil {
 		return false
@@ -246,7 +246,7 @@ func (s *RoleHierarchyService) CanManage(requesterRole, targetRole generated.Use
 
 // CanAssignRole checks if requesterRole can assign targetRole to users
 // Uses same logic as CanManage but with additional role-specific restrictions
-func (s *RoleHierarchyService) CanAssignRole(requesterRole, targetRole generated.UserRole) bool {
+func (s *RoleHierarchyService) CanAssignRole(requesterRole, targetRole auth.UserRole) bool {
 	// Basic hierarchy check
 	if !s.CanManage(requesterRole, targetRole) {
 		return false
@@ -254,12 +254,12 @@ func (s *RoleHierarchyService) CanAssignRole(requesterRole, targetRole generated
 	
 	// Additional restrictions:
 	// Only super admin can assign area manager roles
-	if targetRole == generated.UserRoleAreaManager {
-		return requesterRole == generated.UserRoleSuperAdmin
+	if targetRole == auth.UserRoleAreaManager {
+		return requesterRole == auth.UserRoleSuperAdmin
 	}
 	
 	// Only super admin and area manager can assign company admin roles
-	if targetRole == generated.UserRoleCompanyAdmin {
+	if targetRole == auth.UserRoleCompanyAdmin {
 		requesterLevel, _ := s.GetRoleLevel(requesterRole)
 		return requesterLevel <= LevelAreaManager
 	}
@@ -268,8 +268,8 @@ func (s *RoleHierarchyService) CanAssignRole(requesterRole, targetRole generated
 }
 
 // GetAccessibleRoles returns all roles that the requester can access
-func (s *RoleHierarchyService) GetAccessibleRoles(requesterRole generated.UserRole) []generated.UserRole {
-	var accessible []generated.UserRole
+func (s *RoleHierarchyService) GetAccessibleRoles(requesterRole auth.UserRole) []auth.UserRole {
+	var accessible []auth.UserRole
 	
 	for role := range roleHierarchy {
 		if s.CanAccess(requesterRole, role) {
@@ -281,8 +281,8 @@ func (s *RoleHierarchyService) GetAccessibleRoles(requesterRole generated.UserRo
 }
 
 // GetManageableRoles returns all roles that the requester can manage
-func (s *RoleHierarchyService) GetManageableRoles(requesterRole generated.UserRole) []generated.UserRole {
-	var manageable []generated.UserRole
+func (s *RoleHierarchyService) GetManageableRoles(requesterRole auth.UserRole) []auth.UserRole {
+	var manageable []auth.UserRole
 	
 	for role := range roleHierarchy {
 		if s.CanManage(requesterRole, role) {
@@ -294,8 +294,8 @@ func (s *RoleHierarchyService) GetManageableRoles(requesterRole generated.UserRo
 }
 
 // GetAssignableRoles returns all roles that the requester can assign
-func (s *RoleHierarchyService) GetAssignableRoles(requesterRole generated.UserRole) []generated.UserRole {
-	var assignable []generated.UserRole
+func (s *RoleHierarchyService) GetAssignableRoles(requesterRole auth.UserRole) []auth.UserRole {
+	var assignable []auth.UserRole
 	
 	for role := range roleHierarchy {
 		if s.CanAssignRole(requesterRole, role) {
@@ -307,7 +307,7 @@ func (s *RoleHierarchyService) GetAssignableRoles(requesterRole generated.UserRo
 }
 
 // HasPermission checks if a role has a specific permission
-func (s *RoleHierarchyService) HasPermission(role generated.UserRole, permission string) bool {
+func (s *RoleHierarchyService) HasPermission(role auth.UserRole, permission string) bool {
 	info, err := s.GetRoleInfo(role)
 	if err != nil {
 		return false
@@ -324,7 +324,7 @@ func (s *RoleHierarchyService) HasPermission(role generated.UserRole, permission
 }
 
 // GetRolePermissions returns all permissions for a role
-func (s *RoleHierarchyService) GetRolePermissions(role generated.UserRole) ([]string, error) {
+func (s *RoleHierarchyService) GetRolePermissions(role auth.UserRole) ([]string, error) {
 	info, err := s.GetRoleInfo(role)
 	if err != nil {
 		return nil, err
@@ -334,7 +334,7 @@ func (s *RoleHierarchyService) GetRolePermissions(role generated.UserRole) ([]st
 }
 
 // HasWebAccess checks if a role has web dashboard access
-func (s *RoleHierarchyService) HasWebAccess(role generated.UserRole) bool {
+func (s *RoleHierarchyService) HasWebAccess(role auth.UserRole) bool {
 	info, err := s.GetRoleInfo(role)
 	if err != nil {
 		return false
@@ -344,7 +344,7 @@ func (s *RoleHierarchyService) HasWebAccess(role generated.UserRole) bool {
 }
 
 // HasMobileAccess checks if a role has mobile access
-func (s *RoleHierarchyService) HasMobileAccess(role generated.UserRole) bool {
+func (s *RoleHierarchyService) HasMobileAccess(role auth.UserRole) bool {
 	info, err := s.GetRoleInfo(role)
 	if err != nil {
 		return false
@@ -354,7 +354,7 @@ func (s *RoleHierarchyService) HasMobileAccess(role generated.UserRole) bool {
 }
 
 // ValidateRoleAssignment validates if a role assignment is valid
-func (s *RoleHierarchyService) ValidateRoleAssignment(requesterRole, targetRole generated.UserRole) error {
+func (s *RoleHierarchyService) ValidateRoleAssignment(requesterRole, targetRole auth.UserRole) error {
 	// Check if requester can assign this role
 	if !s.CanAssignRole(requesterRole, targetRole) {
 		requesterInfo, _ := s.GetRoleInfo(requesterRole)
@@ -371,7 +371,7 @@ func (s *RoleHierarchyService) ValidateRoleAssignment(requesterRole, targetRole 
 }
 
 // ValidateRoleUpgrade validates if a role can be upgraded
-func (s *RoleHierarchyService) ValidateRoleUpgrade(requesterRole, currentRole, newRole generated.UserRole) error {
+func (s *RoleHierarchyService) ValidateRoleUpgrade(requesterRole, currentRole, newRole auth.UserRole) error {
 	// Check if this is actually an upgrade (lower level number = higher authority)
 	currentLevel, err := s.GetRoleLevel(currentRole)
 	if err != nil {
@@ -396,7 +396,7 @@ func (s *RoleHierarchyService) ValidateRoleUpgrade(requesterRole, currentRole, n
 }
 
 // ValidateRoleDowngrade validates if a role can be downgraded  
-func (s *RoleHierarchyService) ValidateRoleDowngrade(requesterRole, currentRole, newRole generated.UserRole) error {
+func (s *RoleHierarchyService) ValidateRoleDowngrade(requesterRole, currentRole, newRole auth.UserRole) error {
 	// Check if this is actually a downgrade (higher level number = lower authority)
 	currentLevel, err := s.GetRoleLevel(currentRole)
 	if err != nil {
@@ -439,7 +439,7 @@ func (s *RoleHierarchyService) GetRoleHierarchyTree() map[RoleLevel][]RoleInfo {
 }
 
 // IsValidRoleTransition checks if a role transition is valid
-func (s *RoleHierarchyService) IsValidRoleTransition(requesterRole, fromRole, toRole generated.UserRole) bool {
+func (s *RoleHierarchyService) IsValidRoleTransition(requesterRole, fromRole, toRole auth.UserRole) bool {
 	// Same role - no transition needed
 	if fromRole == toRole {
 		return true
@@ -466,8 +466,8 @@ func (s *RoleHierarchyService) IsValidRoleTransition(requesterRole, fromRole, to
 }
 
 // GetHierarchicalSuperiors returns all roles that are hierarchically superior
-func (s *RoleHierarchyService) GetHierarchicalSuperiors(role generated.UserRole) []generated.UserRole {
-	var superiors []generated.UserRole
+func (s *RoleHierarchyService) GetHierarchicalSuperiors(role auth.UserRole) []auth.UserRole {
+	var superiors []auth.UserRole
 	
 	roleLevel, err := s.GetRoleLevel(role)
 	if err != nil {
@@ -490,8 +490,8 @@ func (s *RoleHierarchyService) GetHierarchicalSuperiors(role generated.UserRole)
 }
 
 // GetHierarchicalSubordinates returns all roles that are hierarchically subordinate
-func (s *RoleHierarchyService) GetHierarchicalSubordinates(role generated.UserRole) []generated.UserRole {
-	var subordinates []generated.UserRole
+func (s *RoleHierarchyService) GetHierarchicalSubordinates(role auth.UserRole) []auth.UserRole {
+	var subordinates []auth.UserRole
 	
 	roleLevel, err := s.GetRoleLevel(role)
 	if err != nil {

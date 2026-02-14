@@ -3,14 +3,15 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
+import { useState } from 'react';
 
 import { useAuth } from '@/hooks/use-auth';
-import { AgrInovaSidebar } from './agrinova-sidebar';
+import { UnifiedSidebar } from '@/components/dashboard/unified-sidebar';
 import { Topbar } from './topbar';
-import { 
-  SidebarProvider, 
-  SidebarInset, 
-  SidebarTrigger 
+import {
+  SidebarProvider,
+  SidebarInset,
+  SidebarTrigger
 } from '@/components/ui/sidebar';
 import { cn } from '@/lib/utils';
 
@@ -33,6 +34,7 @@ export function DashboardLayout({
 }: DashboardLayoutProps) {
   const { user } = useAuth();
   const [isFullscreen, setIsFullscreen] = React.useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   // Handle fullscreen toggle
   const toggleFullscreen = () => {
@@ -57,10 +59,21 @@ export function DashboardLayout({
 
   if (!user) return null;
 
+  // Convert role format to match what UnifiedSidebar expects
+  const userRole = user.role.toUpperCase().replace('_', ' ');
+
   return (
-    <SidebarProvider>
-      <AgrInovaSidebar user={user} />
-      <SidebarInset>
+    <div className="flex h-screen bg-background">
+      {/* Sidebar */}
+      <UnifiedSidebar
+        userRole={userRole}
+        userName={user.name || user.username}
+        isCollapsed={isSidebarCollapsed}
+        onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+      />
+
+      {/* Main content */}
+      <div className="flex-1 flex flex-col overflow-hidden">
         {/* Top navigation */}
         <Topbar
           title={title}
@@ -72,7 +85,7 @@ export function DashboardLayout({
         />
 
         {/* Main content area */}
-        <motion.main 
+        <motion.main
           className="flex-1 overflow-auto"
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -80,7 +93,7 @@ export function DashboardLayout({
         >
           {children}
         </motion.main>
-      </SidebarInset>
-    </SidebarProvider>
+      </div>
+    </div>
   );
 }

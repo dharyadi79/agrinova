@@ -7,7 +7,7 @@ class AppConfig {
   // For Android emulator: use 10.0.2.2 instead of localhost
   // For iOS simulator: use localhost (or manually set IP)
   // For real devices: use manual IP configuration
-  static const String baseUrl = 'http://10.0.2.2:8080'; // Go GraphQL API
+  static const String baseUrl = 'http://localhost:8080'; // Go GraphQL API (use adb reverse for real devices)
   static const String webBaseUrl = 'http://localhost:8080'; // Go GraphQL API
   static const String graphqlEndpoint = '/graphql'; // GraphQL endpoint
   static const String wsEndpoint = '/ws'; // WebSocket endpoint
@@ -32,7 +32,7 @@ class AppConfig {
   
   // Database Configuration
   static const String databaseName = 'agrinova.db';
-  static const int databaseVersion = 2;
+  static const int databaseVersion = 5;
   
   // Biometric Configuration
   static const String biometricReasonText = 'Authenticate to access Agrinova';
@@ -67,45 +67,35 @@ class AppConfig {
   static const Map<String, List<String>> rolePermissions = {
     'mandor': [
       'harvest_input',
-      'harvest_view_own',
       'offline_mode',
+      'view_assigned_blocks',
     ],
     'asisten': [
       'harvest_approval',
-      'harvest_view_division',
+      'view_division_stats',
       'monitoring_division',
-      'offline_mode',
-      'realtime_notifications',
     ],
     'satpam': [
-      'gate_check',
-      'gate_log_view',
+      'gate_check_input',
+      'view_gate_logs',
       'qr_scanner',
       'offline_mode',
     ],
     'manager': [
-      'harvest_view_estate',
+      'harvest_approval_final',
+      'view_estate_stats',
       'monitoring_estate',
       'reporting_estate',
-      'gate_log_estate',
-      'offline_mode',
-      'realtime_notifications',
     ],
     'area_manager': [
-      'harvest_view_multi_estate',
-      'monitoring_multi_estate',
-      'reporting_multi_estate',
-      'gate_log_multi_estate',
-      'manager_reports',
-      'cross_estate_oversight',
-      'offline_mode',
+      'view_company_stats',
+      'monitoring_company',
+      'reporting_company',
       'realtime_notifications',
     ],
     'company_admin': [
       'user_management',
-      'estate_management',
-      'division_management',
-      'harvest_view_company',
+      'view_company_stats',
       'monitoring_company',
       'reporting_company',
       'system_configuration',

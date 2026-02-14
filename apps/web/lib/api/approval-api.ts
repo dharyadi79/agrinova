@@ -150,8 +150,8 @@ export class ApprovalAPI {
     }
 
     try {
-      const response = await cookieApiClient.get(`/approvals/pending?${params.toString()}`);
-      return response.data || response;
+      const response = await cookieApiClient.get<ApprovalsResponse>(`/approvals/pending?${params.toString()}`);
+      return (response.data || response) as ApprovalsResponse;
     } catch (error) {
       console.warn('Approval API not available, using fallback data');
       
@@ -283,8 +283,8 @@ export class ApprovalAPI {
    */
   static async getApprovalStatistics(): Promise<ApprovalStatistics> {
     try {
-      const response = await cookieApiClient.get('/approvals/statistics');
-      return response.data || response;
+      const response = await cookieApiClient.get<ApprovalStatistics>('/approvals/statistics');
+      return (response.data || response) as ApprovalStatistics;
     } catch (error) {
       console.warn('Approval statistics API not available, using fallback data');
       
@@ -307,8 +307,8 @@ export class ApprovalAPI {
    */
   static async getApproval(id: string): Promise<PendingApproval> {
     try {
-      const response = await cookieApiClient.get(`/approvals/${id}`);
-      return response.data || response;
+      const response = await cookieApiClient.get<PendingApproval>(`/approvals/${id}`);
+      return (response.data || response) as PendingApproval;
     } catch (error) {
       // Fallback: Find from mock data
       const mockApprovals = await this.getPendingApprovals();
@@ -329,8 +329,9 @@ export class ApprovalAPI {
     approval: PendingApproval;
   }> {
     try {
-      const response = await cookieApiClient.post('/approvals/process', action);
-      return response.data || response;
+      type ProcessApprovalResponse = { success: boolean; message: string; approval: PendingApproval };
+      const response = await cookieApiClient.post<ProcessApprovalResponse>('/approvals/process', action);
+      return (response.data || response) as ProcessApprovalResponse;
     } catch (error) {
       console.warn('Approval processing API not available, simulating action');
       
@@ -369,8 +370,9 @@ export class ApprovalAPI {
     results: Array<{ id: string; success: boolean; message: string }>;
   }> {
     try {
-      const response = await cookieApiClient.post('/approvals/bulk-process', action);
-      return response.data || response;
+      type BulkProcessResponse = { success: boolean; message: string; processed: number; failed: number; results: Array<{ id: string; success: boolean; message: string }> };
+      const response = await cookieApiClient.post<BulkProcessResponse>('/approvals/bulk-process', action);
+      return (response.data || response) as BulkProcessResponse;
     } catch (error) {
       console.warn('Bulk approval processing API not available, simulating action');
       
@@ -416,8 +418,8 @@ export class ApprovalAPI {
     targetUserId?: string;
   }): Promise<PendingApproval> {
     try {
-      const response = await cookieApiClient.post('/approvals', request);
-      return response.data || response;
+      const response = await cookieApiClient.post<PendingApproval>('/approvals', request);
+      return (response.data || response) as PendingApproval;
     } catch (error) {
       console.warn('Create approval API not available, simulating creation');
       
@@ -465,8 +467,9 @@ export class ApprovalAPI {
     }
 
     try {
-      const response = await cookieApiClient.get(`/approvals/history?${params.toString()}`);
-      return response.data || response;
+      type HistoryResponse = { data: PendingApproval[]; pagination: { page: number; limit: number; total: number; pages: number } };
+      const response = await cookieApiClient.get<HistoryResponse>(`/approvals/history?${params.toString()}`);
+      return (response.data || response) as HistoryResponse;
     } catch (error) {
       console.warn('Approval history API not available, using fallback data');
       

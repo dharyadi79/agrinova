@@ -3,11 +3,22 @@
 package generated
 
 import (
+	"agrinovagraphql/server/internal/graphql/domain/auth"
+	"agrinovagraphql/server/internal/graphql/domain/common"
+	"agrinovagraphql/server/internal/graphql/domain/manager"
+	"agrinovagraphql/server/internal/graphql/domain/mandor"
+	"agrinovagraphql/server/internal/graphql/domain/master"
+	"agrinovagraphql/server/internal/graphql/domain/rbac"
+	"agrinovagraphql/server/internal/graphql/domain/satpam"
+	"agrinovagraphql/server/internal/graphql/domain/timbangan"
+	"agrinovagraphql/server/internal/notifications/models"
 	"bytes"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // UserProfile represents different profile structures based on user role.
@@ -16,24 +27,229 @@ type UserProfile interface {
 	IsUserProfile()
 }
 
-type ApproveHarvestInput struct {
-	ID         string `json:"id"`
-	ApprovedBy string `json:"approvedBy"`
+// APIKey represents an external application's access credentials.
+// Used for HRIS integration, Smart Mill Scale, and other system integrations.
+type APIKey struct {
+	// Unique identifier for the API key
+	ID string `json:"id"`
+	// Human-readable name for the API key
+	Name string `json:"name"`
+	// Key prefix (e.g., 'ak_live_')
+	Prefix string `json:"prefix"`
+	// Array of granted permissions/scopes
+	Scopes []string `json:"scopes"`
+	// Current status of the API key
+	Status APIKeyStatus `json:"status"`
+	// Expiration timestamp (null for no expiration)
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	// Last time this key was used for authentication
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	// When the API key was created
+	CreatedAt time.Time `json:"createdAt"`
+	// User who created this API key
+	CreatedBy *auth.User `json:"createdBy"`
+	// When the key was revoked (null if still active)
+	RevokedAt *time.Time `json:"revokedAt,omitempty"`
+	// User who revoked this key (null if still active)
+	RevokedBy *auth.User `json:"revokedBy,omitempty"`
+}
+
+// APIKeyLog represents an audit log entry for API key operations.
+type APIKeyLog struct {
+	// Unique identifier for the log entry
+	ID string `json:"id"`
+	// The API key this log entry relates to
+	APIKeyID string `json:"apiKeyId"`
+	// Action performed (CREATE, ROTATE, REVOKE, AUTH_FAILURE)
+	Action string `json:"action"`
+	// User who performed the action (null for system actions)
+	PerformedBy *auth.User `json:"performedBy,omitempty"`
+	// IP address from which the action was performed
+	IPAddress *string `json:"ipAddress,omitempty"`
+	// User agent string of the client
+	UserAgent *string `json:"userAgent,omitempty"`
+	// Additional details about the action (JSON format)
+	Details *string `json:"details,omitempty"`
+	// When this log entry was created
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// APIKeyReveal represents the response when creating a new API key.
+// Contains the full plaintext key (shown only once).
+type APIKeyReveal struct {
+	// The newly created API key
+	APIKey *APIKey `json:"apiKey"`
+	// Plaintext API key (shown only during creation)
+	PlaintextKey string `json:"plaintextKey"`
+}
+
+// APIKeyStats provides statistics about API key usage and management.
+type APIKeyStats struct {
+	// Total number of API keys in the system
+	TotalKeys int32 `json:"totalKeys"`
+	// Number of currently active API keys
+	ActiveKeys int32 `json:"activeKeys"`
+	// Number of revoked API keys
+	RevokedKeys int32 `json:"revokedKeys"`
+	// Number of expired API keys
+	ExpiredKeys int32 `json:"expiredKeys"`
+	// Number of API keys created in the last 30 days
+	CreatedLast30Days int32 `json:"createdLast30Days"`
+	// Number of API keys expiring in the next 30 days
+	ExpiringNext30Days int32 `json:"expiringNext30Days"`
+	// Most recently created API key
+	MostRecentKey *APIKey `json:"mostRecentKey,omitempty"`
+	// Most used API key (by last used timestamp)
+	MostUsedKey *APIKey `json:"mostUsedKey,omitempty"`
+}
+
+// APIKeysResponse represents the response from API keys queries.
+type APIKeysResponse struct {
+	// List of API keys
+	APIKeys []*APIKey `json:"apiKeys"`
+	// Total number of API keys
+	TotalCount int32 `json:"totalCount"`
+	// Whether there are more keys to fetch
+	HasNextPage bool `json:"hasNextPage"`
+	// Pagination information
+	PageInfo *common.PageInfo `json:"pageInfo"`
+}
+
+// AdminActivityLog for activity logging.
+type AdminActivityLog struct {
+	// Log ID
+	ID string `json:"id"`
+	// Activity type
+	Type AdminActivityType `json:"type"`
+	// Actor user ID
+	ActorID string `json:"actorId"`
+	// Actor name
+	ActorName string `json:"actorName"`
+	// Description
+	Description string `json:"description"`
+	// Entity type
+	EntityType *string `json:"entityType,omitempty"`
+	// Entity ID
+	EntityID *string `json:"entityId,omitempty"`
+	// IP address
+	IPAddress *string `json:"ipAddress,omitempty"`
+	// Timestamp
+	Timestamp time.Time `json:"timestamp"`
+}
+
+// AlertThresholds for alert configuration.
+type AlertThresholds struct {
+	// Production below target percentage
+	ProductionBelowTarget float64 `json:"productionBelowTarget"`
+	// Quality below threshold
+	QualityBelowThreshold float64 `json:"qualityBelowThreshold"`
+	// Pending approval hours
+	PendingApprovalHours int32 `json:"pendingApprovalHours"`
+}
+
+// ApiSettings for API configuration.
+type APISettings struct {
+	// Version
+	Version string `json:"version"`
+	// Rate limit enabled
+	RateLimitEnabled bool `json:"rateLimitEnabled"`
+	// Default rate limit
+	DefaultRateLimit int32 `json:"defaultRateLimit"`
+	// CORS enabled
+	CorsEnabled bool `json:"corsEnabled"`
+	// API keys enabled
+	APIKeysEnabled bool `json:"apiKeysEnabled"`
+	// Webhook enabled
+	WebhookEnabled bool `json:"webhookEnabled"`
+}
+
+// AreaManagerActionItem for action items.
+type AreaManagerActionItem struct {
+	// Item ID
+	ID string `json:"id"`
+	// Type
+	Type AreaManagerActionType `json:"type"`
+	// Title
+	Title string `json:"title"`
+	// Description
+	Description *string `json:"description,omitempty"`
+	// Company ID
+	CompanyID *string `json:"companyId,omitempty"`
+	// Priority
+	Priority common.ActionPriority `json:"priority"`
+	// Due date
+	DueDate *time.Time `json:"dueDate,omitempty"`
+	// Status
+	Status common.ActionItemStatus `json:"status"`
+}
+
+// AreaManagerAnalyticsData for analytics.
+type AreaManagerAnalyticsData struct {
+	// Period
+	Period manager.AnalyticsPeriod `json:"period"`
+	// Production comparison
+	ProductionComparison *CompanyProductionComparison `json:"productionComparison"`
+	// Efficiency comparison
+	EfficiencyComparison *CompanyEfficiencyComparison `json:"efficiencyComparison"`
+	// Quality comparison
+	QualityComparison *CompanyQualityComparison `json:"qualityComparison"`
+	// Regional trends
+	RegionalTrends *RegionalTrends `json:"regionalTrends"`
+}
+
+// AreaManagerDashboardData represents dashboard for Area Manager.
+type AreaManagerDashboardData struct {
+	// User information
+	User *auth.User `json:"user"`
+	// Companies assigned
+	Companies []*master.Company `json:"companies"`
+	// Overall statistics
+	Stats *AreaManagerStats `json:"stats"`
+	// Company performance overview
+	CompanyPerformance []*CompanyPerformanceData `json:"companyPerformance"`
+	// Regional alerts
+	Alerts []*RegionalAlert `json:"alerts"`
+	// Action items
+	ActionItems []*AreaManagerActionItem `json:"actionItems"`
 }
 
 // AreaManagerProfile provides multi-company monitoring access.
 type AreaManagerProfile struct {
 	// Basic user information
-	User *User `json:"user"`
+	User *auth.User `json:"user"`
 	// Companies assigned to this area manager
-	Companies []*Company `json:"companies"`
+	Companies []*master.Company `json:"companies"`
 	// Estates across assigned companies
-	Estates []*Estate `json:"estates"`
+	Estates []*master.Estate `json:"estates"`
 	// Area-level performance metrics
 	AreaStats *AreaStats `json:"areaStats,omitempty"`
 }
 
 func (AreaManagerProfile) IsUserProfile() {}
+
+// AreaManagerStats for overall statistics.
+type AreaManagerStats struct {
+	// Total companies managed
+	TotalCompanies int32 `json:"totalCompanies"`
+	// Total estates across companies
+	TotalEstates int32 `json:"totalEstates"`
+	// Total divisions
+	TotalDivisions int32 `json:"totalDivisions"`
+	// Total employees
+	TotalEmployees int32 `json:"totalEmployees"`
+	// Today's production (tons)
+	TodayProduction float64 `json:"todayProduction"`
+	// Monthly production (tons)
+	MonthlyProduction float64 `json:"monthlyProduction"`
+	// Monthly target (tons)
+	MonthlyTarget float64 `json:"monthlyTarget"`
+	// Target achievement percentage
+	TargetAchievement float64 `json:"targetAchievement"`
+	// Average efficiency
+	AvgEfficiency float64 `json:"avgEfficiency"`
+	// Top performing company
+	TopPerformingCompany *string `json:"topPerformingCompany,omitempty"`
+}
 
 // AreaStats provides area manager performance metrics.
 type AreaStats struct {
@@ -43,67 +259,6 @@ type AreaStats struct {
 	TotalEstates int32 `json:"totalEstates"`
 	// Cross-company performance summary
 	CrossCompanyMetrics *CrossCompanyMetrics `json:"crossCompanyMetrics,omitempty"`
-}
-
-// AsistenProfile provides division-level assistant management access.
-type AsistenProfile struct {
-	// Basic user information
-	User *User `json:"user"`
-	// Company this assistant belongs to
-	Company *Company `json:"company"`
-	// Estate this assistant is assigned to
-	Estate *Estate `json:"estate"`
-	// Divisions assigned to this assistant
-	Divisions []*Division `json:"divisions"`
-	// Assistant-specific work metrics
-	AsistenStats *AsistenStats `json:"asistenStats,omitempty"`
-}
-
-func (AsistenProfile) IsUserProfile() {}
-
-// AsistenStats provides assistant work metrics.
-type AsistenStats struct {
-	// Number of divisions assigned
-	DivisionsAssigned int32 `json:"divisionsAssigned"`
-	// Pending approvals count
-	PendingApprovals int32 `json:"pendingApprovals"`
-	// Daily work summary
-	DailyWorkload *AsistenWorkload `json:"dailyWorkload,omitempty"`
-}
-
-// AsistenWorkload represents assistant daily workload metrics.
-type AsistenWorkload struct {
-	// Approvals completed today
-	ApprovalsCompleted int32 `json:"approvalsCompleted"`
-	// Rejections made today
-	RejectionsToday int32 `json:"rejectionsToday"`
-	// Average approval time in minutes
-	AverageApprovalTime float64 `json:"averageApprovalTime"`
-}
-
-// AuthPayload represents the response from authentication operations.
-// Contains access token, refresh token, and user information.
-type AuthPayload struct {
-	// JWT access token for API authentication (15 min validity)
-	AccessToken string `json:"accessToken"`
-	// JWT refresh token for token renewal (7 days validity)
-	RefreshToken string `json:"refreshToken"`
-	// Optional offline token for mobile devices (30 days validity)
-	OfflineToken *string `json:"offlineToken,omitempty"`
-	// Token type (always 'Bearer')
-	TokenType string `json:"tokenType"`
-	// Token expiration time in seconds
-	ExpiresIn int32 `json:"expiresIn"`
-	// Timestamp when access token expires
-	ExpiresAt time.Time `json:"expiresAt"`
-	// Timestamp when refresh token expires
-	RefreshExpiresAt *time.Time `json:"refreshExpiresAt,omitempty"`
-	// Timestamp when offline token expires (mobile only)
-	OfflineExpiresAt *time.Time `json:"offlineExpiresAt,omitempty"`
-	// Authenticated user information
-	User *User `json:"user"`
-	// User assignments for role-based access control
-	Assignments *UserAssignments `json:"assignments"`
 }
 
 // BJR (Brondolan Janjang Rasio) calculation result.
@@ -119,121 +274,163 @@ type BJRCalculation struct {
 	UpdatedAt      time.Time  `json:"updatedAt"`
 }
 
-// Batch sync operation error.
-type BatchSyncError struct {
-	// Operation index
-	OperationIndex int32 `json:"operationIndex"`
-	// Local record ID
-	LocalID string `json:"localId"`
-	// Error message
+// BackupResult for backup operation.
+type BackupResult struct {
+	// Success
+	Success bool `json:"success"`
+	// Backup ID
+	BackupID *string `json:"backupId,omitempty"`
+	// Message
 	Message string `json:"message"`
-	// Error type
-	ErrorType string `json:"errorType"`
+	// Started at
+	StartedAt time.Time `json:"startedAt"`
 }
 
-// Input for batch sync operations.
-type BatchSyncInput struct {
-	// Device performing sync
-	DeviceID string `json:"deviceId"`
-	// Operations to perform
-	Operations []*BatchSyncOperation `json:"operations"`
-	// Batch identifier
-	BatchID string `json:"batchId"`
-	// Conflict resolution strategy
-	ConflictResolution *ConflictResolution `json:"conflictResolution,omitempty"`
-}
-
-// Individual batch sync operation.
-type BatchSyncOperation struct {
-	// Operation type
-	Operation SyncOperation `json:"operation"`
-	// Record type
-	RecordType string `json:"recordType"`
-	// Record data (JSON)
-	RecordData string `json:"recordData"`
-	// Local record ID
-	LocalID string `json:"localId"`
-	// Server record ID (if exists)
-	ServerID *string `json:"serverId,omitempty"`
-}
-
-// Batch sync result.
-type BatchSyncResult struct {
-	// Batch transaction ID
-	TransactionID string `json:"transactionId"`
-	// Total operations processed
-	OperationsProcessed int32 `json:"operationsProcessed"`
-	// Successful operations
-	SuccessfulOperations int32 `json:"successfulOperations"`
-	// Failed operations
-	FailedOperations int32 `json:"failedOperations"`
-	// Conflicts detected
-	ConflictsDetected int32 `json:"conflictsDetected"`
-	// Processing errors
-	Errors []*BatchSyncError `json:"errors"`
-	// Processing duration (ms)
-	ProcessingDurationMs int32 `json:"processingDurationMs"`
-	// Sync timestamp
-	SyncedAt time.Time `json:"syncedAt"`
-}
-
-// Block represents a plantation block within a division.
-type Block struct {
-	ID             string           `json:"id"`
-	KodeBlok       string           `json:"kodeBlok"`
-	Nama           string           `json:"nama"`
-	LuasHa         *float64         `json:"luasHa,omitempty"`
-	JenisTanaman   *string          `json:"jenisTanaman,omitempty"`
-	TahunTanam     *int32           `json:"tahunTanam,omitempty"`
-	TphLokasi      *string          `json:"tphLokasi,omitempty"`
-	TphKoordinat   *string          `json:"tphKoordinat,omitempty"`
-	DivisionID     string           `json:"divisionId"`
-	Division       *Division        `json:"division"`
-	HarvestRecords []*HarvestRecord `json:"harvestRecords"`
-	CreatedAt      time.Time        `json:"createdAt"`
-	UpdatedAt      time.Time        `json:"updatedAt"`
-}
-
-// ChangePasswordInput represents input for changing user password.
-type ChangePasswordInput struct {
-	// Current password for verification
-	CurrentPassword string `json:"currentPassword"`
-	// New password
-	NewPassword string `json:"newPassword"`
-	// Confirmation of new password
-	ConfirmPassword string `json:"confirmPassword"`
-	// Whether to logout from all other devices
-	LogoutOtherDevices *bool `json:"logoutOtherDevices,omitempty"`
-}
-
-// Company represents a palm oil company entity.
-type Company struct {
-	ID        string        `json:"id"`
-	Nama      string        `json:"nama"`
-	Alamat    *string       `json:"alamat,omitempty"`
-	Telepon   *string       `json:"telepon,omitempty"`
-	Status    CompanyStatus `json:"status"`
-	Users     []*User       `json:"users"`
-	Estates   []*Estate     `json:"estates"`
-	CreatedAt time.Time     `json:"createdAt"`
-	UpdatedAt time.Time     `json:"updatedAt"`
+// CompanyAdminDashboardData represents dashboard for Company Admin.
+type CompanyAdminDashboardData struct {
+	// User information
+	User *auth.User `json:"user"`
+	// Company information
+	Company *master.Company `json:"company"`
+	// Dashboard statistics
+	Stats *CompanyAdminStats `json:"stats"`
+	// User overview
+	UserOverview *UserOverview `json:"userOverview"`
+	// Estate overview
+	EstateOverview []*EstateOverviewData `json:"estateOverview"`
+	// System health
+	SystemHealth *SystemHealthData `json:"systemHealth"`
+	// Recent activities
+	RecentActivities []*AdminActivityLog `json:"recentActivities"`
 }
 
 // CompanyAdminProfile provides company-level administrative access.
 type CompanyAdminProfile struct {
 	// Basic user information
-	User *User `json:"user"`
+	User *auth.User `json:"user"`
 	// Company managed by this admin
-	Company *Company `json:"company"`
+	Company *master.Company `json:"company"`
 	// All estates within the company
-	Estates []*Estate `json:"estates"`
+	Estates []*master.Estate `json:"estates"`
 	// All divisions within company estates
-	Divisions []*Division `json:"divisions"`
+	Divisions []*master.Division `json:"divisions"`
 	// Company-specific statistics
 	CompanyStats *CompanyStats `json:"companyStats,omitempty"`
 }
 
 func (CompanyAdminProfile) IsUserProfile() {}
+
+// CompanyAdminStats for company admin statistics.
+type CompanyAdminStats struct {
+	// Total users
+	TotalUsers int32 `json:"totalUsers"`
+	// Active users
+	ActiveUsers int32 `json:"activeUsers"`
+	// Users online now
+	UsersOnlineNow int32 `json:"usersOnlineNow"`
+	// Total estates
+	TotalEstates int32 `json:"totalEstates"`
+	// Total divisions
+	TotalDivisions int32 `json:"totalDivisions"`
+	// Total blocks
+	TotalBlocks int32 `json:"totalBlocks"`
+	// Total employees
+	TotalEmployees int32 `json:"totalEmployees"`
+	// Today's production
+	TodayProduction float64 `json:"todayProduction"`
+	// Monthly production
+	MonthlyProduction float64 `json:"monthlyProduction"`
+	// System uptime
+	SystemUptime float64 `json:"systemUptime"`
+}
+
+// CompanyDetailAdmin for admin company view.
+type CompanyDetailAdmin struct {
+	// Company ID
+	ID string `json:"id"`
+	// Company name
+	Name string `json:"name"`
+	// Company code
+	Code string `json:"code"`
+	// Address
+	Address *string `json:"address,omitempty"`
+	// Phone
+	Phone *string `json:"phone,omitempty"`
+	// Email
+	Email *string `json:"email,omitempty"`
+	// Status
+	Status master.CompanyStatus `json:"status"`
+	// Created at
+	CreatedAt time.Time `json:"createdAt"`
+	// Subscription info
+	Subscription *SubscriptionInfo `json:"subscription"`
+	// Usage stats
+	Usage *CompanyUsageStats `json:"usage"`
+	// Admins
+	Admins []*CompanyUser `json:"admins"`
+	// Area managers
+	AreaManagers []*CompanyUser `json:"areaManagers"`
+	// Statistics
+	Statistics *CompanyStatistics `json:"statistics"`
+}
+
+// CompanyDeviceStat for device usage statistics.
+type CompanyDeviceStat struct {
+	// Company ID
+	CompanyID string `json:"companyId"`
+	// Company name
+	CompanyName string `json:"companyName"`
+	// Device count
+	DeviceCount int32 `json:"deviceCount"`
+	// Last active
+	LastActive *time.Time `json:"lastActive,omitempty"`
+}
+
+// CompanyEfficiencyComparison for efficiency comparison.
+type CompanyEfficiencyComparison struct {
+	// Company data
+	Companies []*CompanyEfficiencyData `json:"companies"`
+	// Average efficiency
+	AvgEfficiency float64 `json:"avgEfficiency"`
+}
+
+// CompanyEfficiencyData for company efficiency.
+type CompanyEfficiencyData struct {
+	// Company ID
+	CompanyID string `json:"companyId"`
+	// Company name
+	CompanyName string `json:"companyName"`
+	// Labor efficiency
+	LaborEfficiency float64 `json:"laborEfficiency"`
+	// Resource efficiency
+	ResourceEfficiency float64 `json:"resourceEfficiency"`
+	// Overall score
+	OverallScore float64 `json:"overallScore"`
+	// Rank
+	Rank int32 `json:"rank"`
+}
+
+// CompanyListResponse for company listing.
+type CompanyListResponse struct {
+	// Companies
+	Companies []*CompanyDetailAdmin `json:"companies"`
+	// Total count
+	TotalCount int32 `json:"totalCount"`
+	// Has more
+	HasMore bool `json:"hasMore"`
+}
+
+// CompanyManagementResult for operations.
+type CompanyManagementResult struct {
+	// Success
+	Success bool `json:"success"`
+	// Message
+	Message string `json:"message"`
+	// Company
+	Company *CompanyDetailAdmin `json:"company,omitempty"`
+	// Errors
+	Errors []string `json:"errors,omitempty"`
+}
 
 // CompanyPerformance represents company-level performance metrics.
 type CompanyPerformance struct {
@@ -243,6 +440,134 @@ type CompanyPerformance struct {
 	AverageQualityScore float64 `json:"averageQualityScore"`
 	// Estate efficiency metrics
 	EstateEfficiency float64 `json:"estateEfficiency"`
+}
+
+// CompanyPerformanceData for company performance.
+type CompanyPerformanceData struct {
+	// Company ID
+	CompanyID string `json:"companyId"`
+	// Company name
+	CompanyName string `json:"companyName"`
+	// Estates count
+	EstatesCount int32 `json:"estatesCount"`
+	// Today's production
+	TodayProduction float64 `json:"todayProduction"`
+	// Monthly production
+	MonthlyProduction float64 `json:"monthlyProduction"`
+	// Target achievement
+	TargetAchievement float64 `json:"targetAchievement"`
+	// Efficiency score
+	EfficiencyScore float64 `json:"efficiencyScore"`
+	// Quality score
+	QualityScore float64 `json:"qualityScore"`
+	// Trend
+	Trend common.TrendDirection `json:"trend"`
+	// Status
+	Status CompanyHealthStatus `json:"status"`
+	// Pending issues
+	PendingIssues int32 `json:"pendingIssues"`
+}
+
+// CompanyProductionComparison for production comparison.
+type CompanyProductionComparison struct {
+	// Company data
+	Companies []*CompanyProductionData `json:"companies"`
+	// Total production
+	TotalProduction float64 `json:"totalProduction"`
+	// vs Previous period
+	VsPreviousPeriod float64 `json:"vsPreviousPeriod"`
+}
+
+// CompanyProductionData for company production.
+type CompanyProductionData struct {
+	// Company ID
+	CompanyID string `json:"companyId"`
+	// Company name
+	CompanyName string `json:"companyName"`
+	// Production
+	Production float64 `json:"production"`
+	// Target
+	Target float64 `json:"target"`
+	// Achievement
+	Achievement float64 `json:"achievement"`
+	// Rank
+	Rank int32 `json:"rank"`
+}
+
+// CompanyQualityComparison for quality comparison.
+type CompanyQualityComparison struct {
+	// Company data
+	Companies []*CompanyQualityData `json:"companies"`
+	// Average quality
+	AvgQuality float64 `json:"avgQuality"`
+}
+
+// CompanyQualityData for company quality.
+type CompanyQualityData struct {
+	// Company ID
+	CompanyID string `json:"companyId"`
+	// Company name
+	CompanyName string `json:"companyName"`
+	// Grade A percentage
+	GradeAPercentage float64 `json:"gradeAPercentage"`
+	// Avg BJR
+	AvgBjr float64 `json:"avgBjr"`
+	// Quality score
+	QualityScore float64 `json:"qualityScore"`
+	// Rank
+	Rank int32 `json:"rank"`
+}
+
+// CompanyReportDetail for company report.
+type CompanyReportDetail struct {
+	// Company ID
+	CompanyID string `json:"companyId"`
+	// Company name
+	CompanyName string `json:"companyName"`
+	// Production
+	Production float64 `json:"production"`
+	// Target achievement
+	TargetAchievement float64 `json:"targetAchievement"`
+	// Quality score
+	QualityScore float64 `json:"qualityScore"`
+	// Efficiency score
+	EfficiencyScore float64 `json:"efficiencyScore"`
+	// Issues count
+	IssuesCount int32 `json:"issuesCount"`
+	// Recommendations
+	Recommendations []string `json:"recommendations"`
+}
+
+// CompanySettings for company configuration.
+type CompanySettings struct {
+	// Company ID
+	CompanyID string `json:"companyId"`
+	// General settings
+	General *GeneralSettings `json:"general"`
+	// Notification settings
+	Notifications *NotificationSettings `json:"notifications"`
+	// Security settings
+	Security *SecuritySettings `json:"security"`
+	// Operational settings
+	Operational *OperationalSettings `json:"operational"`
+}
+
+// CompanyStatistics for company stats.
+type CompanyStatistics struct {
+	// Total estates
+	TotalEstates int32 `json:"totalEstates"`
+	// Total divisions
+	TotalDivisions int32 `json:"totalDivisions"`
+	// Total blocks
+	TotalBlocks int32 `json:"totalBlocks"`
+	// Total users
+	TotalUsers int32 `json:"totalUsers"`
+	// Active users today
+	ActiveUsersToday int32 `json:"activeUsersToday"`
+	// Harvests this month
+	HarvestsThisMonth int32 `json:"harvestsThisMonth"`
+	// Production this month (tons)
+	ProductionThisMonth float64 `json:"productionThisMonth"`
 }
 
 // CompanyStats provides company-level administrative metrics.
@@ -257,117 +582,145 @@ type CompanyStats struct {
 	PerformanceMetrics *CompanyPerformance `json:"performanceMetrics,omitempty"`
 }
 
-// Input for completing guest visits.
-type CompleteGuestVisitInput struct {
-	// Guest log ID
-	GuestLogID string `json:"guestLogId"`
-	// Exit gate position
-	ExitGate string `json:"exitGate"`
-	// Device performing exit scan
-	DeviceID string `json:"deviceId"`
-	// Exit notes
-	Notes *string `json:"notes,omitempty"`
-	// QR token used for exit
-	QRTokenID *string `json:"qrTokenId,omitempty"`
+// CompanyStatusCount for status breakdown.
+type CompanyStatusCount struct {
+	// Status
+	Status string `json:"status"`
+	// Count
+	Count int32 `json:"count"`
 }
 
-// Conflict notification for real-time updates.
-type ConflictNotification struct {
-	// Conflict ID
-	ConflictID string `json:"conflictId"`
-	// Record type
-	RecordType string `json:"recordType"`
-	// Record ID with conflict
-	RecordID string `json:"recordId"`
-	// Conflict type
-	ConflictType ConflictType `json:"conflictType"`
-	// Severity level
-	Severity ConflictPriority `json:"severity"`
-	// Whether auto-resolvable
-	AutoResolvable bool `json:"autoResolvable"`
-	// Timestamp when conflict detected
-	DetectedAt time.Time `json:"detectedAt"`
+// CompanyUsageStats for usage statistics.
+type CompanyUsageStats struct {
+	// Current users
+	CurrentUsers int32 `json:"currentUsers"`
+	// Max users
+	MaxUsers int32 `json:"maxUsers"`
+	// Current estates
+	CurrentEstates int32 `json:"currentEstates"`
+	// Max estates
+	MaxEstates int32 `json:"maxEstates"`
+	// Storage used (GB)
+	StorageUsedGb float64 `json:"storageUsedGb"`
+	// Max storage (GB)
+	MaxStorageGb float64 `json:"maxStorageGb"`
+	// API calls this month
+	APICallsThisMonth int32 `json:"apiCallsThisMonth"`
 }
 
-type CreateBlockInput struct {
-	KodeBlok     string   `json:"kodeBlok"`
-	Nama         string   `json:"nama"`
-	LuasHa       *float64 `json:"luasHa,omitempty"`
-	JenisTanaman *string  `json:"jenisTanaman,omitempty"`
-	TahunTanam   *int32   `json:"tahunTanam,omitempty"`
-	TphLokasi    *string  `json:"tphLokasi,omitempty"`
-	TphKoordinat *string  `json:"tphKoordinat,omitempty"`
-	DivisionID   string   `json:"divisionId"`
+// CompanyUser for user data.
+type CompanyUser struct {
+	// User ID
+	ID string `json:"id"`
+	// Username
+	Username string `json:"username"`
+	// Email
+	Email *string `json:"email,omitempty"`
+	// Phone
+	Phone *string `json:"phone,omitempty"`
+	// Full name
+	FullName string `json:"fullName"`
+	// Role
+	Role string `json:"role"`
+	// Is active
+	IsActive bool `json:"isActive"`
+	// Is online
+	IsOnline bool `json:"isOnline"`
+	// Last login
+	LastLogin *time.Time `json:"lastLogin,omitempty"`
+	// Assignments
+	Assignments *auth.UserAssignmentSummary `json:"assignments"`
+	// Created at
+	CreatedAt time.Time `json:"createdAt"`
 }
 
-type CreateCompanyInput struct {
-	Nama    string  `json:"nama"`
-	Alamat  *string `json:"alamat,omitempty"`
-	Telepon *string `json:"telepon,omitempty"`
+// CompanyUserListResponse for user listing.
+type CompanyUserListResponse struct {
+	// Users
+	Users []*CompanyUser `json:"users"`
+	// Total count
+	TotalCount int32 `json:"totalCount"`
+	// Has more
+	HasMore bool `json:"hasMore"`
 }
 
-type CreateDivisionInput struct {
-	Nama     string `json:"nama"`
-	Kode     string `json:"kode"`
-	EstateID string `json:"estateId"`
+// CreateAPIKeyInput represents the input for creating a new API key.
+type CreateAPIKeyInput struct {
+	// Human-readable name for the API key
+	Name string `json:"name"`
+	// Array of permissions/scopes to grant
+	Scopes []string `json:"scopes"`
+	// Number of days until the key expires (null for no expiration)
+	ExpiresInDays *int32 `json:"expiresInDays,omitempty"`
 }
 
-type CreateEstateInput struct {
-	Nama      string   `json:"nama"`
-	Lokasi    *string  `json:"lokasi,omitempty"`
-	LuasHa    *float64 `json:"luasHa,omitempty"`
-	CompanyID string   `json:"companyId"`
+// CreateCompanyAdminInput for creating company.
+type CreateCompanyAdminInput struct {
+	// Company name
+	Name string `json:"name"`
+	// Company code
+	Code string `json:"code"`
+	// Address
+	Address *string `json:"address,omitempty"`
+	// Phone
+	Phone *string `json:"phone,omitempty"`
+	// Email
+	Email *string `json:"email,omitempty"`
+	// Plan type
+	PlanType PlanType `json:"planType"`
+	// Max users
+	MaxUsers int32 `json:"maxUsers"`
+	// Max estates
+	MaxEstates int32 `json:"maxEstates"`
+	// Max storage (GB)
+	MaxStorageGb float64 `json:"maxStorageGb"`
+	// Trial days (if trial)
+	TrialDays *int32 `json:"trialDays,omitempty"`
+	// Features enabled
+	FeaturesEnabled []string `json:"featuresEnabled,omitempty"`
+	// Initial admin username
+	AdminUsername string `json:"adminUsername"`
+	// Initial admin email
+	AdminEmail string `json:"adminEmail"`
+	// Initial admin password
+	AdminPassword string `json:"adminPassword"`
 }
 
-type CreateGateCheckInput struct {
-	SatpamID    string     `json:"satpamId"`
-	NomorPolisi string     `json:"nomorPolisi"`
-	NamaSupir   string     `json:"namaSupir"`
-	BlockID     *string    `json:"blockId,omitempty"`
-	Intent      GateIntent `json:"intent"`
-	Muatan      *string    `json:"muatan,omitempty"`
-	NomorDo     *string    `json:"nomorDo,omitempty"`
+// CreateCompanyUserInput for creating user.
+type CreateCompanyUserInput struct {
+	// Username
+	Username string `json:"username"`
+	// Email
+	Email *string `json:"email,omitempty"`
+	// Phone
+	Phone *string `json:"phone,omitempty"`
+	// Full name
+	FullName string `json:"fullName"`
+	// Role
+	Role string `json:"role"`
+	// Initial password
+	Password string `json:"password"`
+	// Estate assignments (for manager)
+	EstateIds []string `json:"estateIds,omitempty"`
+	// Division assignments (for asisten/mandor)
+	DivisionIds []string `json:"divisionIds,omitempty"`
+	// PKS assignment
+	PksID *string `json:"pksId,omitempty"`
+	// Manager/Supervisor identifier
+	ManagerID *string `json:"managerId,omitempty"`
+	// Send welcome email
+	SendWelcomeEmail *bool `json:"sendWelcomeEmail,omitempty"`
 }
 
-// Input for creating guest log entries.
-type CreateGuestLogInput struct {
-	// Guest information
-	GuestName string `json:"guestName"`
-	// Guest company
-	GuestCompany *string `json:"guestCompany,omitempty"`
-	// Purpose of visit
-	GuestPurpose string `json:"guestPurpose"`
-	// Contact details
-	GuestPhone *string `json:"guestPhone,omitempty"`
-	// Vehicle information
-	DriverName string `json:"driverName"`
-	// Vehicle license plate
-	VehiclePlate string `json:"vehiclePlate"`
-	// Vehicle type
-	VehicleType VehicleType `json:"vehicleType"`
-	// Visit purpose
-	Purpose string `json:"purpose"`
-	// Destination
-	Destination *string `json:"destination,omitempty"`
-	// Estimated duration (minutes)
-	EstimatedDuration *int32 `json:"estimatedDuration,omitempty"`
-	// Gate position
-	GatePosition string `json:"gatePosition"`
-	// Device ID
-	DeviceID string `json:"deviceId"`
-	// Additional notes
-	Notes *string `json:"notes,omitempty"`
-	// QR token ID (if from QR scan)
-	QRTokenID *string `json:"qrTokenId,omitempty"`
-}
-
-type CreateHarvestRecordInput struct {
-	Tanggal       time.Time `json:"tanggal"`
-	MandorID      string    `json:"mandorId"`
-	BlockID       string    `json:"blockId"`
-	Karyawan      string    `json:"karyawan"`
-	BeratTbs      float64   `json:"beratTbs"`
-	JumlahJanjang int32     `json:"jumlahJanjang"`
+type CreateGradingRecordInput struct {
+	HarvestRecordID      string    `json:"harvestRecordId"`
+	QualityScore         int32     `json:"qualityScore"`
+	MaturityLevel        string    `json:"maturityLevel"`
+	BrondolanPercentage  float64   `json:"brondolanPercentage"`
+	LooseFruitPercentage float64   `json:"looseFruitPercentage"`
+	DirtPercentage       float64   `json:"dirtPercentage"`
+	GradingNotes         *string   `json:"gradingNotes,omitempty"`
+	GradingDate          time.Time `json:"gradingDate"`
 }
 
 type CreateHerbisidaUsageInput struct {
@@ -375,6 +728,58 @@ type CreateHerbisidaUsageInput struct {
 	JenisHerbisida    string  `json:"jenisHerbisida"`
 	JumlahLiter       float64 `json:"jumlahLiter"`
 	HargaPerLiter     float64 `json:"hargaPerLiter"`
+}
+
+// CreateNotificationInput for creating new notifications
+type CreateNotificationInput struct {
+	// Type of notification
+	Type models.NotificationType `json:"type"`
+	// Priority level
+	Priority *models.NotificationPriority `json:"priority,omitempty"`
+	// Notification title
+	Title string `json:"title"`
+	// Notification message
+	Message string `json:"message"`
+	// Specific recipient user ID
+	RecipientID *string `json:"recipientId,omitempty"`
+	// Role-based targeting
+	RecipientRole *string `json:"recipientRole,omitempty"`
+	// Company-wide targeting
+	RecipientCompanyID *string `json:"recipientCompanyId,omitempty"`
+	// Type of related entity
+	RelatedEntityType *string `json:"relatedEntityType,omitempty"`
+	// ID of related entity
+	RelatedEntityID *string `json:"relatedEntityId,omitempty"`
+	// Action URL
+	ActionURL *string `json:"actionUrl,omitempty"`
+	// Action button label
+	ActionLabel *string `json:"actionLabel,omitempty"`
+	// Additional metadata as JSON string
+	Metadata *string `json:"metadata,omitempty"`
+	// Schedule delivery for later
+	ScheduledFor *time.Time `json:"scheduledFor,omitempty"`
+	// Expiration time
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+}
+
+// CreateNotificationTemplateInput for creating notification templates
+type CreateNotificationTemplateInput struct {
+	// Template name
+	Name string `json:"name"`
+	// Notification type
+	Type models.NotificationType `json:"type"`
+	// Default priority
+	Priority models.NotificationPriority `json:"priority"`
+	// Title template
+	TitleTemplate string `json:"titleTemplate"`
+	// Message template
+	MessageTemplate string `json:"messageTemplate"`
+	// Default action URL
+	ActionURL *string `json:"actionUrl,omitempty"`
+	// Default action label
+	ActionLabel *string `json:"actionLabel,omitempty"`
+	// Default metadata
+	DefaultMetadata *string `json:"defaultMetadata,omitempty"`
 }
 
 type CreatePKSRecordInput struct {
@@ -404,26 +809,6 @@ type CreatePupukUsageInput struct {
 	HargaPerKg        float64 `json:"hargaPerKg"`
 }
 
-// CreateUserInput represents the input for creating a new user with comprehensive validation.
-type CreateUserInput struct {
-	// Unique username for authentication
-	Username string `json:"username"`
-	// Display name of the user
-	Nama string `json:"nama"`
-	// Optional email address for notifications
-	Email *string `json:"email,omitempty"`
-	// Optional phone number
-	NoTelpon *string `json:"noTelpon,omitempty"`
-	// Role defining user permissions and access level
-	Role UserRole `json:"role"`
-	// Company identifier this user belongs to
-	CompanyID string `json:"companyId"`
-	// Initial password for the user
-	Password string `json:"password"`
-	// Whether the user account should be active immediately
-	IsActive *bool `json:"isActive,omitempty"`
-}
-
 // CrossCompanyMetrics represents area manager cross-company metrics.
 type CrossCompanyMetrics struct {
 	// Best performing company
@@ -434,420 +819,193 @@ type CrossCompanyMetrics struct {
 	TotalProduction float64 `json:"totalProduction"`
 }
 
-// Device represents a bound device for mobile authentication.
-// Supports trust levels and device fingerprinting for security.
-type Device struct {
-	// Unique device identifier
-	ID string `json:"id"`
-	// User-friendly device ID
-	DeviceID string `json:"deviceId"`
-	// Device fingerprint for security validation
-	DeviceFingerprint string `json:"deviceFingerprint"`
-	// Platform this device runs on
-	Platform PlatformType `json:"platform"`
-	// Device information
-	DeviceInfo *DeviceInfo `json:"deviceInfo"`
-	// Trust level assigned to this device
-	TrustLevel string `json:"trustLevel"`
-	// Whether device is trusted
-	IsTrusted bool `json:"isTrusted"`
-	// Whether device is authorized to access the system
-	IsAuthorized bool `json:"isAuthorized"`
-	// Last time this device was used
-	LastSeenAt time.Time `json:"lastSeenAt"`
-	// When device was first bound
-	CreatedAt time.Time `json:"createdAt"`
-	// When device binding was last updated
-	UpdatedAt time.Time `json:"updatedAt"`
+// DatabaseHealthInfo shows database connection and RLS policy status.
+type DatabaseHealthInfo struct {
+	// Whether database connection is healthy
+	Connected bool `json:"connected"`
+	// PostgreSQL version
+	Version *string `json:"version,omitempty"`
+	// Number of active connections
+	ActiveConnections *int32 `json:"activeConnections,omitempty"`
+	// Whether RLS is enabled on critical tables
+	RlsEnabled bool `json:"rlsEnabled"`
+	// List of tables with RLS enabled
+	RlsTablesCount *int32 `json:"rlsTablesCount,omitempty"`
 }
 
-// DeviceBindInput represents input for binding a device.
-type DeviceBindInput struct {
-	// Device ID to bind
+// DeviceContextInput provides context about the device for logout operations.
+type DeviceContextInput struct {
+	// Unique identifier for the device
 	DeviceID string `json:"deviceId"`
-	// Device fingerprint
-	DeviceFingerprint string `json:"deviceFingerprint"`
-	// Device platform
-	Platform PlatformType `json:"platform"`
-	// Device information
-	DeviceInfo *DeviceInfoInput `json:"deviceInfo"`
-	// Biometric hash for additional security
-	BiometricHash *string `json:"biometricHash,omitempty"`
-}
-
-// DeviceInfo contains detailed information about a device.
-type DeviceInfo struct {
-	// Device model/name
-	Model string `json:"model"`
-	// Operating system version
-	OsVersion string `json:"osVersion"`
-	// Application version
+	// Platform the device is running on
+	Platform auth.PlatformType `json:"platform"`
+	// Version of the application
 	AppVersion string `json:"appVersion"`
-	// Device name set by user
-	DeviceName *string `json:"deviceName,omitempty"`
-	// Screen resolution
-	ScreenResolution *string `json:"screenResolution,omitempty"`
-	// Device language
-	DeviceLanguage *string `json:"deviceLanguage,omitempty"`
 }
 
-// DeviceInfoInput contains device information for registration.
-type DeviceInfoInput struct {
-	// Device model/name
-	Model string `json:"model"`
-	// Operating system version
-	OsVersion string `json:"osVersion"`
-	// Application version
-	AppVersion string `json:"appVersion"`
-	// Device name set by user
-	DeviceName *string `json:"deviceName,omitempty"`
-	// Screen resolution
-	ScreenResolution *string `json:"screenResolution,omitempty"`
-	// Device language
-	DeviceLanguage *string `json:"deviceLanguage,omitempty"`
+// EmailSettings for email configuration.
+type EmailSettings struct {
+	// SMTP enabled
+	SMTPEnabled bool `json:"smtpEnabled"`
+	// SMTP host
+	SMTPHost *string `json:"smtpHost,omitempty"`
+	// SMTP port
+	SMTPPort *int32 `json:"smtpPort,omitempty"`
+	// From email
+	FromEmail *string `json:"fromEmail,omitempty"`
+	// From name
+	FromName *string `json:"fromName,omitempty"`
 }
 
-// DeviceResponse represents the response from device operations.
-type DeviceResponse struct {
-	// Whether the operation was successful
-	Success bool `json:"success"`
-	// Result message
-	Message string `json:"message"`
-	// Device information
-	Device *Device `json:"device,omitempty"`
-	// Trust level assigned
-	TrustLevel *string `json:"trustLevel,omitempty"`
+// EmailSettingsInput for email.
+type EmailSettingsInput struct {
+	// SMTP enabled
+	SMTPEnabled *bool `json:"smtpEnabled,omitempty"`
+	// SMTP host
+	SMTPHost *string `json:"smtpHost,omitempty"`
+	// SMTP port
+	SMTPPort *int32 `json:"smtpPort,omitempty"`
+	// From email
+	FromEmail *string `json:"fromEmail,omitempty"`
+	// From name
+	FromName *string `json:"fromName,omitempty"`
 }
 
-// Division represents a division within an estate for organizational structure.
-type Division struct {
-	ID        string    `json:"id"`
-	Nama      string    `json:"nama"`
-	Kode      string    `json:"kode"`
-	EstateID  string    `json:"estateId"`
-	Estate    *Estate   `json:"estate"`
-	Blocks    []*Block  `json:"blocks"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
-}
-
-// Estate represents a plantation estate.
-type Estate struct {
-	ID        string      `json:"id"`
-	Nama      string      `json:"nama"`
-	Lokasi    *string     `json:"lokasi,omitempty"`
-	LuasHa    *float64    `json:"luasHa,omitempty"`
-	CompanyID string      `json:"companyId"`
-	Company   *Company    `json:"company"`
-	Divisions []*Division `json:"divisions"`
-	CreatedAt time.Time   `json:"createdAt"`
-	UpdatedAt time.Time   `json:"updatedAt"`
-}
-
-// EstatePerformance represents estate-level performance metrics.
-type EstatePerformance struct {
-	// Monthly production target
-	MonthlyTarget float64 `json:"monthlyTarget"`
-	// Actual production achieved
-	ActualProduction float64 `json:"actualProduction"`
-	// Production efficiency percentage
-	Efficiency float64 `json:"efficiency"`
-}
-
-// GateCheckPhoto represents photos associated with gate check records.
-type GateCheckPhoto struct {
-	// Unique photo identifier
-	ID string `json:"id"`
-	// Local photo identifier from mobile device
-	PhotoID string `json:"photoId"`
-	// Type of record this photo belongs to
-	RelatedRecordType RecordType `json:"relatedRecordType"`
-	// ID of the related record
-	RelatedRecordID string `json:"relatedRecordId"`
-	// File path on server
-	FilePath string `json:"filePath"`
-	// Original file name
-	FileName string `json:"fileName"`
-	// File size in bytes
-	FileSize int32 `json:"fileSize"`
-	// File extension
-	FileExtension string `json:"fileExtension"`
-	// MIME type
-	MimeType string `json:"mimeType"`
-	// Type of photo (ENTRY, EXIT, VEHICLE, etc.)
-	PhotoType PhotoType `json:"photoType"`
-	// Photo quality setting
-	PhotoQuality PhotoQuality `json:"photoQuality"`
-	// Whether compression was applied
-	CompressionApplied bool `json:"compressionApplied"`
-	// GPS latitude
-	Latitude *float64 `json:"latitude,omitempty"`
-	// GPS longitude
-	Longitude *float64 `json:"longitude,omitempty"`
-	// When photo was taken
-	TakenAt time.Time `json:"takenAt"`
-	// Camera used (FRONT/BACK)
-	CameraUsed *string `json:"cameraUsed,omitempty"`
-	// Photo description
-	Description *string `json:"description,omitempty"`
-	// Photo metadata (JSON)
-	Metadata *string `json:"metadata,omitempty"`
-	// User who took the photo
-	CreatedUser *User `json:"createdUser"`
-	// Device used to take photo
+// EmployeeLogSyncInput for employee access log sync.
+type EmployeeLogSyncInput struct {
+	// Device ID
 	DeviceID string `json:"deviceId"`
-	// Local file path on device
-	LocalPath string `json:"localPath"`
-	// Cloud storage path
-	CloudPath *string `json:"cloudPath,omitempty"`
-	// File hash for integrity
-	FileHash string `json:"fileHash"`
-	// Sync status
-	SyncStatus SyncStatus `json:"syncStatus"`
-	// Creation timestamp
-	CreatedAt time.Time `json:"createdAt"`
-	// Last update timestamp
-	UpdatedAt time.Time `json:"updatedAt"`
-}
-
-// GateCheckRecord represents basic gate check operations.
-type GateCheckRecord struct {
-	ID          string     `json:"id"`
-	SatpamID    string     `json:"satpamId"`
-	Satpam      *User      `json:"satpam"`
-	NomorPolisi string     `json:"nomorPolisi"`
-	NamaSupir   string     `json:"namaSupir"`
-	BlockID     *string    `json:"blockId,omitempty"`
-	Block       *Block     `json:"block,omitempty"`
-	Intent      GateIntent `json:"intent"`
-	Status      GateStatus `json:"status"`
-	WaktuMasuk  *time.Time `json:"waktuMasuk,omitempty"`
-	WaktuKeluar *time.Time `json:"waktuKeluar,omitempty"`
-	Muatan      *string    `json:"muatan,omitempty"`
-	NomorDo     *string    `json:"nomorDo,omitempty"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	UpdatedAt   time.Time  `json:"updatedAt"`
-}
-
-// Input for syncing gate check records from mobile device.
-type GateCheckSyncInput struct {
-	// Device performing the sync
-	DeviceID string `json:"deviceId"`
-	// Records to sync
-	Records []*GuestLogSyncInput `json:"records"`
-	// Sync timestamp from mobile device
+	// Client timestamp
 	ClientTimestamp time.Time `json:"clientTimestamp"`
-	// Batch identifier for grouping
-	BatchID *string `json:"batchId,omitempty"`
-	// Conflict resolution strategy
-	ConflictResolution *ConflictResolution `json:"conflictResolution,omitempty"`
+	// Log record
+	Record *EmployeeLogSyncRecord `json:"record"`
 }
 
-// Input for querying gate check sync records.
-type GateCheckSyncQuery struct {
-	// Device ID to filter records
-	DeviceID string `json:"deviceId"`
-	// Sync status filter
-	SyncStatus *SyncStatus `json:"syncStatus,omitempty"`
-	// Include records updated since timestamp
-	UpdatedSince *time.Time `json:"updatedSince,omitempty"`
-	// Maximum number of records to return
-	Limit *int32 `json:"limit,omitempty"`
-	// Offset for pagination
-	Offset *int32 `json:"offset,omitempty"`
-	// Include photos in response
-	IncludePhotos *bool `json:"includePhotos,omitempty"`
-}
-
-// Response for gate check sync query.
-type GateCheckSyncResponse struct {
-	// Matching gate check records
-	Records []*GuestLog `json:"records"`
-	// Total count of matching records
-	TotalCount int32 `json:"totalCount"`
-	// Whether there are more records available
-	HasMore bool `json:"hasMore"`
-	// Sync metadata
-	SyncMetadata *SyncMetadata `json:"syncMetadata"`
-}
-
-// Real-time gate check sync update.
-type GateCheckSyncUpdate struct {
-	// Record ID
-	RecordID string `json:"recordId"`
-	// Update type
-	UpdateType string `json:"updateType"`
-	// Updated record
-	Record *GuestLog `json:"record,omitempty"`
-	// Timestamp
-	Timestamp time.Time `json:"timestamp"`
-}
-
-// GateSecuritySummary represents gate security operation summary.
-type GateSecuritySummary struct {
-	// Vehicles processed today
-	VehiclesProcessed int32 `json:"vehiclesProcessed"`
-	// Security incidents reported
-	SecurityIncidents int32 `json:"securityIncidents"`
-	// Average processing time in minutes
-	AverageProcessingTime float64 `json:"averageProcessingTime"`
-}
-
-// GateStats provides security gate check metrics.
-type GateStats struct {
-	// Daily gate check count
-	DailyGateChecks int32 `json:"dailyGateChecks"`
-	// Pending vehicle approvals
-	PendingApprovals int32 `json:"pendingApprovals"`
-	// Gate security summary
-	SecuritySummary *GateSecuritySummary `json:"securitySummary,omitempty"`
-}
-
-// Input for generating QR tokens.
-type GenerateQRTokenInput struct {
-	// Intent for QR generation (ENTRY/EXIT)
-	Intent GateIntent `json:"intent"`
-	// Associated guest log ID (optional)
-	GuestLogID *string `json:"guestLogId,omitempty"`
-	// Device generating the QR
-	DeviceID string `json:"deviceId"`
-	// Token expiration duration in minutes
-	ExpiryMinutes *int32 `json:"expiryMinutes,omitempty"`
-	// Additional metadata
-	Metadata *string `json:"metadata,omitempty"`
-}
-
-// GuestLog represents a comprehensive guest entry/exit record with QR integration.
-type GuestLog struct {
-	// Unique guest log identifier
-	ID string `json:"id"`
-	// Local guest identifier
-	GuestID string `json:"guestId"`
-	// Name of the guest
-	GuestName string `json:"guestName"`
-	// Guest's company (if any)
-	GuestCompany *string `json:"guestCompany,omitempty"`
-	// Purpose of visit
-	GuestPurpose string `json:"guestPurpose"`
-	// Guest contact phone
-	GuestPhone *string `json:"guestPhone,omitempty"`
-	// Guest email address
-	GuestEmail *string `json:"guestEmail,omitempty"`
-	// Driver name
-	DriverName string `json:"driverName"`
-	// Vehicle license plate
-	VehiclePlate string `json:"vehiclePlate"`
-	// Type of vehicle
-	VehicleType VehicleType `json:"vehicleType"`
-	// Visit purpose description
-	Purpose string `json:"purpose"`
-	// Destination within the estate
-	Destination *string `json:"destination,omitempty"`
-	// Estimated visit duration (minutes)
-	EstimatedDuration *int32 `json:"estimatedDuration,omitempty"`
-	// Estimated exit time
-	EstimatedExit *time.Time `json:"estimatedExit,omitempty"`
-	// Current guest status
-	Status GuestLogStatus `json:"status"`
-	// Entry timestamp
-	EntryTime *time.Time `json:"entryTime,omitempty"`
-	// Exit timestamp
-	ExitTime *time.Time `json:"exitTime,omitempty"`
-	// Actual duration of visit (minutes)
-	ActualDuration *int32 `json:"actualDuration,omitempty"`
-	// Gate position identifier
-	GatePosition string `json:"gatePosition"`
-	// Entry gate used
-	EntryGate *string `json:"entryGate,omitempty"`
-	// Exit gate used
-	ExitGate *string `json:"exitGate,omitempty"`
-	// Additional notes
-	Notes *string `json:"notes,omitempty"`
-	// Photo path for guest/vehicle
-	PhotoPath *string `json:"photoPath,omitempty"`
-	// QR code data
-	QRCodeData *string `json:"qrCodeData,omitempty"`
-	// User who authorized entry
-	AuthorizedUser *User `json:"authorizedUser"`
-	// User who created the record
-	CreatedUser *User `json:"createdUser"`
-	// Company this guest log belongs to
-	Company *Company `json:"company"`
-	// Device used to create record
-	DeviceID string `json:"deviceId"`
-	// Associated QR tokens
-	QRTokens []*QRToken `json:"qrTokens"`
-	// Associated photos
-	Photos []*GateCheckPhoto `json:"photos"`
-	// Sync status
-	SyncStatus SyncStatus `json:"syncStatus"`
-	// Creation timestamp
-	CreatedAt time.Time `json:"createdAt"`
-	// Last update timestamp
-	UpdatedAt time.Time `json:"updatedAt"`
-}
-
-// Input for individual guest log sync record.
-type GuestLogSyncInput struct {
-	// Local record ID from mobile device
+// EmployeeLogSyncRecord data.
+type EmployeeLogSyncRecord struct {
+	// Local ID
 	LocalID string `json:"localId"`
-	// Server record ID (if exists)
+	// Server ID
 	ServerID *string `json:"serverId,omitempty"`
-	// Guest identifier
-	GuestID string `json:"guestId"`
-	// Guest information
-	GuestName string `json:"guestName"`
-	// Guest company
-	GuestCompany *string `json:"guestCompany,omitempty"`
-	// Purpose of visit
-	GuestPurpose string `json:"guestPurpose"`
-	// Contact information
-	GuestPhone *string `json:"guestPhone,omitempty"`
-	// Vehicle information
-	DriverName string `json:"driverName"`
-	// Vehicle license plate
-	VehiclePlate string `json:"vehiclePlate"`
-	// Vehicle type
-	VehicleType VehicleType `json:"vehicleType"`
-	// Visit details
-	Purpose string `json:"purpose"`
-	// Destination within estate
-	Destination *string `json:"destination,omitempty"`
-	// Entry timing
-	EntryTime *time.Time `json:"entryTime,omitempty"`
-	// Exit timing
-	ExitTime *time.Time `json:"exitTime,omitempty"`
-	// Gate information
+	// Company ID
+	CompanyID *string `json:"companyId,omitempty"`
+	// ID Data (QR content)
+	Iddata *string `json:"iddata,omitempty"`
+	// NIK / Employee ID
+	Nik *string `json:"nik,omitempty"`
+	// Name
+	Nama *string `json:"nama,omitempty"`
+	// Department
+	Departement *string `json:"departement,omitempty"`
+	// Action (ENTRY/EXIT)
+	Action string `json:"action"`
+	// Gate Position
 	GatePosition string `json:"gatePosition"`
-	// Status
-	Status GuestLogStatus `json:"status"`
-	// Additional notes
+	// Scanned at timestamp
+	ScannedAt *string `json:"scannedAt,omitempty"`
+	// QR timestamp
+	QRTimestamp *string `json:"qrTimestamp,omitempty"`
+	// Scanned by ID
+	ScannedByID *string `json:"scannedById,omitempty"`
+	// Device ID
+	DeviceID *string `json:"deviceId,omitempty"`
+	// Photo path
+	PhotoPath *string `json:"photoPath,omitempty"`
+	// Notes
 	Notes *string `json:"notes,omitempty"`
-	// Local version number
-	LocalVersion int32 `json:"localVersion"`
-	// Last local update timestamp
-	LastUpdated time.Time `json:"lastUpdated"`
-	// Associated photo IDs
-	PhotoIds []string `json:"photoIds,omitempty"`
+	// Local version
+	LocalVersion *int32 `json:"localVersion,omitempty"`
 }
 
-// HarvestRecord represents a harvest entry made by Mandor.
-type HarvestRecord struct {
-	ID             string        `json:"id"`
-	Tanggal        time.Time     `json:"tanggal"`
-	MandorID       string        `json:"mandorId"`
-	Mandor         *User         `json:"mandor"`
-	BlockID        string        `json:"blockId"`
-	Block          *Block        `json:"block"`
-	Karyawan       string        `json:"karyawan"`
-	BeratTbs       float64       `json:"beratTbs"`
-	JumlahJanjang  int32         `json:"jumlahJanjang"`
-	Status         HarvestStatus `json:"status"`
-	ApprovedBy     *string       `json:"approvedBy,omitempty"`
-	ApprovedAt     *time.Time    `json:"approvedAt,omitempty"`
-	RejectedReason *string       `json:"rejectedReason,omitempty"`
-	CreatedAt      time.Time     `json:"createdAt"`
-	UpdatedAt      time.Time     `json:"updatedAt"`
+// EmployeeLogSyncResult response.
+type EmployeeLogSyncResult struct {
+	// Success
+	Success bool `json:"success"`
+	// Message
+	Message string `json:"message"`
+	// Server Record ID
+	EmployeeLogID *string `json:"employeeLogId,omitempty"`
+	// Server Timestamp
+	ServerTimestamp time.Time `json:"serverTimestamp"`
+}
+
+// EstateOverviewData for estate overview.
+type EstateOverviewData struct {
+	// Estate ID
+	EstateID string `json:"estateId"`
+	// Estate name
+	EstateName string `json:"estateName"`
+	// Manager name
+	ManagerName *string `json:"managerName,omitempty"`
+	// Divisions count
+	DivisionsCount int32 `json:"divisionsCount"`
+	// Users count
+	UsersCount int32 `json:"usersCount"`
+	// Today's production
+	TodayProduction float64 `json:"todayProduction"`
+	// Status
+	Status EstateStatus `json:"status"`
+}
+
+// ExecutiveSummary for executive summary.
+type ExecutiveSummary struct {
+	// Total production
+	TotalProduction float64 `json:"totalProduction"`
+	// vs Target
+	VsTarget float64 `json:"vsTarget"`
+	// vs Last period
+	VsLastPeriod float64 `json:"vsLastPeriod"`
+	// Key achievements
+	KeyAchievements []string `json:"keyAchievements"`
+	// Key challenges
+	KeyChallenges []string `json:"keyChallenges"`
+}
+
+// FeatureFlag for feature toggles.
+type FeatureFlag struct {
+	// Feature key
+	Key string `json:"key"`
+	// Feature name
+	Name string `json:"name"`
+	// Description
+	Description *string `json:"description,omitempty"`
+	// Is enabled
+	Enabled bool `json:"enabled"`
+	// Is beta
+	IsBeta bool `json:"isBeta"`
+	// Companies with access (empty = all)
+	CompaniesWithAccess []string `json:"companiesWithAccess,omitempty"`
+}
+
+// GeneralSettings for general configuration.
+type GeneralSettings struct {
+	// Company name
+	CompanyName string `json:"companyName"`
+	// Timezone
+	Timezone string `json:"timezone"`
+	// Date format
+	DateFormat string `json:"dateFormat"`
+	// Currency
+	Currency string `json:"currency"`
+	// Language
+	Language string `json:"language"`
+}
+
+// GeneralSettingsInput for general settings.
+type GeneralSettingsInput struct {
+	// Timezone
+	Timezone *string `json:"timezone,omitempty"`
+	// Date format
+	DateFormat *string `json:"dateFormat,omitempty"`
+	// Currency
+	Currency *string `json:"currency,omitempty"`
+	// Language
+	Language *string `json:"language,omitempty"`
+}
+
+type GradingApprovalInput struct {
+	Approved        bool    `json:"approved"`
+	RejectionReason *string `json:"rejectionReason,omitempty"`
 }
 
 // Herbisida (Herbicide) usage record.
@@ -863,119 +1021,214 @@ type HerbisidaUsage struct {
 	UpdatedAt         time.Time        `json:"updatedAt"`
 }
 
-// ManagerProfile provides estate-level management access.
-type ManagerProfile struct {
-	// Basic user information
-	User *User `json:"user"`
-	// Company this manager belongs to
-	Company *Company `json:"company"`
-	// Estates assigned to this manager
-	Estates []*Estate `json:"estates"`
-	// Manager-specific performance metrics
-	ManagerStats *ManagerStats `json:"managerStats,omitempty"`
+// JWTTokenFilterInput allows filtering JWT token records.
+type JWTTokenFilterInput struct {
+	// Filter by user ID
+	UserID *uuid.UUID `json:"userId,omitempty"`
+	// Filter by device ID
+	DeviceID *string `json:"deviceId,omitempty"`
+	// Filter by token type
+	TokenType *string `json:"tokenType,omitempty"`
+	// Filter by revoked status
+	IsRevoked *bool `json:"isRevoked,omitempty"`
+	// Filter only currently active tokens
+	ActiveOnly *bool `json:"activeOnly,omitempty"`
 }
 
-func (ManagerProfile) IsUserProfile() {}
-
-// ManagerStats provides estate manager performance metrics.
-type ManagerStats struct {
-	// Number of estates managed
-	EstatesManaged int32 `json:"estatesManaged"`
-	// Total divisions across managed estates
-	TotalDivisions int32 `json:"totalDivisions"`
-	// Estate performance summary
-	EstatePerformance *EstatePerformance `json:"estatePerformance,omitempty"`
+// JWTTokenRecord represents a token record stored in jwt_tokens table.
+type JWTTokenRecord struct {
+	// Token record UUID
+	ID uuid.UUID `json:"id"`
+	// User who owns the token
+	User *auth.User `json:"user"`
+	// User ID
+	UserID uuid.UUID `json:"userId"`
+	// Device identifier
+	DeviceID string `json:"deviceId"`
+	// Token type (JWT, REFRESH, OFFLINE)
+	TokenType string `json:"tokenType"`
+	// Access token expiry
+	ExpiresAt time.Time `json:"expiresAt"`
+	// Refresh token expiry (if available)
+	RefreshExpiresAt *time.Time `json:"refreshExpiresAt,omitempty"`
+	// Offline token expiry (if available)
+	OfflineExpiresAt *time.Time `json:"offlineExpiresAt,omitempty"`
+	// Whether token is revoked
+	IsRevoked bool `json:"isRevoked"`
+	// Time token was revoked
+	RevokedAt *time.Time `json:"revokedAt,omitempty"`
+	// Last usage timestamp
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	// Record creation time
+	CreatedAt time.Time `json:"createdAt"`
+	// Record update time
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// MandorProfile provides field-level supervisor access.
-type MandorProfile struct {
-	// Basic user information
-	User *User `json:"user"`
-	// Company this supervisor belongs to
-	Company *Company `json:"company"`
-	// Estate this supervisor works in
-	Estate *Estate `json:"estate"`
-	// Divisions assigned to this supervisor
-	Divisions []*Division `json:"divisions"`
-	// Supervisor-specific work metrics
-	MandorStats *MandorStats `json:"mandorStats,omitempty"`
+// LogoutAllDevicesResponse represents the result of a multi-device logout operation.
+type LogoutAllDevicesResponse struct {
+	// Whether the operation was successful
+	Success bool `json:"success"`
+	// Number of sessions successfully terminated
+	SessionsTerminated int32 `json:"sessionsTerminated"`
+	// Result message
+	Message string `json:"message"`
+	// Server timestamp of the operation
+	ServerTimestamp time.Time `json:"serverTimestamp"`
+	// Audit log identifier for tracking
+	AuditLogID *string `json:"auditLogId,omitempty"`
 }
 
-func (MandorProfile) IsUserProfile() {}
-
-// MandorStats provides supervisor work metrics.
-type MandorStats struct {
-	// Number of divisions supervised
-	DivisionsSupervised int32 `json:"divisionsSupervised"`
-	// Daily harvest records created
-	DailyHarvestRecords int32 `json:"dailyHarvestRecords"`
-	// Field work summary
-	FieldWorkSummary *MandorWorkload `json:"fieldWorkSummary,omitempty"`
+// MandorPendingSyncData represents sync data returned from server.
+type MandorPendingSyncData struct {
+	// Harvest date
+	Tanggal time.Time `json:"tanggal"`
+	// Block ID
+	BlockID string `json:"blockId"`
+	// Employees
+	Karyawan string `json:"karyawan"`
+	// TBS count
+	JumlahJanjang int32 `json:"jumlahJanjang"`
+	// Weight
+	BeratTbs float64 `json:"beratTbs"`
+	// Notes
+	Notes *string `json:"notes,omitempty"`
+	// Status
+	Status mandor.HarvestStatus `json:"status"`
+	// GPS latitude
+	Latitude *float64 `json:"latitude,omitempty"`
+	// GPS longitude
+	Longitude *float64 `json:"longitude,omitempty"`
 }
 
-// MandorWorkload represents supervisor field work metrics.
-type MandorWorkload struct {
-	// Harvest records created today
-	RecordsCreated int32 `json:"recordsCreated"`
-	// Blocks supervised
-	BlocksSupervised int32 `json:"blocksSupervised"`
-	// Quality score average
-	QualityScoreAverage float64 `json:"qualityScoreAverage"`
-}
-
-// MobileLoginInput represents simplified input for mobile authentication.
-// Automatically detects user role and provides role-appropriate response.
-type MobileLoginInput struct {
-	// Username or email address for authentication
-	Identifier string `json:"identifier"`
-	// User password
-	Password string `json:"password"`
-	// Client platform (ANDROID, IOS)
-	Platform PlatformType `json:"platform"`
+// MandorPhotoSyncRecord for individual photo.
+type MandorPhotoSyncRecord struct {
+	// Local photo ID
+	LocalID string `json:"localId"`
+	// Related harvest ID
+	HarvestID string `json:"harvestId"`
+	// Local path
+	LocalPath string `json:"localPath"`
+	// File name
+	FileName string `json:"fileName"`
+	// File size
+	FileSize int32 `json:"fileSize"`
+	// File hash
+	FileHash string `json:"fileHash"`
+	// Photo data (base64)
+	PhotoData string `json:"photoData"`
+	// Taken at
+	TakenAt time.Time `json:"takenAt"`
 }
 
 type Mutation struct {
 }
 
-// PKSRecord represents records from palm oil processing factory.
-type PKSRecord struct {
-	ID              string         `json:"id"`
-	HarvestRecordID string         `json:"harvestRecordId"`
-	HarvestRecord   *HarvestRecord `json:"harvestRecord"`
-	BeratTimbang    float64        `json:"beratTimbang"`
-	BjrPercentage   float64        `json:"bjrPercentage"`
-	Kualitas        PKSKualitas    `json:"kualitas"`
-	TanggalTimbang  time.Time      `json:"tanggalTimbang"`
-	NomorDo         string         `json:"nomorDo"`
-	CreatedAt       time.Time      `json:"createdAt"`
-	UpdatedAt       time.Time      `json:"updatedAt"`
+// NotificationFilterInput for filtering notifications
+type NotificationFilterInput struct {
+	// Filter by notification types
+	Types []models.NotificationType `json:"types,omitempty"`
+	// Filter by priority levels
+	Priorities []models.NotificationPriority `json:"priorities,omitempty"`
+	// Filter by status
+	Statuses []models.NotificationStatus `json:"statuses,omitempty"`
+	// Filter by recipient role
+	RecipientRole *string `json:"recipientRole,omitempty"`
+	// Filter by related entity type
+	RelatedEntityType *string `json:"relatedEntityType,omitempty"`
+	// Filter notifications after this date
+	CreatedAfter *time.Time `json:"createdAfter,omitempty"`
+	// Filter notifications before this date
+	CreatedBefore *time.Time `json:"createdBefore,omitempty"`
+	// Only show unread notifications
+	UnreadOnly *bool `json:"unreadOnly,omitempty"`
 }
 
-// PageInfo provides pagination information for list queries.
-type PageInfo struct {
-	// Starting cursor for the current page
-	StartCursor *string `json:"startCursor,omitempty"`
-	// Ending cursor for the current page
-	EndCursor *string `json:"endCursor,omitempty"`
-	// Whether there are more pages available
-	HasNextPage bool `json:"hasNextPage"`
-	// Whether there are previous pages available
-	HasPreviousPage bool `json:"hasPreviousPage"`
-	// Current page number
-	CurrentPage int32 `json:"currentPage"`
-	// Total number of pages
-	TotalPages int32 `json:"totalPages"`
+// NotificationSettings for notifications.
+type NotificationSettings struct {
+	// Email notifications enabled
+	EmailEnabled bool `json:"emailEnabled"`
+	// Push notifications enabled
+	PushEnabled bool `json:"pushEnabled"`
+	// SMS notifications enabled
+	SmsEnabled bool `json:"smsEnabled"`
+	// Daily report enabled
+	DailyReportEnabled bool `json:"dailyReportEnabled"`
+	// Alert thresholds
+	AlertThresholds *AlertThresholds `json:"alertThresholds"`
+}
+
+// NotificationSettingsInput for notifications.
+type NotificationSettingsInput struct {
+	// Email enabled
+	EmailEnabled *bool `json:"emailEnabled,omitempty"`
+	// Push enabled
+	PushEnabled *bool `json:"pushEnabled,omitempty"`
+	// SMS enabled
+	SmsEnabled *bool `json:"smsEnabled,omitempty"`
+	// Daily report enabled
+	DailyReportEnabled *bool `json:"dailyReportEnabled,omitempty"`
+}
+
+// NotificationTypeCount represents count for a specific notification type
+type NotificationTypeCount struct {
+	// Notification type
+	Type models.NotificationType `json:"type"`
+	// Count of notifications of this type
+	Count int32 `json:"count"`
+	// Count of unread notifications of this type
+	UnreadCount int32 `json:"unreadCount"`
+}
+
+// OperationalSettings for operations.
+type OperationalSettings struct {
+	// Default shift start
+	DefaultShiftStart string `json:"defaultShiftStart"`
+	// Default shift end
+	DefaultShiftEnd string `json:"defaultShiftEnd"`
+	// Auto approve threshold
+	AutoApproveThreshold *float64 `json:"autoApproveThreshold,omitempty"`
+	// Require GPS for harvest
+	RequireGpsForHarvest bool `json:"requireGpsForHarvest"`
+	// Require photo for harvest
+	RequirePhotoForHarvest bool `json:"requirePhotoForHarvest"`
+}
+
+// OperationalSettingsInput for operations.
+type OperationalSettingsInput struct {
+	// Default shift start
+	DefaultShiftStart *string `json:"defaultShiftStart,omitempty"`
+	// Default shift end
+	DefaultShiftEnd *string `json:"defaultShiftEnd,omitempty"`
+	// Require GPS
+	RequireGpsForHarvest *bool `json:"requireGpsForHarvest,omitempty"`
+	// Require photo
+	RequirePhotoForHarvest *bool `json:"requirePhotoForHarvest,omitempty"`
+}
+
+// PKSRecord represents records from palm oil processing factory.
+type PKSRecord struct {
+	ID              string                `json:"id"`
+	HarvestRecordID string                `json:"harvestRecordId"`
+	HarvestRecord   *mandor.HarvestRecord `json:"harvestRecord"`
+	BeratTimbang    float64               `json:"beratTimbang"`
+	BjrPercentage   float64               `json:"bjrPercentage"`
+	Kualitas        PKSKualitas           `json:"kualitas"`
+	TanggalTimbang  time.Time             `json:"tanggalTimbang"`
+	NomorDo         string                `json:"nomorDo"`
+	CreatedAt       time.Time             `json:"createdAt"`
+	UpdatedAt       time.Time             `json:"updatedAt"`
 }
 
 // PerawatanRecord represents maintenance activities on plantation blocks.
 type PerawatanRecord struct {
 	ID                 string          `json:"id"`
 	BlockID            string          `json:"blockId"`
-	Block              *Block          `json:"block"`
+	Block              *master.Block   `json:"block"`
 	JenisPerawatan     JenisPerawatan  `json:"jenisPerawatan"`
 	TanggalPerawatan   time.Time       `json:"tanggalPerawatan"`
 	PekerjaID          string          `json:"pekerjaId"`
-	Pekerja            *User           `json:"pekerja"`
+	Pekerja            *auth.User      `json:"pekerja"`
 	LuasArea           float64         `json:"luasArea"`
 	PupukDigunakan     *string         `json:"pupukDigunakan,omitempty"`
 	HerbisidaDigunakan *string         `json:"herbisidaDigunakan,omitempty"`
@@ -985,66 +1238,26 @@ type PerawatanRecord struct {
 	UpdatedAt          time.Time       `json:"updatedAt"`
 }
 
-// Input for photo synchronization.
-type PhotoSyncInput struct {
-	// Device performing sync
-	DeviceID string `json:"deviceId"`
-	// Photos to sync
-	Photos []*PhotoSyncRecord `json:"photos"`
-	// Batch upload ID
-	BatchID *string `json:"batchId,omitempty"`
-}
-
-// Photo sync record.
-type PhotoSyncRecord struct {
-	// Local photo ID
-	LocalID string `json:"localId"`
-	// Photo identifier
-	PhotoID string `json:"photoId"`
-	// Related record type
-	RelatedRecordType RecordType `json:"relatedRecordType"`
-	// Related record ID
-	RelatedRecordID string `json:"relatedRecordId"`
-	// Local file path
-	LocalPath string `json:"localPath"`
-	// File information
-	FileName string `json:"fileName"`
-	// File size
-	FileSize int32 `json:"fileSize"`
-	// File hash
-	FileHash string `json:"fileHash"`
-	// Photo type
-	PhotoType PhotoType `json:"photoType"`
-	// When photo was taken
-	TakenAt time.Time `json:"takenAt"`
-	// Base64 encoded photo data
-	PhotoData string `json:"photoData"`
-}
-
-// Photo sync result.
-type PhotoSyncResult struct {
-	// Number of photos processed
-	PhotosProcessed int32 `json:"photosProcessed"`
-	// Number of successful uploads
-	SuccessfulUploads int32 `json:"successfulUploads"`
-	// Number of failed uploads
-	FailedUploads int32 `json:"failedUploads"`
-	// Upload errors
-	Errors []*PhotoUploadError `json:"errors"`
-	// Total bytes uploaded
-	TotalBytesUploaded int32 `json:"totalBytesUploaded"`
-	// Sync timestamp
-	SyncedAt time.Time `json:"syncedAt"`
-}
-
-// Photo upload error details.
-type PhotoUploadError struct {
-	// Local photo ID
-	LocalID string `json:"localId"`
-	// Error message
-	Message string `json:"message"`
-	// Error code
-	Code string `json:"code"`
+// PlatformStats for platform statistics.
+type PlatformStats struct {
+	// Total estates
+	TotalEstates int32 `json:"totalEstates"`
+	// Total divisions
+	TotalDivisions int32 `json:"totalDivisions"`
+	// Total blocks
+	TotalBlocks int32 `json:"totalBlocks"`
+	// Total harvests this month
+	TotalHarvestsThisMonth int32 `json:"totalHarvestsThisMonth"`
+	// Total production this month (tons)
+	TotalProductionThisMonth float64 `json:"totalProductionThisMonth"`
+	// Total gate checks this month
+	TotalGateChecksThisMonth int32 `json:"totalGateChecksThisMonth"`
+	// API calls today
+	APICallsToday int32 `json:"apiCallsToday"`
+	// Storage used (GB)
+	StorageUsedGb float64 `json:"storageUsedGb"`
+	// Storage limit (GB)
+	StorageLimitGb float64 `json:"storageLimitGb"`
 }
 
 // Pupuk (Fertilizer) usage record.
@@ -1060,145 +1273,90 @@ type PupukUsage struct {
 	UpdatedAt         time.Time        `json:"updatedAt"`
 }
 
-// QRToken represents a JWT-signed QR code for gate check operations.
-// Supports Intent-Based QR System with single-use security.
-type QRToken struct {
-	// Unique QR token identifier
-	ID string `json:"id"`
-	// JWT token ID for validation
-	Jti string `json:"jti"`
-	// Intent when QR was generated (ENTRY/EXIT)
-	GenerationIntent GateIntent `json:"generationIntent"`
-	// Allowed scan direction (opposite of generation intent)
-	AllowedScan GateIntent `json:"allowedScan"`
-	// Device that generated the QR code
-	GeneratedDevice *string `json:"generatedDevice,omitempty"`
-	// Device that scanned the QR code
-	ScannedDevice *string `json:"scannedDevice,omitempty"`
-	// Current usage count
-	CurrentUsage int32 `json:"currentUsage"`
-	// Maximum allowed usage (typically 1)
-	MaxUsage int32 `json:"maxUsage"`
-	// Token status
-	Status QRTokenStatus `json:"status"`
-	// Token expiration time
-	ExpiresAt time.Time `json:"expiresAt"`
-	// When token was first generated
-	GeneratedAt time.Time `json:"generatedAt"`
-	// When token was first used
-	FirstUsedAt *time.Time `json:"firstUsedAt,omitempty"`
-	// When token was last used
-	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
-	// Associated guest log (if any)
-	GuestLog *GuestLog `json:"guestLog,omitempty"`
-	// User who generated the token
-	GeneratedUser *User `json:"generatedUser"`
-	// Creation timestamp
-	CreatedAt time.Time `json:"createdAt"`
-	// Last update timestamp
-	UpdatedAt time.Time `json:"updatedAt"`
-}
-
-// Input for QR token operations.
-type QRTokenQuery struct {
-	// Filter by device ID
-	DeviceID *string `json:"deviceId,omitempty"`
-	// Filter by status
-	Status *QRTokenStatus `json:"status,omitempty"`
-	// Filter by intent
-	Intent *GateIntent `json:"intent,omitempty"`
-	// Include expired tokens
-	IncludeExpired *bool `json:"includeExpired,omitempty"`
-	// Maximum results
-	Limit *int32 `json:"limit,omitempty"`
-}
-
-// Input for QR token synchronization.
-type QRTokenSyncInput struct {
-	// Device performing sync
-	DeviceID string `json:"deviceId"`
-	// QR tokens to sync
-	Tokens []*QRTokenSyncRecord `json:"tokens"`
-	// Client timestamp
-	ClientTimestamp time.Time `json:"clientTimestamp"`
-}
-
-// QR token sync record.
-type QRTokenSyncRecord struct {
-	// Local token ID
-	LocalID string `json:"localId"`
-	// Server token ID (if exists)
-	ServerID *string `json:"serverId,omitempty"`
-	// JWT token ID
-	Jti string `json:"jti"`
-	// Generation intent
-	GenerationIntent GateIntent `json:"generationIntent"`
-	// Current usage count
-	CurrentUsage int32 `json:"currentUsage"`
-	// Token status
-	Status QRTokenStatus `json:"status"`
-	// Associated guest log ID
-	GuestLogID *string `json:"guestLogId,omitempty"`
-	// Local version
-	LocalVersion int32 `json:"localVersion"`
-}
-
-// QR token usage result.
-type QRTokenUsage struct {
-	// Whether token usage was successful
-	Success bool `json:"success"`
-	// Updated token information
-	Token *QRToken `json:"token,omitempty"`
-	// Associated guest log
-	GuestLog *GuestLog `json:"guestLog,omitempty"`
-	// Usage message
-	Message string `json:"message"`
-	// Error details (if failed)
-	Error *string `json:"error,omitempty"`
-	// Usage timestamp
-	UsedAt time.Time `json:"usedAt"`
-}
-
-// QR token validation result.
-type QRTokenValidation struct {
-	// Whether token is valid
-	IsValid bool `json:"isValid"`
-	// Token information (if valid)
-	Token *QRToken `json:"token,omitempty"`
-	// Validation message
-	Message string `json:"message"`
-	// Allowed operations
-	AllowedOperations []GateIntent `json:"allowedOperations"`
-}
-
 type Query struct {
 }
 
-// RefreshTokenInput represents the input for token refresh operations.
-type RefreshTokenInput struct {
-	// Valid refresh token
-	RefreshToken string `json:"refreshToken"`
-	// Device ID for mobile token refresh
-	DeviceID *string `json:"deviceId,omitempty"`
-	// Device fingerprint for security validation
-	DeviceFingerprint *string `json:"deviceFingerprint,omitempty"`
+// RLSContextInfo shows the current PostgreSQL Row-Level Security context.
+// Used for debugging and verification of RLS middleware functionality.
+type RLSContextInfo struct {
+	// Current authenticated user ID from PostgreSQL session
+	UserID *string `json:"userId,omitempty"`
+	// Current user role from PostgreSQL session
+	UserRole *string `json:"userRole,omitempty"`
+	// Company IDs the user has access to
+	CompanyIds []string `json:"companyIds,omitempty"`
+	// Estate IDs the user has access to
+	EstateIds []string `json:"estateIds,omitempty"`
+	// Division IDs the user has access to
+	DivisionIds []string `json:"divisionIds,omitempty"`
+	// Whether RLS context is currently set
+	IsSet bool `json:"isSet"`
+	// Timestamp when context was set
+	SetAt *time.Time `json:"setAt,omitempty"`
+	// IP address of the client
+	ClientIP *string `json:"clientIp,omitempty"`
 }
 
-type RejectHarvestInput struct {
-	ID             string `json:"id"`
-	RejectedReason string `json:"rejectedReason"`
+// RegionalAlert for alerts.
+type RegionalAlert struct {
+	// Alert ID
+	ID string `json:"id"`
+	// Alert type
+	Type RegionalAlertType `json:"type"`
+	// Severity
+	Severity AlertSeverity `json:"severity"`
+	// Title
+	Title string `json:"title"`
+	// Message
+	Message string `json:"message"`
+	// Related company
+	CompanyID *string `json:"companyId,omitempty"`
+	// Related company name
+	CompanyName *string `json:"companyName,omitempty"`
+	// Created at
+	CreatedAt time.Time `json:"createdAt"`
+	// Is read
+	IsRead bool `json:"isRead"`
 }
 
-// ResetPasswordInput represents the input for resetting a user's password.
-type ResetPasswordInput struct {
-	// User ID whose password should be reset
-	UserID string `json:"userId"`
-	// New temporary password
-	NewPassword string `json:"newPassword"`
-	// Whether to require password change on next login
-	RequirePasswordChange *bool `json:"requirePasswordChange,omitempty"`
-	// Whether to logout from all devices
-	LogoutOtherDevices *bool `json:"logoutOtherDevices,omitempty"`
+// RegionalReportData for regional reports.
+type RegionalReportData struct {
+	// Report period
+	Period string `json:"period"`
+	// Generated at
+	GeneratedAt time.Time `json:"generatedAt"`
+	// Executive summary
+	ExecutiveSummary *ExecutiveSummary `json:"executiveSummary"`
+	// Company details
+	CompanyDetails []*CompanyReportDetail `json:"companyDetails"`
+	// Recommendations
+	Recommendations []string `json:"recommendations"`
+}
+
+// RegionalTrends for regional trends.
+type RegionalTrends struct {
+	// Production trend
+	ProductionTrend []*common.TrendDataPoint `json:"productionTrend"`
+	// Efficiency trend
+	EfficiencyTrend []*common.TrendDataPoint `json:"efficiencyTrend"`
+	// Quality trend
+	QualityTrend []*common.TrendDataPoint `json:"qualityTrend"`
+}
+
+// RegisterFCMTokenInput for registering FCM push notification tokens
+type RegisterFCMTokenInput struct {
+	// FCM registration token from Firebase
+	Token string `json:"token"`
+	// Platform: ANDROID or IOS
+	Platform string `json:"platform"`
+	// Device ID for identification
+	DeviceID string `json:"deviceId"`
+}
+
+// RevokeJWTTokenResponse describes revoke operation result.
+type RevokeJWTTokenResponse struct {
+	Success bool   `json:"success"`
+	Message string `json:"message"`
 }
 
 // RoleAccessCheck represents the result of a role access check.
@@ -1210,9 +1368,9 @@ type RoleAccessCheck struct {
 	// Whether the requester can assign the target role
 	CanAssignRole bool `json:"canAssignRole"`
 	// The requester's role
-	RequesterRole UserRole `json:"requesterRole"`
+	RequesterRole auth.UserRole `json:"requesterRole"`
 	// The target role being checked
-	TargetRole UserRole `json:"targetRole"`
+	TargetRole auth.UserRole `json:"targetRole"`
 	// Explanation of the access decision
 	Explanation *string `json:"explanation,omitempty"`
 }
@@ -1228,7 +1386,7 @@ type RoleHierarchyTree struct {
 // RoleInfo contains comprehensive information about a role including its hierarchical level and permissions.
 type RoleInfo struct {
 	// The user role
-	Role UserRole `json:"role"`
+	Role auth.UserRole `json:"role"`
 	// Hierarchical level (1 = highest authority)
 	Level int32 `json:"level"`
 	// Human-readable name
@@ -1253,115 +1411,377 @@ type RolePermissionCheck struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
-// SatpamProfile provides security gate check access.
-type SatpamProfile struct {
-	// Basic user information
-	User *User `json:"user"`
-	// Company this security guard belongs to
-	Company *Company `json:"company"`
-	// Gate check statistics and access
-	GateStats *GateStats `json:"gateStats,omitempty"`
+// RoleUserCount for role breakdown.
+type RoleUserCount struct {
+	// Role
+	Role string `json:"role"`
+	// Count
+	Count int32 `json:"count"`
+	// Active count
+	Active int32 `json:"active"`
 }
 
-func (SatpamProfile) IsUserProfile() {}
+// RoleValidation provides strict validation for role format and
+// conforms to the standardized role requirements.
+type RoleValidation struct {
+	// Validates if role string is in correct standard format
+	ValidateRoleString bool `json:"validateRoleString"`
+	// Validates and normalizes role string to UserRole enum
+	ValidateToEnum *auth.UserRole `json:"validateToEnum,omitempty"`
+	// Gets all supported standard roles
+	GetSupportedRoles []auth.UserRole `json:"getSupportedRoles"`
+}
+
+// SatpamPendingSyncData represents sync data returned from server.
+type SatpamPendingSyncData struct {
+	// Driver name
+	DriverName string `json:"driverName"`
+	// Vehicle plate
+	VehiclePlate string `json:"vehiclePlate"`
+	// Vehicle type
+	VehicleType satpam.VehicleType `json:"vehicleType"`
+	// Destination
+	Destination *string `json:"destination,omitempty"`
+	// Notes
+	Notes *string `json:"notes,omitempty"`
+	// Local ID
+	ID *string `json:"id,omitempty"`
+	// Load type (Jenis Muatan - e.g., TBS, Pupuk, Alat Berat)
+	LoadType *string `json:"loadType,omitempty"`
+	// Cargo volume (e.g., Seperempat, Setengah, Penuh)
+	CargoVolume *string `json:"cargoVolume,omitempty"`
+	// Cargo owner
+	CargoOwner *string `json:"cargoOwner,omitempty"`
+	// Estimated weight
+	EstimatedWeight *float64 `json:"estimatedWeight,omitempty"`
+	// Delivery order number
+	DeliveryOrderNumber *string `json:"deliveryOrderNumber,omitempty"`
+	// ID card number
+	IDCardNumber *string `json:"idCardNumber,omitempty"`
+	// Gate Position
+	GatePosition *string `json:"gatePosition,omitempty"`
+}
+
+// SatpamPendingSyncItem represents a pending sync item returned from server.
+type SatpamPendingSyncItem struct {
+	// Local ID
+	ID string `json:"id"`
+	// Server ID (if exists)
+	ServerID *string `json:"serverId,omitempty"`
+	// Operation type
+	Operation common.SyncOperation `json:"operation"`
+	// Guest log data
+	Data *SatpamPendingSyncData `json:"data,omitempty"`
+	// Local version
+	LocalVersion int32 `json:"localVersion"`
+	// Last updated locally
+	LastUpdated time.Time `json:"lastUpdated"`
+	// Photo IDs to sync
+	PhotoIds []string `json:"photoIds,omitempty"`
+}
+
+// SatpamPhoto represents a photo attached to a guest log.
+type SatpamPhoto struct {
+	// Internal ID
+	ID string `json:"id"`
+	// Public Photo ID
+	PhotoID string `json:"photoId"`
+	// Context of the photo (ENTRY, EXIT, FRONT, BACK, etc.)
+	PhotoType satpam.PhotoType `json:"photoType"`
+	// Full URL to the photo
+	PhotoURL string `json:"photoUrl"`
+	// When the photo was taken
+	TakenAt time.Time `json:"takenAt"`
+}
+
+// SatpamPhotoSyncInput for photo sync.
+type SatpamPhotoSyncInput struct {
+	// Device ID
+	DeviceID string `json:"deviceId"`
+	// Photos
+	Photos []*SatpamPhotoSyncRecord `json:"photos"`
+	// Batch ID
+	BatchID *string `json:"batchId,omitempty"`
+}
+
+// SatpamPhotoSyncRecord for photo.
+type SatpamPhotoSyncRecord struct {
+	// Local ID
+	LocalID string `json:"localId"`
+	// Photo ID
+	PhotoID string `json:"photoId"`
+	// Related guest log ID
+	GuestLogID string `json:"guestLogId"`
+	// Photo type
+	PhotoType satpam.PhotoType `json:"photoType"`
+	// Local path
+	LocalPath string `json:"localPath"`
+	// File name
+	FileName string `json:"fileName"`
+	// File size
+	FileSize int32 `json:"fileSize"`
+	// File hash
+	FileHash string `json:"fileHash"`
+	// Photo data (base64)
+	PhotoData string `json:"photoData"`
+	// Taken at
+	TakenAt time.Time `json:"takenAt"`
+}
+
+// SatpamPhotoSyncResult for photo sync.
+type SatpamPhotoSyncResult struct {
+	// Photos processed
+	PhotosProcessed int32 `json:"photosProcessed"`
+	// Successful
+	SuccessfulUploads int32 `json:"successfulUploads"`
+	// Failed
+	FailedUploads int32 `json:"failedUploads"`
+	// Bytes uploaded
+	TotalBytesUploaded int32 `json:"totalBytesUploaded"`
+	// Errors
+	Errors []*common.PhotoUploadError `json:"errors"`
+	// Synced at
+	SyncedAt time.Time `json:"syncedAt"`
+}
+
+// SatpamQRTokenSyncRecord for QR token sync.
+type SatpamQRTokenSyncRecord struct {
+	// Local ID
+	LocalID string `json:"localId"`
+	// Server ID
+	ServerID *string `json:"serverId,omitempty"`
+	// JTI
+	Jti string `json:"jti"`
+	// Generation intent
+	GenerationIntent satpam.GateIntent `json:"generationIntent"`
+	// Current usage
+	CurrentUsage int32 `json:"currentUsage"`
+	// Status
+	Status satpam.QRTokenStatus `json:"status"`
+	// Guest log ID
+	GuestLogID *string `json:"guestLogId,omitempty"`
+	// Local version
+	LocalVersion int32 `json:"localVersion"`
+}
+
+// SecuritySettings for security.
+type SecuritySettings struct {
+	// Session timeout (minutes)
+	SessionTimeout int32 `json:"sessionTimeout"`
+	// Max failed logins
+	MaxFailedLogins int32 `json:"maxFailedLogins"`
+	// Password expiry days
+	PasswordExpiryDays int32 `json:"passwordExpiryDays"`
+	// Two factor required
+	TwoFactorRequired bool `json:"twoFactorRequired"`
+	// Allowed IP ranges
+	AllowedIPRanges []string `json:"allowedIpRanges,omitempty"`
+}
+
+// SecuritySettingsInput for security.
+type SecuritySettingsInput struct {
+	// Session timeout
+	SessionTimeout *int32 `json:"sessionTimeout,omitempty"`
+	// Max failed logins
+	MaxFailedLogins *int32 `json:"maxFailedLogins,omitempty"`
+	// Password expiry days
+	PasswordExpiryDays *int32 `json:"passwordExpiryDays,omitempty"`
+	// Two factor required
+	TwoFactorRequired *bool `json:"twoFactorRequired,omitempty"`
+}
+
+// SessionFilterInput allows filtering user sessions.
+type SessionFilterInput struct {
+	// Filter by user ID
+	UserID *uuid.UUID `json:"userId,omitempty"`
+	// Filter by platform
+	Platform *string `json:"platform,omitempty"`
+	// Filter by revoked status
+	Revoked *bool `json:"revoked,omitempty"`
+	// Filter only active sessions (not expired and not revoked)
+	ActiveOnly *bool `json:"activeOnly,omitempty"`
+}
+
+// StorageSettings for storage configuration.
+type StorageSettings struct {
+	// Provider
+	Provider string `json:"provider"`
+	// Max upload size (MB)
+	MaxUploadSizeMb int32 `json:"maxUploadSizeMb"`
+	// Allowed file types
+	AllowedFileTypes []string `json:"allowedFileTypes"`
+	// Auto cleanup days
+	AutoCleanupDays *int32 `json:"autoCleanupDays,omitempty"`
+}
+
+// StorageSettingsInput for storage.
+type StorageSettingsInput struct {
+	// Max upload size (MB)
+	MaxUploadSizeMb *int32 `json:"maxUploadSizeMb,omitempty"`
+	// Auto cleanup days
+	AutoCleanupDays *int32 `json:"autoCleanupDays,omitempty"`
+}
 
 type Subscription struct {
+}
+
+// SubscriptionInfo for subscription details.
+type SubscriptionInfo struct {
+	// Plan name
+	PlanName string `json:"planName"`
+	// Plan type
+	PlanType PlanType `json:"planType"`
+	// Start date
+	StartDate time.Time `json:"startDate"`
+	// End date
+	EndDate *time.Time `json:"endDate,omitempty"`
+	// Is trial
+	IsTrial bool `json:"isTrial"`
+	// Trial ends at
+	TrialEndsAt *time.Time `json:"trialEndsAt,omitempty"`
+	// Max users
+	MaxUsers int32 `json:"maxUsers"`
+	// Max estates
+	MaxEstates int32 `json:"maxEstates"`
+	// Max storage (GB)
+	MaxStorageGb float64 `json:"maxStorageGb"`
+	// Features enabled
+	FeaturesEnabled []string `json:"featuresEnabled"`
+}
+
+// SuperAdminDashboardData represents dashboard for Super Admin.
+type SuperAdminDashboardData struct {
+	// User information
+	User *auth.User `json:"user"`
+	// System overview
+	SystemOverview *SystemOverview `json:"systemOverview"`
+	// Tenant (companies) overview
+	TenantOverview *TenantOverview `json:"tenantOverview"`
+	// Platform statistics
+	PlatformStats *PlatformStats `json:"platformStats"`
+	// System alerts
+	SystemAlerts []*SystemAlert `json:"systemAlerts"`
+	// Recent system activities
+	RecentActivities []*SystemActivityLog `json:"recentActivities"`
 }
 
 // SuperAdminProfile provides system-wide access and administrative data.
 type SuperAdminProfile struct {
 	// Basic user information
-	User *User `json:"user"`
+	User *auth.User `json:"user"`
 	// All companies in the system
-	Companies []*Company `json:"companies"`
+	Companies []*master.Company `json:"companies"`
 	// System statistics and health metrics
 	SystemStats *SystemStats `json:"systemStats,omitempty"`
 	// Access to all estates across companies
-	Estates []*Estate `json:"estates"`
+	Estates []*master.Estate `json:"estates"`
 	// Access to all divisions across estates
-	Divisions []*Division `json:"divisions"`
+	Divisions []*master.Division `json:"divisions"`
 }
 
 func (SuperAdminProfile) IsUserProfile() {}
 
-// Batch sync response for pending items.
-type SyncBatchResponse struct {
-	// Sync items to process
-	Items []*SyncItem `json:"items"`
-	// Total pending items
-	TotalPending int32 `json:"totalPending"`
-	// Recommended batch size for next sync
-	RecommendedBatchSize int32 `json:"recommendedBatchSize"`
-	// Server timestamp
-	ServerTimestamp time.Time `json:"serverTimestamp"`
+type SyncEmployeeInput struct {
+	Nik       string  `json:"nik"`
+	Name      string  `json:"name"`
+	Role      string  `json:"role"`
+	CompanyID string  `json:"companyId"`
+	PhotoURL  *string `json:"photoUrl,omitempty"`
+	IsActive  bool    `json:"isActive"`
 }
 
-// Individual sync item.
-type SyncItem struct {
-	// Sync item ID
+// SystemActivityLog for system activity.
+type SystemActivityLog struct {
+	// Log ID
 	ID string `json:"id"`
-	// Transaction ID
-	TransactionID string `json:"transactionId"`
-	// Operation type
-	Operation SyncOperation `json:"operation"`
-	// Table/record type
-	TableName string `json:"tableName"`
-	// Record IDs to sync
-	RecordIds []string `json:"recordIds"`
-	// Priority level
-	Priority SyncPriority `json:"priority"`
-	// Current status
-	Status SyncQueueStatus `json:"status"`
-	// Data payload
-	DataPayload *string `json:"dataPayload,omitempty"`
-	// Creation timestamp
-	CreatedAt time.Time `json:"createdAt"`
-}
-
-// Sync metadata information.
-type SyncMetadata struct {
-	// Last sync timestamp
-	LastSyncAt time.Time `json:"lastSyncAt"`
-	// Server timestamp
-	ServerTimestamp time.Time `json:"serverTimestamp"`
-	// Device sync version
-	DeviceSyncVersion int32 `json:"deviceSyncVersion"`
-	// Server sync version
-	ServerSyncVersion int32 `json:"serverSyncVersion"`
-	// Pending sync count
-	PendingSyncCount int32 `json:"pendingSyncCount"`
-}
-
-// Generic sync result type.
-type SyncResult struct {
-	// Whether sync was successful
-	Success bool `json:"success"`
-	// Number of records processed
-	RecordsProcessed int32 `json:"recordsProcessed"`
-	// Number of conflicts detected
-	ConflictsDetected int32 `json:"conflictsDetected"`
-	// Sync transaction ID
-	TransactionID string `json:"transactionId"`
-	// Result message
-	Message string `json:"message"`
-	// Detailed errors (if any)
-	Errors []string `json:"errors"`
-	// Sync timestamp
-	SyncedAt time.Time `json:"syncedAt"`
-}
-
-// Real-time sync status update.
-type SyncStatusUpdate struct {
-	// Device ID
-	DeviceID string `json:"deviceId"`
-	// Update type
-	UpdateType string `json:"updateType"`
-	// Status message
-	Message string `json:"message"`
-	// Progress percentage (0-100)
-	Progress int32 `json:"progress"`
+	// Activity type
+	Type SystemActivityType `json:"type"`
+	// Actor
+	Actor string `json:"actor"`
+	// Actor type
+	ActorType ActorType `json:"actorType"`
+	// Description
+	Description string `json:"description"`
+	// Company ID
+	CompanyID *string `json:"companyId,omitempty"`
+	// Company name
+	CompanyName *string `json:"companyName,omitempty"`
+	// Entity type
+	EntityType *string `json:"entityType,omitempty"`
+	// Entity ID
+	EntityID *string `json:"entityId,omitempty"`
+	// IP address
+	IPAddress *string `json:"ipAddress,omitempty"`
+	// User agent
+	UserAgent *string `json:"userAgent,omitempty"`
+	// Metadata
+	Metadata *string `json:"metadata,omitempty"`
 	// Timestamp
 	Timestamp time.Time `json:"timestamp"`
+}
+
+// SystemAlert for system alerts.
+type SystemAlert struct {
+	// Alert ID
+	ID string `json:"id"`
+	// Alert type
+	Type SystemAlertType `json:"type"`
+	// Severity
+	Severity AlertSeverity `json:"severity"`
+	// Title
+	Title string `json:"title"`
+	// Message
+	Message string `json:"message"`
+	// Component
+	Component *string `json:"component,omitempty"`
+	// Company ID (if company-specific)
+	CompanyID *string `json:"companyId,omitempty"`
+	// Company name
+	CompanyName *string `json:"companyName,omitempty"`
+	// Created at
+	CreatedAt time.Time `json:"createdAt"`
+	// Acknowledged
+	Acknowledged bool `json:"acknowledged"`
+	// Acknowledged by
+	AcknowledgedBy *string `json:"acknowledgedBy,omitempty"`
+	// Acknowledged at
+	AcknowledgedAt *time.Time `json:"acknowledgedAt,omitempty"`
+}
+
+// SystemGeneralSettings for general config.
+type SystemGeneralSettings struct {
+	// Platform name
+	PlatformName string `json:"platformName"`
+	// Platform URL
+	PlatformURL string `json:"platformUrl"`
+	// Support email
+	SupportEmail string `json:"supportEmail"`
+	// Default timezone
+	DefaultTimezone string `json:"defaultTimezone"`
+	// Default language
+	DefaultLanguage string `json:"defaultLanguage"`
+	// Maintenance mode
+	MaintenanceMode bool `json:"maintenanceMode"`
+	// Maintenance message
+	MaintenanceMessage *string `json:"maintenanceMessage,omitempty"`
+}
+
+// SystemGeneralSettingsInput for general.
+type SystemGeneralSettingsInput struct {
+	// Platform name
+	PlatformName *string `json:"platformName,omitempty"`
+	// Platform URL
+	PlatformURL *string `json:"platformUrl,omitempty"`
+	// Support email
+	SupportEmail *string `json:"supportEmail,omitempty"`
+	// Default timezone
+	DefaultTimezone *string `json:"defaultTimezone,omitempty"`
+	// Default language
+	DefaultLanguage *string `json:"defaultLanguage,omitempty"`
+	// Maintenance mode
+	MaintenanceMode *bool `json:"maintenanceMode,omitempty"`
+	// Maintenance message
+	MaintenanceMessage *string `json:"maintenanceMessage,omitempty"`
 }
 
 // SystemHealth represents system-wide health and performance metrics.
@@ -1376,6 +1796,98 @@ type SystemHealth struct {
 	DatabaseStatus string `json:"databaseStatus"`
 }
 
+// SystemHealthData for system health.
+type SystemHealthData struct {
+	// Overall status
+	Status SystemStatus `json:"status"`
+	// API health
+	APIHealth bool `json:"apiHealth"`
+	// Database health
+	DatabaseHealth bool `json:"databaseHealth"`
+	// Sync service health
+	SyncServiceHealth bool `json:"syncServiceHealth"`
+	// Active connections
+	ActiveConnections int32 `json:"activeConnections"`
+	// Pending sync operations
+	PendingSyncOperations int32 `json:"pendingSyncOperations"`
+	// Last backup
+	LastBackup *time.Time `json:"lastBackup,omitempty"`
+}
+
+// SystemOverview for system health.
+type SystemOverview struct {
+	// System status
+	Status SystemStatus `json:"status"`
+	// API uptime percentage
+	APIUptime float64 `json:"apiUptime"`
+	// Database status
+	DatabaseStatus ServiceStatus `json:"databaseStatus"`
+	// Redis status
+	RedisStatus ServiceStatus `json:"redisStatus"`
+	// Queue status
+	QueueStatus ServiceStatus `json:"queueStatus"`
+	// Storage status
+	StorageStatus ServiceStatus `json:"storageStatus"`
+	// Active websockets
+	ActiveWebsockets int32 `json:"activeWebsockets"`
+	// Pending background jobs
+	PendingJobs int32 `json:"pendingJobs"`
+	// Error rate (last hour)
+	ErrorRate float64 `json:"errorRate"`
+}
+
+// SystemSecuritySettings for security config.
+type SystemSecuritySettings struct {
+	// JWT expiry (hours)
+	JwtExpiryHours int32 `json:"jwtExpiryHours"`
+	// Refresh token expiry (days)
+	RefreshTokenExpiryDays int32 `json:"refreshTokenExpiryDays"`
+	// Max concurrent sessions
+	MaxConcurrentSessions int32 `json:"maxConcurrentSessions"`
+	// Password min length
+	PasswordMinLength int32 `json:"passwordMinLength"`
+	// Require uppercase
+	RequireUppercase bool `json:"requireUppercase"`
+	// Require numbers
+	RequireNumbers bool `json:"requireNumbers"`
+	// Require symbols
+	RequireSymbols bool `json:"requireSymbols"`
+	// Rate limit per minute
+	RateLimitPerMinute int32 `json:"rateLimitPerMinute"`
+	// Allowed origins
+	AllowedOrigins []string `json:"allowedOrigins"`
+}
+
+// SystemSecuritySettingsInput for security.
+type SystemSecuritySettingsInput struct {
+	// JWT expiry hours
+	JwtExpiryHours *int32 `json:"jwtExpiryHours,omitempty"`
+	// Refresh token expiry days
+	RefreshTokenExpiryDays *int32 `json:"refreshTokenExpiryDays,omitempty"`
+	// Max concurrent sessions
+	MaxConcurrentSessions *int32 `json:"maxConcurrentSessions,omitempty"`
+	// Password min length
+	PasswordMinLength *int32 `json:"passwordMinLength,omitempty"`
+	// Rate limit per minute
+	RateLimitPerMinute *int32 `json:"rateLimitPerMinute,omitempty"`
+}
+
+// SystemSettings for system configuration.
+type SystemSettings struct {
+	// General settings
+	General *SystemGeneralSettings `json:"general"`
+	// Security settings
+	Security *SystemSecuritySettings `json:"security"`
+	// Email settings
+	Email *EmailSettings `json:"email"`
+	// Storage settings
+	Storage *StorageSettings `json:"storage"`
+	// Feature flags
+	Features []*FeatureFlag `json:"features"`
+	// API settings
+	API *APISettings `json:"api"`
+}
+
 // SystemStats provides system-wide administrative metrics.
 type SystemStats struct {
 	// Total number of active companies
@@ -1388,52 +1900,189 @@ type SystemStats struct {
 	SystemHealth *SystemHealth `json:"systemHealth,omitempty"`
 }
 
-type UpdateBlockInput struct {
-	ID           string   `json:"id"`
-	KodeBlok     *string  `json:"kodeBlok,omitempty"`
-	Nama         *string  `json:"nama,omitempty"`
-	LuasHa       *float64 `json:"luasHa,omitempty"`
-	JenisTanaman *string  `json:"jenisTanaman,omitempty"`
-	TahunTanam   *int32   `json:"tahunTanam,omitempty"`
-	TphLokasi    *string  `json:"tphLokasi,omitempty"`
-	TphKoordinat *string  `json:"tphKoordinat,omitempty"`
+// TenantOverview for multi-tenant stats.
+type TenantOverview struct {
+	// Total companies
+	TotalCompanies int32 `json:"totalCompanies"`
+	// Active companies
+	ActiveCompanies int32 `json:"activeCompanies"`
+	// Suspended companies
+	SuspendedCompanies int32 `json:"suspendedCompanies"`
+	// Trial companies
+	TrialCompanies int32 `json:"trialCompanies"`
+	// Total users across all companies
+	TotalUsers int32 `json:"totalUsers"`
+	// Active users today
+	ActiveUsersToday int32 `json:"activeUsersToday"`
+	// New users this month
+	NewUsersThisMonth int32 `json:"newUsersThisMonth"`
+	// Companies by status
+	CompaniesByStatus []*CompanyStatusCount `json:"companiesByStatus"`
 }
 
-type UpdateCompanyInput struct {
-	ID      string         `json:"id"`
-	Nama    *string        `json:"nama,omitempty"`
-	Alamat  *string        `json:"alamat,omitempty"`
-	Telepon *string        `json:"telepon,omitempty"`
-	Status  *CompanyStatus `json:"status,omitempty"`
+// TimbanganHistoryFilter for filtering.
+type TimbanganHistoryFilter struct {
+	// Date from
+	DateFrom *time.Time `json:"dateFrom,omitempty"`
+	// Date to
+	DateTo *time.Time `json:"dateTo,omitempty"`
+	// Source estate
+	SourceEstate *string `json:"sourceEstate,omitempty"`
+	// Vehicle plate
+	VehiclePlate *string `json:"vehiclePlate,omitempty"`
+	// Status
+	Status *timbangan.WeighingStatus `json:"status,omitempty"`
+	// Page
+	Page *int32 `json:"page,omitempty"`
+	// Page size
+	PageSize *int32 `json:"pageSize,omitempty"`
 }
 
-type UpdateDivisionInput struct {
-	ID   string  `json:"id"`
-	Nama *string `json:"nama,omitempty"`
-	Kode *string `json:"kode,omitempty"`
+// TimbanganHistoryResponse for history.
+type TimbanganHistoryResponse struct {
+	// Items
+	Items []*timbangan.WeighingRecord `json:"items"`
+	// Total count
+	TotalCount int32 `json:"totalCount"`
+	// Has more
+	HasMore bool `json:"hasMore"`
+	// Summary
+	Summary *TimbanganHistorySummary `json:"summary"`
 }
 
-type UpdateEstateInput struct {
-	ID     string   `json:"id"`
-	Nama   *string  `json:"nama,omitempty"`
-	Lokasi *string  `json:"lokasi,omitempty"`
-	LuasHa *float64 `json:"luasHa,omitempty"`
+// TimbanganHistorySummary for summary.
+type TimbanganHistorySummary struct {
+	// Total weighings
+	TotalWeighings int32 `json:"totalWeighings"`
+	// Total net weight (tons)
+	TotalNetWeight float64 `json:"totalNetWeight"`
+	// Average BJR
+	AvgBjr float64 `json:"avgBjr"`
+	// By estate breakdown
+	ByEstate []*timbangan.EstateWeighingSummary `json:"byEstate"`
 }
 
-type UpdateGateCheckInput struct {
-	ID          string  `json:"id"`
-	NomorPolisi *string `json:"nomorPolisi,omitempty"`
-	NamaSupir   *string `json:"namaSupir,omitempty"`
-	BlockID     *string `json:"blockId,omitempty"`
-	Muatan      *string `json:"muatan,omitempty"`
-	NomorDo     *string `json:"nomorDo,omitempty"`
+// TimbanganTodaySummary represents today's summary.
+type TimbanganTodaySummary struct {
+	// Shift start
+	ShiftStart time.Time `json:"shiftStart"`
+	// Weighings completed
+	WeighingsCompleted int32 `json:"weighingsCompleted"`
+	// Total TBS received (tons)
+	TotalTbsReceived float64 `json:"totalTbsReceived"`
+	// Total brondolan (tons)
+	TotalBrondolan float64 `json:"totalBrondolan"`
+	// Best quality estate
+	BestQualityEstate *string `json:"bestQualityEstate,omitempty"`
+	// Average BJR
+	AverageBjr float64 `json:"averageBjr"`
 }
 
-type UpdateHarvestRecordInput struct {
-	ID            string   `json:"id"`
-	BeratTbs      *float64 `json:"beratTbs,omitempty"`
-	JumlahJanjang *int32   `json:"jumlahJanjang,omitempty"`
-	Karyawan      *string  `json:"karyawan,omitempty"`
+// UpdateCompanyAdminInput for updating company.
+type UpdateCompanyAdminInput struct {
+	// Company ID
+	CompanyID string `json:"companyId"`
+	// Company name
+	Name *string `json:"name,omitempty"`
+	// Address
+	Address *string `json:"address,omitempty"`
+	// Phone
+	Phone *string `json:"phone,omitempty"`
+	// Email
+	Email *string `json:"email,omitempty"`
+	// Status
+	Status *master.CompanyStatus `json:"status,omitempty"`
+	// Max users
+	MaxUsers *int32 `json:"maxUsers,omitempty"`
+	// Max estates
+	MaxEstates *int32 `json:"maxEstates,omitempty"`
+	// Max storage (GB)
+	MaxStorageGb *float64 `json:"maxStorageGb,omitempty"`
+}
+
+// UpdateCompanySettingsInput for updating settings.
+type UpdateCompanySettingsInput struct {
+	// General settings
+	General *GeneralSettingsInput `json:"general,omitempty"`
+	// Notification settings
+	Notifications *NotificationSettingsInput `json:"notifications,omitempty"`
+	// Security settings
+	Security *SecuritySettingsInput `json:"security,omitempty"`
+	// Operational settings
+	Operational *OperationalSettingsInput `json:"operational,omitempty"`
+}
+
+// UpdateCompanyUserInput for updating user.
+type UpdateCompanyUserInput struct {
+	// User ID
+	UserID string `json:"userId"`
+	// Email
+	Email *string `json:"email,omitempty"`
+	// Phone
+	Phone *string `json:"phone,omitempty"`
+	// Full name
+	FullName *string `json:"fullName,omitempty"`
+	// Role
+	Role *string `json:"role,omitempty"`
+	// Is active
+	IsActive *bool `json:"isActive,omitempty"`
+	// Manager/Supervisor identifier
+	ManagerID *string `json:"managerId,omitempty"`
+}
+
+type UpdateEmployeeInput struct {
+	ID         string  `json:"id"`
+	Name       *string `json:"name,omitempty"`
+	Role       *string `json:"role,omitempty"`
+	CompanyID  *string `json:"companyId,omitempty"`
+	DivisionID *string `json:"divisionId,omitempty"`
+	PhotoURL   *string `json:"photoUrl,omitempty"`
+	IsActive   *bool   `json:"isActive,omitempty"`
+}
+
+type UpdateGradingRecordInput struct {
+	QualityScore         *int32   `json:"qualityScore,omitempty"`
+	MaturityLevel        *string  `json:"maturityLevel,omitempty"`
+	BrondolanPercentage  *float64 `json:"brondolanPercentage,omitempty"`
+	LooseFruitPercentage *float64 `json:"looseFruitPercentage,omitempty"`
+	DirtPercentage       *float64 `json:"dirtPercentage,omitempty"`
+	GradingNotes         *string  `json:"gradingNotes,omitempty"`
+}
+
+// UpdateNotificationInput for updating notification status
+type UpdateNotificationInput struct {
+	// Notification ID
+	ID string `json:"id"`
+	// New status
+	Status *models.NotificationStatus `json:"status,omitempty"`
+	// Mark as read
+	MarkAsRead *bool `json:"markAsRead,omitempty"`
+	// Mark as dismissed
+	MarkAsDismissed *bool `json:"markAsDismissed,omitempty"`
+	// Mark as archived
+	MarkAsArchived *bool `json:"markAsArchived,omitempty"`
+	// Record click action
+	RecordClick *bool `json:"recordClick,omitempty"`
+}
+
+// UpdateNotificationPreferencesInput for updating user notification preferences
+type UpdateNotificationPreferencesInput struct {
+	// Enable web notifications
+	EnableWebNotifications *bool `json:"enableWebNotifications,omitempty"`
+	// Enable mobile notifications
+	EnableMobileNotifications *bool `json:"enableMobileNotifications,omitempty"`
+	// Enable email notifications
+	EnableEmailNotifications *bool `json:"enableEmailNotifications,omitempty"`
+	// Type-specific preferences (JSON)
+	TypePreferences *string `json:"typePreferences,omitempty"`
+	// Minimum priority level
+	MinimumPriority *models.NotificationPriority `json:"minimumPriority,omitempty"`
+	// Quiet hours start
+	QuietHoursStart *string `json:"quietHoursStart,omitempty"`
+	// Quiet hours end
+	QuietHoursEnd *string `json:"quietHoursEnd,omitempty"`
+	// Quiet hours timezone
+	QuietHoursTimezone *string `json:"quietHoursTimezone,omitempty"`
 }
 
 type UpdatePKSRecordInput struct {
@@ -1455,144 +2104,195 @@ type UpdatePerawatanRecordInput struct {
 	Status             *StatusPerawatan `json:"status,omitempty"`
 }
 
-// UpdateUserInput represents the input for updating an existing user.
-type UpdateUserInput struct {
-	// User ID to update
-	ID string `json:"id"`
-	// New username (must be unique)
-	Username *string `json:"username,omitempty"`
-	// New display name
-	Nama *string `json:"nama,omitempty"`
-	// New email address
-	Email *string `json:"email,omitempty"`
-	// New phone number
-	NoTelpon *string `json:"noTelpon,omitempty"`
-	// New role (requires proper authorization)
-	Role *UserRole `json:"role,omitempty"`
-	// New company assignment
-	CompanyID *string `json:"companyId,omitempty"`
-	// Whether the user account should be active
-	IsActive *bool `json:"isActive,omitempty"`
-}
-
-// Input for using QR tokens.
-type UseQRTokenInput struct {
-	// JWT token from QR code
-	Token string `json:"token"`
-	// Intended operation (must match allowed scan)
-	Intent GateIntent `json:"intent"`
-	// Device performing the scan
-	DeviceID string `json:"deviceId"`
-	// GPS coordinates
-	Latitude *float64 `json:"latitude,omitempty"`
-	// GPS longitude
-	Longitude *float64 `json:"longitude,omitempty"`
-	// Additional context
-	Context *string `json:"context,omitempty"`
-}
-
-// User represents a system user with role-based access control.
-// Supports hierarchical roles from field workers to system administrators.
-type User struct {
-	// Unique identifier for the user
-	ID string `json:"id"`
-	// Unique username for authentication
-	Username string `json:"username"`
-	// Display name of the user
-	Nama string `json:"nama"`
-	// Optional email address for notifications
-	Email *string `json:"email,omitempty"`
-	// Optional phone number
-	NoTelpon *string `json:"noTelpon,omitempty"`
-	// Role defining user permissions and access level
-	Role UserRole `json:"role"`
-	// Company identifier this user belongs to
-	CompanyID string `json:"companyId"`
-	// Company entity this user is associated with
-	Company *Company `json:"company"`
-	// Whether the user account is active
-	IsActive bool `json:"isActive"`
-	// Timestamp when user was created
-	CreatedAt time.Time `json:"createdAt"`
-	// Timestamp when user was last updated
-	UpdatedAt time.Time `json:"updatedAt"`
-}
-
-// UserAssignments represents all assignment data for a user.
-// Used in login response to provide client with access scope information.
-type UserAssignments struct {
-	// Estates assigned to Manager role (multiple estates per company)
-	Estates []*Estate `json:"estates"`
-	// Divisions assigned to Asisten and Mandor roles (multiple divisions across estates)
-	Divisions []*Division `json:"divisions"`
-	// Companies assigned to Area Manager role (multiple companies)
-	Companies []*Company `json:"companies"`
+// UpdateSystemSettingsInput for updating settings.
+type UpdateSystemSettingsInput struct {
+	// General settings
+	General *SystemGeneralSettingsInput `json:"general,omitempty"`
+	// Security settings
+	Security *SystemSecuritySettingsInput `json:"security,omitempty"`
+	// Email settings
+	Email *EmailSettingsInput `json:"email,omitempty"`
+	// Storage settings
+	Storage *StorageSettingsInput `json:"storage,omitempty"`
 }
 
 // UserCompanyAssignment represents Area Manager assignments to multiple companies.
 type UserCompanyAssignment struct {
-	ID         string    `json:"id"`
-	UserID     string    `json:"userId"`
-	User       *User     `json:"user"`
-	CompanyID  string    `json:"companyId"`
-	Company    *Company  `json:"company"`
-	IsActive   bool      `json:"isActive"`
-	AssignedBy string    `json:"assignedBy"`
-	AssignedAt time.Time `json:"assignedAt"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	ID                string                  `json:"id"`
+	UserID            string                  `json:"userId"`
+	CompanyID         string                  `json:"companyId"`
+	Company           *master.Company         `json:"company"`
+	EstateAssignments []*UserEstateAssignment `json:"estateAssignments,omitempty"`
+	IsActive          bool                    `json:"isActive"`
+	AssignedBy        *string                 `json:"assignedBy,omitempty"`
+	AssignedAt        time.Time               `json:"assignedAt"`
+	CreatedAt         time.Time               `json:"createdAt"`
+	UpdatedAt         time.Time               `json:"updatedAt"`
+	User              *auth.User              `json:"user,omitempty"`
 }
 
 // UserDivisionAssignment represents Asisten assignments to multiple divisions.
 type UserDivisionAssignment struct {
-	ID         string    `json:"id"`
-	UserID     string    `json:"userId"`
-	User       *User     `json:"user"`
-	DivisionID string    `json:"divisionId"`
-	Division   *Division `json:"division"`
-	IsActive   bool      `json:"isActive"`
-	AssignedBy string    `json:"assignedBy"`
-	AssignedAt time.Time `json:"assignedAt"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	ID                 string           `json:"id"`
+	EstateAssignmentID string           `json:"estateAssignmentId"`
+	UserID             string           `json:"userId"`
+	DivisionID         string           `json:"divisionId"`
+	Division           *master.Division `json:"division"`
+	IsActive           bool             `json:"isActive"`
+	AssignedBy         *string          `json:"assignedBy,omitempty"`
+	AssignedAt         time.Time        `json:"assignedAt"`
+	CreatedAt          time.Time        `json:"createdAt"`
+	UpdatedAt          time.Time        `json:"updatedAt"`
+	User               *auth.User       `json:"user,omitempty"`
 }
 
 // UserEstateAssignment represents Manager assignments to multiple estates.
 type UserEstateAssignment struct {
-	ID         string    `json:"id"`
-	UserID     string    `json:"userId"`
-	User       *User     `json:"user"`
-	EstateID   string    `json:"estateId"`
-	Estate     *Estate   `json:"estate"`
-	IsActive   bool      `json:"isActive"`
-	AssignedBy string    `json:"assignedBy"`
-	AssignedAt time.Time `json:"assignedAt"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	ID                  string                    `json:"id"`
+	AssignmentID        string                    `json:"assignmentId"`
+	UserID              string                    `json:"userId"`
+	EstateID            string                    `json:"estateId"`
+	Estate              *master.Estate            `json:"estate"`
+	DivisionAssignments []*UserDivisionAssignment `json:"divisionAssignments,omitempty"`
+	IsActive            bool                      `json:"isActive"`
+	AssignedBy          *string                   `json:"assignedBy,omitempty"`
+	AssignedAt          time.Time                 `json:"assignedAt"`
+	CreatedAt           time.Time                 `json:"createdAt"`
+	UpdatedAt           time.Time                 `json:"updatedAt"`
+	User                *auth.User                `json:"user,omitempty"`
+}
+
+// UserFilterInput for filtering users.
+type UserFilterInput struct {
+	// Role filter
+	Role *string `json:"role,omitempty"`
+	// Estate filter
+	EstateID *string `json:"estateId,omitempty"`
+	// Division filter
+	DivisionID *string `json:"divisionId,omitempty"`
+	// Active only
+	ActiveOnly *bool `json:"activeOnly,omitempty"`
+	// Search query
+	Search *string `json:"search,omitempty"`
+	// Page
+	Page *int32 `json:"page,omitempty"`
+	// Page size
+	PageSize *int32 `json:"pageSize,omitempty"`
 }
 
 // UserListResponse represents a paginated list of users with metadata.
 type UserListResponse struct {
 	// List of users
-	Users []*User `json:"users"`
+	Users []*auth.User `json:"users"`
 	// Total number of users matching the criteria
 	TotalCount int32 `json:"totalCount"`
 	// Whether there are more users to fetch
 	HasNextPage bool `json:"hasNextPage"`
 	// Current page information
-	PageInfo *PageInfo `json:"pageInfo"`
+	PageInfo *common.PageInfo `json:"pageInfo"`
 }
 
-// UserMutationResponse represents the response from user mutation operations.
-type UserMutationResponse struct {
-	// Whether the operation was successful
+// UserManagementResult for user operations.
+type UserManagementResult struct {
+	// Success
 	Success bool `json:"success"`
-	// Result message
+	// Message
 	Message string `json:"message"`
-	// User data (when operation is successful)
-	User *User `json:"user,omitempty"`
-	// List of validation errors (when operation fails)
-	Errors []*ValidationError `json:"errors,omitempty"`
+	// User
+	User *CompanyUser `json:"user,omitempty"`
+	// Errors
+	Errors []string `json:"errors,omitempty"`
+}
+
+// UserOverview for user statistics.
+type UserOverview struct {
+	// Total users
+	Total int32 `json:"total"`
+	// By role breakdown
+	ByRole []*RoleUserCount `json:"byRole"`
+	// Active today
+	ActiveToday int32 `json:"activeToday"`
+	// New this month
+	NewThisMonth int32 `json:"newThisMonth"`
+	// Pending approvals
+	PendingApprovals int32 `json:"pendingApprovals"`
+	// Locked accounts
+	LockedAccounts int32 `json:"lockedAccounts"`
+}
+
+type UserPermissionAssignment struct {
+	ID         string                `json:"id"`
+	User       *auth.User            `json:"user"`
+	Permission *rbac.Permission      `json:"permission"`
+	IsGranted  bool                  `json:"isGranted"`
+	Scope      *rbac.PermissionScope `json:"scope,omitempty"`
+	ExpiresAt  *time.Time            `json:"expiresAt,omitempty"`
+	CreatedAt  time.Time             `json:"createdAt"`
+	CreatedBy  *auth.User            `json:"createdBy"`
+}
+
+type UserPermissionInput struct {
+	UserID     string                     `json:"userId"`
+	Permission string                     `json:"permission"`
+	IsGranted  bool                       `json:"isGranted"`
+	Scope      *rbac.PermissionScopeInput `json:"scope,omitempty"`
+	ExpiresAt  *time.Time                 `json:"expiresAt,omitempty"`
+}
+
+type UserPermissionOverride struct {
+	Permission string                `json:"permission"`
+	IsGranted  bool                  `json:"isGranted"`
+	Scope      *rbac.PermissionScope `json:"scope,omitempty"`
+	ExpiresAt  *time.Time            `json:"expiresAt,omitempty"`
+}
+
+type UserPermissions struct {
+	UserID      string                    `json:"userId"`
+	Role        string                    `json:"role"`
+	Permissions []string                  `json:"permissions"`
+	Overrides   []*UserPermissionOverride `json:"overrides,omitempty"`
+}
+
+// UserSession represents a user login session.
+type UserSession struct {
+	// Unique identifier for the session
+	ID uuid.UUID `json:"id"`
+	// User associated with this session
+	User *auth.User `json:"user"`
+	// Session ID (often same as ID but can be different depending on implementation)
+	SessionID string `json:"sessionId"`
+	// Platform used for login (WEB, ANDROID, IOS)
+	Platform string `json:"platform"`
+	// IP address of the client
+	IPAddress *string `json:"ipAddress,omitempty"`
+	// User agent string
+	UserAgent *string `json:"userAgent,omitempty"`
+	// Time when the session was created
+	LoginTime time.Time `json:"loginTime"`
+	// Time of last activity
+	LastActivity time.Time `json:"lastActivity"`
+	// Time when the session expires
+	ExpiresAt time.Time `json:"expiresAt"`
+	// Whether the session has been revoked
+	Revoked bool `json:"revoked"`
+	// User who revoked the session (if revoked)
+	RevokedBy *auth.User `json:"revokedBy,omitempty"`
+	// Reason for revocation
+	RevokedReason *string `json:"revokedReason,omitempty"`
+}
+
+// ValidateQRInput for QR validation.
+type ValidateQRInput struct {
+	// QR code content (JWT token)
+	QRData string `json:"qrData"`
+	// Expected intent
+	ExpectedIntent satpam.GateIntent `json:"expectedIntent"`
+	// Device ID
+	DeviceID string `json:"deviceId"`
+	// GPS latitude
+	Latitude *float64 `json:"latitude,omitempty"`
+	// GPS longitude
+	Longitude *float64 `json:"longitude,omitempty"`
 }
 
 // ValidationError represents a validation error for user input.
@@ -1605,76 +2305,54 @@ type ValidationError struct {
 	Code *string `json:"code,omitempty"`
 }
 
-// WebLoginInput represents simplified input for web authentication with cookie support.
-// Automatically handles session creation and cookie management for web browsers.
-type WebLoginInput struct {
-	// Username or email address for authentication
-	Identifier string `json:"identifier"`
-	// User password
-	Password string `json:"password"`
-}
-
-// WebLoginPayload represents the response from web authentication operations.
-// Contains user information and company assignments for web dashboard.
-type WebLoginPayload struct {
-	// Whether the login was successful
-	Success bool `json:"success"`
-	// Authenticated user information (null when authentication fails)
-	User *User `json:"user,omitempty"`
-	// Companies accessible to this user with full details (empty when authentication fails)
-	Companies []*Company `json:"companies"`
-	// User assignments for role-based access control (null when authentication fails or not needed)
-	Assignments *UserAssignments `json:"assignments,omitempty"`
-	// Session ID for tracking (null when authentication fails)
-	SessionID *string `json:"sessionId,omitempty"`
-	// Message describing the login result
-	Message string `json:"message"`
-}
-
-type CompanyStatus string
+// APIKeyStatus represents the current status of an API key.
+type APIKeyStatus string
 
 const (
-	CompanyStatusActive    CompanyStatus = "ACTIVE"
-	CompanyStatusInactive  CompanyStatus = "INACTIVE"
-	CompanyStatusSuspended CompanyStatus = "SUSPENDED"
+	// Key is active and can be used for authentication
+	APIKeyStatusActive APIKeyStatus = "ACTIVE"
+	// Key has been revoked and cannot be used
+	APIKeyStatusRevoked APIKeyStatus = "REVOKED"
+	// Key has expired and cannot be used
+	APIKeyStatusExpired APIKeyStatus = "EXPIRED"
 )
 
-var AllCompanyStatus = []CompanyStatus{
-	CompanyStatusActive,
-	CompanyStatusInactive,
-	CompanyStatusSuspended,
+var AllAPIKeyStatus = []APIKeyStatus{
+	APIKeyStatusActive,
+	APIKeyStatusRevoked,
+	APIKeyStatusExpired,
 }
 
-func (e CompanyStatus) IsValid() bool {
+func (e APIKeyStatus) IsValid() bool {
 	switch e {
-	case CompanyStatusActive, CompanyStatusInactive, CompanyStatusSuspended:
+	case APIKeyStatusActive, APIKeyStatusRevoked, APIKeyStatusExpired:
 		return true
 	}
 	return false
 }
 
-func (e CompanyStatus) String() string {
+func (e APIKeyStatus) String() string {
 	return string(e)
 }
 
-func (e *CompanyStatus) UnmarshalGQL(v any) error {
+func (e *APIKeyStatus) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = CompanyStatus(str)
+	*e = APIKeyStatus(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid CompanyStatus", str)
+		return fmt.Errorf("%s is not a valid APIKeyStatus", str)
 	}
 	return nil
 }
 
-func (e CompanyStatus) MarshalGQL(w io.Writer) {
+func (e APIKeyStatus) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *CompanyStatus) UnmarshalJSON(b []byte) error {
+func (e *APIKeyStatus) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -1682,60 +2360,63 @@ func (e *CompanyStatus) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e CompanyStatus) MarshalJSON() ([]byte, error) {
+func (e APIKeyStatus) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
 }
 
-// Conflict priority levels.
-type ConflictPriority string
+// ActorType enum.
+type ActorType string
 
 const (
-	// Low priority conflict
-	ConflictPriorityLow ConflictPriority = "LOW"
-	// Medium priority conflict
-	ConflictPriorityMedium ConflictPriority = "MEDIUM"
-	// High priority conflict
-	ConflictPriorityHigh ConflictPriority = "HIGH"
+	// Super admin user
+	ActorTypeSuperAdmin ActorType = "SUPER_ADMIN"
+	// System process
+	ActorTypeSystem ActorType = "SYSTEM"
+	// API client
+	ActorTypeAPIClient ActorType = "API_CLIENT"
+	// Scheduled job
+	ActorTypeScheduledJob ActorType = "SCHEDULED_JOB"
 )
 
-var AllConflictPriority = []ConflictPriority{
-	ConflictPriorityLow,
-	ConflictPriorityMedium,
-	ConflictPriorityHigh,
+var AllActorType = []ActorType{
+	ActorTypeSuperAdmin,
+	ActorTypeSystem,
+	ActorTypeAPIClient,
+	ActorTypeScheduledJob,
 }
 
-func (e ConflictPriority) IsValid() bool {
+func (e ActorType) IsValid() bool {
 	switch e {
-	case ConflictPriorityLow, ConflictPriorityMedium, ConflictPriorityHigh:
+	case ActorTypeSuperAdmin, ActorTypeSystem, ActorTypeAPIClient, ActorTypeScheduledJob:
 		return true
 	}
 	return false
 }
 
-func (e ConflictPriority) String() string {
+func (e ActorType) String() string {
 	return string(e)
 }
 
-func (e *ConflictPriority) UnmarshalGQL(v any) error {
+func (e *ActorType) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = ConflictPriority(str)
+	*e = ActorType(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid ConflictPriority", str)
+		return fmt.Errorf("%s is not a valid ActorType", str)
 	}
 	return nil
 }
 
-func (e ConflictPriority) MarshalGQL(w io.Writer) {
+func (e ActorType) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *ConflictPriority) UnmarshalJSON(b []byte) error {
+func (e *ActorType) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -1743,66 +2424,84 @@ func (e *ConflictPriority) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e ConflictPriority) MarshalJSON() ([]byte, error) {
+func (e ActorType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
 }
 
-// Conflict resolution strategies.
-type ConflictResolution string
+// AdminActivityType enum.
+type AdminActivityType string
 
 const (
-	// Manual resolution required
-	ConflictResolutionManual ConflictResolution = "MANUAL"
-	// Local version wins
-	ConflictResolutionLocalWins ConflictResolution = "LOCAL_WINS"
-	// Remote/server version wins
-	ConflictResolutionRemoteWins ConflictResolution = "REMOTE_WINS"
-	// Attempt to merge changes
-	ConflictResolutionMerge ConflictResolution = "MERGE"
-	// Latest timestamp wins
-	ConflictResolutionLatestWins ConflictResolution = "LATEST_WINS"
+	// User created
+	AdminActivityTypeUserCreated AdminActivityType = "USER_CREATED"
+	// User updated
+	AdminActivityTypeUserUpdated AdminActivityType = "USER_UPDATED"
+	// User deleted
+	AdminActivityTypeUserDeleted AdminActivityType = "USER_DELETED"
+	// User activated
+	AdminActivityTypeUserActivated AdminActivityType = "USER_ACTIVATED"
+	// User deactivated
+	AdminActivityTypeUserDeactivated AdminActivityType = "USER_DEACTIVATED"
+	// Password reset
+	AdminActivityTypePasswordReset AdminActivityType = "PASSWORD_RESET"
+	// Role changed
+	AdminActivityTypeRoleChanged AdminActivityType = "ROLE_CHANGED"
+	// Estate created
+	AdminActivityTypeEstateCreated AdminActivityType = "ESTATE_CREATED"
+	// Division created
+	AdminActivityTypeDivisionCreated AdminActivityType = "DIVISION_CREATED"
+	// Settings changed
+	AdminActivityTypeSettingsChanged AdminActivityType = "SETTINGS_CHANGED"
+	// Login attempt
+	AdminActivityTypeLoginAttempt AdminActivityType = "LOGIN_ATTEMPT"
 )
 
-var AllConflictResolution = []ConflictResolution{
-	ConflictResolutionManual,
-	ConflictResolutionLocalWins,
-	ConflictResolutionRemoteWins,
-	ConflictResolutionMerge,
-	ConflictResolutionLatestWins,
+var AllAdminActivityType = []AdminActivityType{
+	AdminActivityTypeUserCreated,
+	AdminActivityTypeUserUpdated,
+	AdminActivityTypeUserDeleted,
+	AdminActivityTypeUserActivated,
+	AdminActivityTypeUserDeactivated,
+	AdminActivityTypePasswordReset,
+	AdminActivityTypeRoleChanged,
+	AdminActivityTypeEstateCreated,
+	AdminActivityTypeDivisionCreated,
+	AdminActivityTypeSettingsChanged,
+	AdminActivityTypeLoginAttempt,
 }
 
-func (e ConflictResolution) IsValid() bool {
+func (e AdminActivityType) IsValid() bool {
 	switch e {
-	case ConflictResolutionManual, ConflictResolutionLocalWins, ConflictResolutionRemoteWins, ConflictResolutionMerge, ConflictResolutionLatestWins:
+	case AdminActivityTypeUserCreated, AdminActivityTypeUserUpdated, AdminActivityTypeUserDeleted, AdminActivityTypeUserActivated, AdminActivityTypeUserDeactivated, AdminActivityTypePasswordReset, AdminActivityTypeRoleChanged, AdminActivityTypeEstateCreated, AdminActivityTypeDivisionCreated, AdminActivityTypeSettingsChanged, AdminActivityTypeLoginAttempt:
 		return true
 	}
 	return false
 }
 
-func (e ConflictResolution) String() string {
+func (e AdminActivityType) String() string {
 	return string(e)
 }
 
-func (e *ConflictResolution) UnmarshalGQL(v any) error {
+func (e *AdminActivityType) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = ConflictResolution(str)
+	*e = AdminActivityType(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid ConflictResolution", str)
+		return fmt.Errorf("%s is not a valid AdminActivityType", str)
 	}
 	return nil
 }
 
-func (e ConflictResolution) MarshalGQL(w io.Writer) {
+func (e AdminActivityType) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *ConflictResolution) UnmarshalJSON(b []byte) error {
+func (e *AdminActivityType) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -1810,66 +2509,57 @@ func (e *ConflictResolution) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e ConflictResolution) MarshalJSON() ([]byte, error) {
+func (e AdminActivityType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
 }
 
-// Conflict types.
-type ConflictType string
+// AlertSeverity enum.
+type AlertSeverity string
 
 const (
-	// Data mismatch between versions
-	ConflictTypeDataMismatch ConflictType = "DATA_MISMATCH"
-	// Timestamp conflict
-	ConflictTypeTimestamp ConflictType = "TIMESTAMP"
-	// Duplicate record detected
-	ConflictTypeDuplicateRecord ConflictType = "DUPLICATE_RECORD"
-	// Record was deleted remotely
-	ConflictTypeDeletedRecord ConflictType = "DELETED_RECORD"
-	// Permission/access conflict
-	ConflictTypePermission ConflictType = "PERMISSION"
+	AlertSeverityInfo     AlertSeverity = "INFO"
+	AlertSeverityWarning  AlertSeverity = "WARNING"
+	AlertSeverityCritical AlertSeverity = "CRITICAL"
 )
 
-var AllConflictType = []ConflictType{
-	ConflictTypeDataMismatch,
-	ConflictTypeTimestamp,
-	ConflictTypeDuplicateRecord,
-	ConflictTypeDeletedRecord,
-	ConflictTypePermission,
+var AllAlertSeverity = []AlertSeverity{
+	AlertSeverityInfo,
+	AlertSeverityWarning,
+	AlertSeverityCritical,
 }
 
-func (e ConflictType) IsValid() bool {
+func (e AlertSeverity) IsValid() bool {
 	switch e {
-	case ConflictTypeDataMismatch, ConflictTypeTimestamp, ConflictTypeDuplicateRecord, ConflictTypeDeletedRecord, ConflictTypePermission:
+	case AlertSeverityInfo, AlertSeverityWarning, AlertSeverityCritical:
 		return true
 	}
 	return false
 }
 
-func (e ConflictType) String() string {
+func (e AlertSeverity) String() string {
 	return string(e)
 }
 
-func (e *ConflictType) UnmarshalGQL(v any) error {
+func (e *AlertSeverity) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = ConflictType(str)
+	*e = AlertSeverity(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid ConflictType", str)
+		return fmt.Errorf("%s is not a valid AlertSeverity", str)
 	}
 	return nil
 }
 
-func (e ConflictType) MarshalGQL(w io.Writer) {
+func (e AlertSeverity) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *ConflictType) UnmarshalJSON(b []byte) error {
+func (e *AlertSeverity) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -1877,54 +2567,66 @@ func (e *ConflictType) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e ConflictType) MarshalJSON() ([]byte, error) {
+func (e AlertSeverity) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
 }
 
-type GateIntent string
+// AreaManagerActionType enum.
+type AreaManagerActionType string
 
 const (
-	GateIntentEntry GateIntent = "ENTRY"
-	GateIntentExit  GateIntent = "EXIT"
+	// Review company report
+	AreaManagerActionTypeReviewReport AreaManagerActionType = "REVIEW_REPORT"
+	// Approve manager request
+	AreaManagerActionTypeApproveRequest AreaManagerActionType = "APPROVE_REQUEST"
+	// Address compliance issue
+	AreaManagerActionTypeAddressCompliance AreaManagerActionType = "ADDRESS_COMPLIANCE"
+	// Visit site
+	AreaManagerActionTypeSiteVisit AreaManagerActionType = "SITE_VISIT"
+	// Review budget
+	AreaManagerActionTypeReviewBudget AreaManagerActionType = "REVIEW_BUDGET"
 )
 
-var AllGateIntent = []GateIntent{
-	GateIntentEntry,
-	GateIntentExit,
+var AllAreaManagerActionType = []AreaManagerActionType{
+	AreaManagerActionTypeReviewReport,
+	AreaManagerActionTypeApproveRequest,
+	AreaManagerActionTypeAddressCompliance,
+	AreaManagerActionTypeSiteVisit,
+	AreaManagerActionTypeReviewBudget,
 }
 
-func (e GateIntent) IsValid() bool {
+func (e AreaManagerActionType) IsValid() bool {
 	switch e {
-	case GateIntentEntry, GateIntentExit:
+	case AreaManagerActionTypeReviewReport, AreaManagerActionTypeApproveRequest, AreaManagerActionTypeAddressCompliance, AreaManagerActionTypeSiteVisit, AreaManagerActionTypeReviewBudget:
 		return true
 	}
 	return false
 }
 
-func (e GateIntent) String() string {
+func (e AreaManagerActionType) String() string {
 	return string(e)
 }
 
-func (e *GateIntent) UnmarshalGQL(v any) error {
+func (e *AreaManagerActionType) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = GateIntent(str)
+	*e = AreaManagerActionType(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid GateIntent", str)
+		return fmt.Errorf("%s is not a valid AreaManagerActionType", str)
 	}
 	return nil
 }
 
-func (e GateIntent) MarshalGQL(w io.Writer) {
+func (e AreaManagerActionType) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *GateIntent) UnmarshalJSON(b []byte) error {
+func (e *AreaManagerActionType) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -1932,56 +2634,59 @@ func (e *GateIntent) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e GateIntent) MarshalJSON() ([]byte, error) {
+func (e AreaManagerActionType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
 }
 
-type GateStatus string
+// CompanyHealthStatus enum.
+type CompanyHealthStatus string
 
 const (
-	GateStatusPending   GateStatus = "PENDING"
-	GateStatusApproved  GateStatus = "APPROVED"
-	GateStatusCompleted GateStatus = "COMPLETED"
+	CompanyHealthStatusExcellent CompanyHealthStatus = "EXCELLENT"
+	CompanyHealthStatusGood      CompanyHealthStatus = "GOOD"
+	CompanyHealthStatusWarning   CompanyHealthStatus = "WARNING"
+	CompanyHealthStatusCritical  CompanyHealthStatus = "CRITICAL"
 )
 
-var AllGateStatus = []GateStatus{
-	GateStatusPending,
-	GateStatusApproved,
-	GateStatusCompleted,
+var AllCompanyHealthStatus = []CompanyHealthStatus{
+	CompanyHealthStatusExcellent,
+	CompanyHealthStatusGood,
+	CompanyHealthStatusWarning,
+	CompanyHealthStatusCritical,
 }
 
-func (e GateStatus) IsValid() bool {
+func (e CompanyHealthStatus) IsValid() bool {
 	switch e {
-	case GateStatusPending, GateStatusApproved, GateStatusCompleted:
+	case CompanyHealthStatusExcellent, CompanyHealthStatusGood, CompanyHealthStatusWarning, CompanyHealthStatusCritical:
 		return true
 	}
 	return false
 }
 
-func (e GateStatus) String() string {
+func (e CompanyHealthStatus) String() string {
 	return string(e)
 }
 
-func (e *GateStatus) UnmarshalGQL(v any) error {
+func (e *CompanyHealthStatus) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = GateStatus(str)
+	*e = CompanyHealthStatus(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid GateStatus", str)
+		return fmt.Errorf("%s is not a valid CompanyHealthStatus", str)
 	}
 	return nil
 }
 
-func (e GateStatus) MarshalGQL(w io.Writer) {
+func (e CompanyHealthStatus) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *GateStatus) UnmarshalJSON(b []byte) error {
+func (e *CompanyHealthStatus) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -1989,63 +2694,59 @@ func (e *GateStatus) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e GateStatus) MarshalJSON() ([]byte, error) {
+func (e CompanyHealthStatus) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
 }
 
-// GuestLogStatus represents the current state of a guest visit.
-type GuestLogStatus string
+// EstateStatus enum.
+type EstateStatus string
 
 const (
-	// Guest is currently inside the estate
-	GuestLogStatusInside GuestLogStatus = "INSIDE"
-	// Guest has exited the estate
-	GuestLogStatusExited GuestLogStatus = "EXITED"
-	// Guest has overstayed estimated duration
-	GuestLogStatusOverstay GuestLogStatus = "OVERSTAY"
-	// Visit has been cancelled
-	GuestLogStatusCancelled GuestLogStatus = "CANCELLED"
+	EstateStatusOperational EstateStatus = "OPERATIONAL"
+	EstateStatusPartial     EstateStatus = "PARTIAL"
+	EstateStatusOffline     EstateStatus = "OFFLINE"
+	EstateStatusMaintenance EstateStatus = "MAINTENANCE"
 )
 
-var AllGuestLogStatus = []GuestLogStatus{
-	GuestLogStatusInside,
-	GuestLogStatusExited,
-	GuestLogStatusOverstay,
-	GuestLogStatusCancelled,
+var AllEstateStatus = []EstateStatus{
+	EstateStatusOperational,
+	EstateStatusPartial,
+	EstateStatusOffline,
+	EstateStatusMaintenance,
 }
 
-func (e GuestLogStatus) IsValid() bool {
+func (e EstateStatus) IsValid() bool {
 	switch e {
-	case GuestLogStatusInside, GuestLogStatusExited, GuestLogStatusOverstay, GuestLogStatusCancelled:
+	case EstateStatusOperational, EstateStatusPartial, EstateStatusOffline, EstateStatusMaintenance:
 		return true
 	}
 	return false
 }
 
-func (e GuestLogStatus) String() string {
+func (e EstateStatus) String() string {
 	return string(e)
 }
 
-func (e *GuestLogStatus) UnmarshalGQL(v any) error {
+func (e *EstateStatus) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = GuestLogStatus(str)
+	*e = EstateStatus(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid GuestLogStatus", str)
+		return fmt.Errorf("%s is not a valid EstateStatus", str)
 	}
 	return nil
 }
 
-func (e GuestLogStatus) MarshalGQL(w io.Writer) {
+func (e EstateStatus) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *GuestLogStatus) UnmarshalJSON(b []byte) error {
+func (e *EstateStatus) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -2053,65 +2754,7 @@ func (e *GuestLogStatus) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e GuestLogStatus) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
-// Harvest status enum representing approval workflow.
-type HarvestStatus string
-
-const (
-	HarvestStatusPending  HarvestStatus = "PENDING"
-	HarvestStatusApproved HarvestStatus = "APPROVED"
-	HarvestStatusRejected HarvestStatus = "REJECTED"
-)
-
-var AllHarvestStatus = []HarvestStatus{
-	HarvestStatusPending,
-	HarvestStatusApproved,
-	HarvestStatusRejected,
-}
-
-func (e HarvestStatus) IsValid() bool {
-	switch e {
-	case HarvestStatusPending, HarvestStatusApproved, HarvestStatusRejected:
-		return true
-	}
-	return false
-}
-
-func (e HarvestStatus) String() string {
-	return string(e)
-}
-
-func (e *HarvestStatus) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = HarvestStatus(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid HarvestStatus", str)
-	}
-	return nil
-}
-
-func (e HarvestStatus) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *HarvestStatus) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e HarvestStatus) MarshalJSON() ([]byte, error) {
+func (e EstateStatus) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -2183,6 +2826,79 @@ func (e JenisPerawatan) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// LogoutType represents the reason/context for a logout operation.
+type LogoutType string
+
+const (
+	// User manually initiated logout
+	LogoutTypeUserInitiated LogoutType = "USER_INITIATED"
+	// Session expired due to inactivity
+	LogoutTypeSessionTimeout LogoutType = "SESSION_TIMEOUT"
+	// Access token expired
+	LogoutTypeTokenExpired LogoutType = "TOKEN_EXPIRED"
+	// Security violation detected
+	LogoutTypeSecurityViolation LogoutType = "SECURITY_VIOLATION"
+	// Administrator forced logout
+	LogoutTypeAdminForced LogoutType = "ADMIN_FORCED"
+	// Device reported as compromised
+	LogoutTypeDeviceCompromised LogoutType = "DEVICE_COMPROMISED"
+	// Emergency system-wide logout
+	LogoutTypeEmergency LogoutType = "EMERGENCY"
+)
+
+var AllLogoutType = []LogoutType{
+	LogoutTypeUserInitiated,
+	LogoutTypeSessionTimeout,
+	LogoutTypeTokenExpired,
+	LogoutTypeSecurityViolation,
+	LogoutTypeAdminForced,
+	LogoutTypeDeviceCompromised,
+	LogoutTypeEmergency,
+}
+
+func (e LogoutType) IsValid() bool {
+	switch e {
+	case LogoutTypeUserInitiated, LogoutTypeSessionTimeout, LogoutTypeTokenExpired, LogoutTypeSecurityViolation, LogoutTypeAdminForced, LogoutTypeDeviceCompromised, LogoutTypeEmergency:
+		return true
+	}
+	return false
+}
+
+func (e LogoutType) String() string {
+	return string(e)
+}
+
+func (e *LogoutType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = LogoutType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid LogoutType", str)
+	}
+	return nil
+}
+
+func (e LogoutType) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *LogoutType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e LogoutType) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
 // PKS quality classification.
 type PKSKualitas string
 
@@ -2243,57 +2959,57 @@ func (e PKSKualitas) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// PhotoQuality represents photo compression quality.
-type PhotoQuality string
+// PlanType enum.
+type PlanType string
 
 const (
-	// Low quality/high compression
-	PhotoQualityLow PhotoQuality = "LOW"
-	// Medium quality
-	PhotoQualityMedium PhotoQuality = "MEDIUM"
-	// High quality
-	PhotoQualityHigh PhotoQuality = "HIGH"
-	// Ultra high quality/no compression
-	PhotoQualityUltra PhotoQuality = "ULTRA"
+	PlanTypeTrial      PlanType = "TRIAL"
+	PlanTypeBasic      PlanType = "BASIC"
+	PlanTypeStandard   PlanType = "STANDARD"
+	PlanTypePremium    PlanType = "PREMIUM"
+	PlanTypeEnterprise PlanType = "ENTERPRISE"
+	PlanTypeCustom     PlanType = "CUSTOM"
 )
 
-var AllPhotoQuality = []PhotoQuality{
-	PhotoQualityLow,
-	PhotoQualityMedium,
-	PhotoQualityHigh,
-	PhotoQualityUltra,
+var AllPlanType = []PlanType{
+	PlanTypeTrial,
+	PlanTypeBasic,
+	PlanTypeStandard,
+	PlanTypePremium,
+	PlanTypeEnterprise,
+	PlanTypeCustom,
 }
 
-func (e PhotoQuality) IsValid() bool {
+func (e PlanType) IsValid() bool {
 	switch e {
-	case PhotoQualityLow, PhotoQualityMedium, PhotoQualityHigh, PhotoQualityUltra:
+	case PlanTypeTrial, PlanTypeBasic, PlanTypeStandard, PlanTypePremium, PlanTypeEnterprise, PlanTypeCustom:
 		return true
 	}
 	return false
 }
 
-func (e PhotoQuality) String() string {
+func (e PlanType) String() string {
 	return string(e)
 }
 
-func (e *PhotoQuality) UnmarshalGQL(v any) error {
+func (e *PlanType) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = PhotoQuality(str)
+	*e = PlanType(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid PhotoQuality", str)
+		return fmt.Errorf("%s is not a valid PlanType", str)
 	}
 	return nil
 }
 
-func (e PhotoQuality) MarshalGQL(w io.Writer) {
+func (e PlanType) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *PhotoQuality) UnmarshalJSON(b []byte) error {
+func (e *PlanType) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -2301,66 +3017,69 @@ func (e *PhotoQuality) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e PhotoQuality) MarshalJSON() ([]byte, error) {
+func (e PlanType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
 }
 
-// PhotoType represents the purpose/context of a photo.
-type PhotoType string
+// RegionalAlertType enum.
+type RegionalAlertType string
 
 const (
-	// Entry photo
-	PhotoTypeEntry PhotoType = "ENTRY"
-	// Exit photo
-	PhotoTypeExit PhotoType = "EXIT"
-	// Vehicle photo
-	PhotoTypeVehicle PhotoType = "VEHICLE"
-	// Document photo
-	PhotoTypeDocument PhotoType = "DOCUMENT"
-	// General purpose photo
-	PhotoTypeGeneral PhotoType = "GENERAL"
+	// Production below target
+	RegionalAlertTypeProductionBelowTarget RegionalAlertType = "PRODUCTION_BELOW_TARGET"
+	// Quality issue
+	RegionalAlertTypeQualityIssue RegionalAlertType = "QUALITY_ISSUE"
+	// Staff shortage
+	RegionalAlertTypeStaffShortage RegionalAlertType = "STAFF_SHORTAGE"
+	// Equipment issue
+	RegionalAlertTypeEquipmentIssue RegionalAlertType = "EQUIPMENT_ISSUE"
+	// Compliance issue
+	RegionalAlertTypeComplianceIssue RegionalAlertType = "COMPLIANCE_ISSUE"
+	// Security alert
+	RegionalAlertTypeSecurityAlert RegionalAlertType = "SECURITY_ALERT"
 )
 
-var AllPhotoType = []PhotoType{
-	PhotoTypeEntry,
-	PhotoTypeExit,
-	PhotoTypeVehicle,
-	PhotoTypeDocument,
-	PhotoTypeGeneral,
+var AllRegionalAlertType = []RegionalAlertType{
+	RegionalAlertTypeProductionBelowTarget,
+	RegionalAlertTypeQualityIssue,
+	RegionalAlertTypeStaffShortage,
+	RegionalAlertTypeEquipmentIssue,
+	RegionalAlertTypeComplianceIssue,
+	RegionalAlertTypeSecurityAlert,
 }
 
-func (e PhotoType) IsValid() bool {
+func (e RegionalAlertType) IsValid() bool {
 	switch e {
-	case PhotoTypeEntry, PhotoTypeExit, PhotoTypeVehicle, PhotoTypeDocument, PhotoTypeGeneral:
+	case RegionalAlertTypeProductionBelowTarget, RegionalAlertTypeQualityIssue, RegionalAlertTypeStaffShortage, RegionalAlertTypeEquipmentIssue, RegionalAlertTypeComplianceIssue, RegionalAlertTypeSecurityAlert:
 		return true
 	}
 	return false
 }
 
-func (e PhotoType) String() string {
+func (e RegionalAlertType) String() string {
 	return string(e)
 }
 
-func (e *PhotoType) UnmarshalGQL(v any) error {
+func (e *RegionalAlertType) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = PhotoType(str)
+	*e = RegionalAlertType(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid PhotoType", str)
+		return fmt.Errorf("%s is not a valid RegionalAlertType", str)
 	}
 	return nil
 }
 
-func (e PhotoType) MarshalGQL(w io.Writer) {
+func (e RegionalAlertType) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *PhotoType) UnmarshalJSON(b []byte) error {
+func (e *RegionalAlertType) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -2368,60 +3087,57 @@ func (e *PhotoType) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e PhotoType) MarshalJSON() ([]byte, error) {
+func (e RegionalAlertType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
 }
 
-// Platform Type represents the client platform accessing the API.
-type PlatformType string
+// RegistrationSource enum for identifying how a guest log was created.
+type RegistrationSource string
 
 const (
-	// Web browser client
-	PlatformTypeWeb PlatformType = "WEB"
-	// Android mobile client
-	PlatformTypeAndroid PlatformType = "ANDROID"
-	// iOS mobile client
-	PlatformTypeIos PlatformType = "IOS"
+	// Manual entry by Satpam
+	RegistrationSourceManual RegistrationSource = "MANUAL"
+	// Entry via QR code scan
+	RegistrationSourceQRScan RegistrationSource = "QR_SCAN"
 )
 
-var AllPlatformType = []PlatformType{
-	PlatformTypeWeb,
-	PlatformTypeAndroid,
-	PlatformTypeIos,
+var AllRegistrationSource = []RegistrationSource{
+	RegistrationSourceManual,
+	RegistrationSourceQRScan,
 }
 
-func (e PlatformType) IsValid() bool {
+func (e RegistrationSource) IsValid() bool {
 	switch e {
-	case PlatformTypeWeb, PlatformTypeAndroid, PlatformTypeIos:
+	case RegistrationSourceManual, RegistrationSourceQRScan:
 		return true
 	}
 	return false
 }
 
-func (e PlatformType) String() string {
+func (e RegistrationSource) String() string {
 	return string(e)
 }
 
-func (e *PlatformType) UnmarshalGQL(v any) error {
+func (e *RegistrationSource) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = PlatformType(str)
+	*e = RegistrationSource(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid PlatformType", str)
+		return fmt.Errorf("%s is not a valid RegistrationSource", str)
 	}
 	return nil
 }
 
-func (e PlatformType) MarshalGQL(w io.Writer) {
+func (e RegistrationSource) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *PlatformType) UnmarshalJSON(b []byte) error {
+func (e *RegistrationSource) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -2429,66 +3145,59 @@ func (e *PlatformType) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e PlatformType) MarshalJSON() ([]byte, error) {
+func (e RegistrationSource) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
 }
 
-// QRTokenStatus represents the current state of a QR token.
-type QRTokenStatus string
+// ServiceStatus enum.
+type ServiceStatus string
 
 const (
-	// Token is active and can be used
-	QRTokenStatusActive QRTokenStatus = "ACTIVE"
-	// Token has been used and cannot be reused
-	QRTokenStatusUsed QRTokenStatus = "USED"
-	// Token has expired
-	QRTokenStatusExpired QRTokenStatus = "EXPIRED"
-	// Token has been cancelled
-	QRTokenStatusCancelled QRTokenStatus = "CANCELLED"
-	// Token is invalid
-	QRTokenStatusInvalid QRTokenStatus = "INVALID"
+	ServiceStatusOnline   ServiceStatus = "ONLINE"
+	ServiceStatusDegraded ServiceStatus = "DEGRADED"
+	ServiceStatusOffline  ServiceStatus = "OFFLINE"
+	ServiceStatusUnknown  ServiceStatus = "UNKNOWN"
 )
 
-var AllQRTokenStatus = []QRTokenStatus{
-	QRTokenStatusActive,
-	QRTokenStatusUsed,
-	QRTokenStatusExpired,
-	QRTokenStatusCancelled,
-	QRTokenStatusInvalid,
+var AllServiceStatus = []ServiceStatus{
+	ServiceStatusOnline,
+	ServiceStatusDegraded,
+	ServiceStatusOffline,
+	ServiceStatusUnknown,
 }
 
-func (e QRTokenStatus) IsValid() bool {
+func (e ServiceStatus) IsValid() bool {
 	switch e {
-	case QRTokenStatusActive, QRTokenStatusUsed, QRTokenStatusExpired, QRTokenStatusCancelled, QRTokenStatusInvalid:
+	case ServiceStatusOnline, ServiceStatusDegraded, ServiceStatusOffline, ServiceStatusUnknown:
 		return true
 	}
 	return false
 }
 
-func (e QRTokenStatus) String() string {
+func (e ServiceStatus) String() string {
 	return string(e)
 }
 
-func (e *QRTokenStatus) UnmarshalGQL(v any) error {
+func (e *ServiceStatus) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = QRTokenStatus(str)
+	*e = ServiceStatus(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid QRTokenStatus", str)
+		return fmt.Errorf("%s is not a valid ServiceStatus", str)
 	}
 	return nil
 }
 
-func (e QRTokenStatus) MarshalGQL(w io.Writer) {
+func (e ServiceStatus) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *QRTokenStatus) UnmarshalJSON(b []byte) error {
+func (e *ServiceStatus) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -2496,74 +3205,7 @@ func (e *QRTokenStatus) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e QRTokenStatus) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
-// RecordType represents different types of records that can have photos.
-type RecordType string
-
-const (
-	// Guest log record
-	RecordTypeGuestLog RecordType = "GUEST_LOG"
-	// Gate check record
-	RecordTypeGateCheckRecord RecordType = "GATE_CHECK_RECORD"
-	// QR scan record
-	RecordTypeQRScan RecordType = "QR_SCAN"
-	// Security incident record
-	RecordTypeSecurityIncident RecordType = "SECURITY_INCIDENT"
-	// Equipment check record
-	RecordTypeEquipmentCheck RecordType = "EQUIPMENT_CHECK"
-)
-
-var AllRecordType = []RecordType{
-	RecordTypeGuestLog,
-	RecordTypeGateCheckRecord,
-	RecordTypeQRScan,
-	RecordTypeSecurityIncident,
-	RecordTypeEquipmentCheck,
-}
-
-func (e RecordType) IsValid() bool {
-	switch e {
-	case RecordTypeGuestLog, RecordTypeGateCheckRecord, RecordTypeQRScan, RecordTypeSecurityIncident, RecordTypeEquipmentCheck:
-		return true
-	}
-	return false
-}
-
-func (e RecordType) String() string {
-	return string(e)
-}
-
-func (e *RecordType) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = RecordType(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid RecordType", str)
-	}
-	return nil
-}
-
-func (e RecordType) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *RecordType) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e RecordType) MarshalJSON() ([]byte, error) {
+func (e ServiceStatus) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -2629,57 +3271,78 @@ func (e StatusPerawatan) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// Sync operation types.
-type SyncOperation string
+// SystemActivityType enum.
+type SystemActivityType string
 
 const (
-	// Create new record
-	SyncOperationCreate SyncOperation = "CREATE"
-	// Update existing record
-	SyncOperationUpdate SyncOperation = "UPDATE"
-	// Delete record
-	SyncOperationDelete SyncOperation = "DELETE"
-	// Batch operation
-	SyncOperationBatch SyncOperation = "BATCH"
+	// Company created
+	SystemActivityTypeCompanyCreated SystemActivityType = "COMPANY_CREATED"
+	// Company updated
+	SystemActivityTypeCompanyUpdated SystemActivityType = "COMPANY_UPDATED"
+	// Company suspended
+	SystemActivityTypeCompanySuspended SystemActivityType = "COMPANY_SUSPENDED"
+	// Company activated
+	SystemActivityTypeCompanyActivated SystemActivityType = "COMPANY_ACTIVATED"
+	// Admin created
+	SystemActivityTypeAdminCreated SystemActivityType = "ADMIN_CREATED"
+	// Settings changed
+	SystemActivityTypeSystemSettingsChanged SystemActivityType = "SYSTEM_SETTINGS_CHANGED"
+	// Feature toggled
+	SystemActivityTypeFeatureToggled SystemActivityType = "FEATURE_TOGGLED"
+	// Database migration
+	SystemActivityTypeDatabaseMigration SystemActivityType = "DATABASE_MIGRATION"
+	// System restart
+	SystemActivityTypeSystemRestart SystemActivityType = "SYSTEM_RESTART"
+	// Backup created
+	SystemActivityTypeBackupCreated SystemActivityType = "BACKUP_CREATED"
+	// Security event
+	SystemActivityTypeSecurityEvent SystemActivityType = "SECURITY_EVENT"
 )
 
-var AllSyncOperation = []SyncOperation{
-	SyncOperationCreate,
-	SyncOperationUpdate,
-	SyncOperationDelete,
-	SyncOperationBatch,
+var AllSystemActivityType = []SystemActivityType{
+	SystemActivityTypeCompanyCreated,
+	SystemActivityTypeCompanyUpdated,
+	SystemActivityTypeCompanySuspended,
+	SystemActivityTypeCompanyActivated,
+	SystemActivityTypeAdminCreated,
+	SystemActivityTypeSystemSettingsChanged,
+	SystemActivityTypeFeatureToggled,
+	SystemActivityTypeDatabaseMigration,
+	SystemActivityTypeSystemRestart,
+	SystemActivityTypeBackupCreated,
+	SystemActivityTypeSecurityEvent,
 }
 
-func (e SyncOperation) IsValid() bool {
+func (e SystemActivityType) IsValid() bool {
 	switch e {
-	case SyncOperationCreate, SyncOperationUpdate, SyncOperationDelete, SyncOperationBatch:
+	case SystemActivityTypeCompanyCreated, SystemActivityTypeCompanyUpdated, SystemActivityTypeCompanySuspended, SystemActivityTypeCompanyActivated, SystemActivityTypeAdminCreated, SystemActivityTypeSystemSettingsChanged, SystemActivityTypeFeatureToggled, SystemActivityTypeDatabaseMigration, SystemActivityTypeSystemRestart, SystemActivityTypeBackupCreated, SystemActivityTypeSecurityEvent:
 		return true
 	}
 	return false
 }
 
-func (e SyncOperation) String() string {
+func (e SystemActivityType) String() string {
 	return string(e)
 }
 
-func (e *SyncOperation) UnmarshalGQL(v any) error {
+func (e *SystemActivityType) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = SyncOperation(str)
+	*e = SystemActivityType(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid SyncOperation", str)
+		return fmt.Errorf("%s is not a valid SystemActivityType", str)
 	}
 	return nil
 }
 
-func (e SyncOperation) MarshalGQL(w io.Writer) {
+func (e SystemActivityType) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *SyncOperation) UnmarshalJSON(b []byte) error {
+func (e *SystemActivityType) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -2687,63 +3350,75 @@ func (e *SyncOperation) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e SyncOperation) MarshalJSON() ([]byte, error) {
+func (e SystemActivityType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
 }
 
-// Sync priority levels.
-type SyncPriority string
+// SystemAlertType enum.
+type SystemAlertType string
 
 const (
-	// Low priority
-	SyncPriorityLow SyncPriority = "LOW"
-	// Medium priority
-	SyncPriorityMedium SyncPriority = "MEDIUM"
-	// High priority
-	SyncPriorityHigh SyncPriority = "HIGH"
-	// Critical priority
-	SyncPriorityCritical SyncPriority = "CRITICAL"
+	// System error
+	SystemAlertTypeSystemError SystemAlertType = "SYSTEM_ERROR"
+	// High resource usage
+	SystemAlertTypeHighResourceUsage SystemAlertType = "HIGH_RESOURCE_USAGE"
+	// Security issue
+	SystemAlertTypeSecurityIssue SystemAlertType = "SECURITY_ISSUE"
+	// Database issue
+	SystemAlertTypeDatabaseIssue SystemAlertType = "DATABASE_ISSUE"
+	// API issue
+	SystemAlertTypeAPIIssue SystemAlertType = "API_ISSUE"
+	// Storage issue
+	SystemAlertTypeStorageIssue SystemAlertType = "STORAGE_ISSUE"
+	// License issue
+	SystemAlertTypeLicenseIssue SystemAlertType = "LICENSE_ISSUE"
+	// Billing issue
+	SystemAlertTypeBillingIssue SystemAlertType = "BILLING_ISSUE"
 )
 
-var AllSyncPriority = []SyncPriority{
-	SyncPriorityLow,
-	SyncPriorityMedium,
-	SyncPriorityHigh,
-	SyncPriorityCritical,
+var AllSystemAlertType = []SystemAlertType{
+	SystemAlertTypeSystemError,
+	SystemAlertTypeHighResourceUsage,
+	SystemAlertTypeSecurityIssue,
+	SystemAlertTypeDatabaseIssue,
+	SystemAlertTypeAPIIssue,
+	SystemAlertTypeStorageIssue,
+	SystemAlertTypeLicenseIssue,
+	SystemAlertTypeBillingIssue,
 }
 
-func (e SyncPriority) IsValid() bool {
+func (e SystemAlertType) IsValid() bool {
 	switch e {
-	case SyncPriorityLow, SyncPriorityMedium, SyncPriorityHigh, SyncPriorityCritical:
+	case SystemAlertTypeSystemError, SystemAlertTypeHighResourceUsage, SystemAlertTypeSecurityIssue, SystemAlertTypeDatabaseIssue, SystemAlertTypeAPIIssue, SystemAlertTypeStorageIssue, SystemAlertTypeLicenseIssue, SystemAlertTypeBillingIssue:
 		return true
 	}
 	return false
 }
 
-func (e SyncPriority) String() string {
+func (e SystemAlertType) String() string {
 	return string(e)
 }
 
-func (e *SyncPriority) UnmarshalGQL(v any) error {
+func (e *SystemAlertType) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = SyncPriority(str)
+	*e = SystemAlertType(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid SyncPriority", str)
+		return fmt.Errorf("%s is not a valid SystemAlertType", str)
 	}
 	return nil
 }
 
-func (e SyncPriority) MarshalGQL(w io.Writer) {
+func (e SystemAlertType) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *SyncPriority) UnmarshalJSON(b []byte) error {
+func (e *SystemAlertType) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -2751,72 +3426,57 @@ func (e *SyncPriority) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e SyncPriority) MarshalJSON() ([]byte, error) {
+func (e SystemAlertType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
 }
 
-// Sync queue status.
-type SyncQueueStatus string
+// SystemStatus enum.
+type SystemStatus string
 
 const (
-	// Waiting to be processed
-	SyncQueueStatusPending SyncQueueStatus = "PENDING"
-	// Queued for processing
-	SyncQueueStatusQueued SyncQueueStatus = "QUEUED"
-	// Currently being processed
-	SyncQueueStatusProcessing SyncQueueStatus = "PROCESSING"
-	// Successfully completed
-	SyncQueueStatusCompleted SyncQueueStatus = "COMPLETED"
-	// Processing failed
-	SyncQueueStatusFailed SyncQueueStatus = "FAILED"
-	// Cancelled
-	SyncQueueStatusCancelled SyncQueueStatus = "CANCELLED"
-	// Deferred to later
-	SyncQueueStatusDeferred SyncQueueStatus = "DEFERRED"
+	SystemStatusHealthy  SystemStatus = "HEALTHY"
+	SystemStatusDegraded SystemStatus = "DEGRADED"
+	SystemStatusCritical SystemStatus = "CRITICAL"
 )
 
-var AllSyncQueueStatus = []SyncQueueStatus{
-	SyncQueueStatusPending,
-	SyncQueueStatusQueued,
-	SyncQueueStatusProcessing,
-	SyncQueueStatusCompleted,
-	SyncQueueStatusFailed,
-	SyncQueueStatusCancelled,
-	SyncQueueStatusDeferred,
+var AllSystemStatus = []SystemStatus{
+	SystemStatusHealthy,
+	SystemStatusDegraded,
+	SystemStatusCritical,
 }
 
-func (e SyncQueueStatus) IsValid() bool {
+func (e SystemStatus) IsValid() bool {
 	switch e {
-	case SyncQueueStatusPending, SyncQueueStatusQueued, SyncQueueStatusProcessing, SyncQueueStatusCompleted, SyncQueueStatusFailed, SyncQueueStatusCancelled, SyncQueueStatusDeferred:
+	case SystemStatusHealthy, SystemStatusDegraded, SystemStatusCritical:
 		return true
 	}
 	return false
 }
 
-func (e SyncQueueStatus) String() string {
+func (e SystemStatus) String() string {
 	return string(e)
 }
 
-func (e *SyncQueueStatus) UnmarshalGQL(v any) error {
+func (e *SystemStatus) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = SyncQueueStatus(str)
+	*e = SystemStatus(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid SyncQueueStatus", str)
+		return fmt.Errorf("%s is not a valid SystemStatus", str)
 	}
 	return nil
 }
 
-func (e SyncQueueStatus) MarshalGQL(w io.Writer) {
+func (e SystemStatus) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *SyncQueueStatus) UnmarshalJSON(b []byte) error {
+func (e *SystemStatus) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -2824,66 +3484,60 @@ func (e *SyncQueueStatus) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e SyncQueueStatus) MarshalJSON() ([]byte, error) {
+func (e SystemStatus) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
 }
 
-// Sync Status represents the synchronization state of a record.
-type SyncStatus string
+// WeighingQueueType enum.
+type WeighingQueueType string
 
 const (
-	// Waiting to be synchronized
-	SyncStatusPending SyncStatus = "PENDING"
-	// Currently being synchronized
-	SyncStatusInProgress SyncStatus = "IN_PROGRESS"
-	// Successfully synchronized
-	SyncStatusCompleted SyncStatus = "COMPLETED"
-	// Synchronization failed
-	SyncStatusFailed SyncStatus = "FAILED"
-	// Conflict detected during sync
-	SyncStatusConflict SyncStatus = "CONFLICT"
+	// First weighing (entry)
+	WeighingQueueTypeFirstWeighing WeighingQueueType = "FIRST_WEIGHING"
+	// Second weighing (exit)
+	WeighingQueueTypeSecondWeighing WeighingQueueType = "SECOND_WEIGHING"
+	// Reweighing
+	WeighingQueueTypeReweighing WeighingQueueType = "REWEIGHING"
 )
 
-var AllSyncStatus = []SyncStatus{
-	SyncStatusPending,
-	SyncStatusInProgress,
-	SyncStatusCompleted,
-	SyncStatusFailed,
-	SyncStatusConflict,
+var AllWeighingQueueType = []WeighingQueueType{
+	WeighingQueueTypeFirstWeighing,
+	WeighingQueueTypeSecondWeighing,
+	WeighingQueueTypeReweighing,
 }
 
-func (e SyncStatus) IsValid() bool {
+func (e WeighingQueueType) IsValid() bool {
 	switch e {
-	case SyncStatusPending, SyncStatusInProgress, SyncStatusCompleted, SyncStatusFailed, SyncStatusConflict:
+	case WeighingQueueTypeFirstWeighing, WeighingQueueTypeSecondWeighing, WeighingQueueTypeReweighing:
 		return true
 	}
 	return false
 }
 
-func (e SyncStatus) String() string {
+func (e WeighingQueueType) String() string {
 	return string(e)
 }
 
-func (e *SyncStatus) UnmarshalGQL(v any) error {
+func (e *WeighingQueueType) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = SyncStatus(str)
+	*e = WeighingQueueType(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid SyncStatus", str)
+		return fmt.Errorf("%s is not a valid WeighingQueueType", str)
 	}
 	return nil
 }
 
-func (e SyncStatus) MarshalGQL(w io.Writer) {
+func (e WeighingQueueType) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *SyncStatus) UnmarshalJSON(b []byte) error {
+func (e *WeighingQueueType) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -2891,148 +3545,7 @@ func (e *SyncStatus) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e SyncStatus) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
-// User Role defines the hierarchical access levels in the palm oil management system.
-// Each role has specific permissions and responsibilities.
-type UserRole string
-
-const (
-	// Field supervisor responsible for harvest data input
-	UserRoleMandor UserRole = "MANDOR"
-	// Assistant manager who approves/rejects harvest records
-	UserRoleAsisten UserRole = "ASISTEN"
-	// Estate manager with monitoring and reporting access
-	UserRoleManager UserRole = "MANAGER"
-	// Area manager overseeing multiple companies
-	UserRoleAreaManager UserRole = "AREA_MANAGER"
-	// Security personnel managing gate check operations
-	UserRoleSatpam UserRole = "SATPAM"
-	// Company administrator with user management rights
-	UserRoleCompanyAdmin UserRole = "COMPANY_ADMIN"
-	// System administrator with full access
-	UserRoleSuperAdmin UserRole = "SUPER_ADMIN"
-)
-
-var AllUserRole = []UserRole{
-	UserRoleMandor,
-	UserRoleAsisten,
-	UserRoleManager,
-	UserRoleAreaManager,
-	UserRoleSatpam,
-	UserRoleCompanyAdmin,
-	UserRoleSuperAdmin,
-}
-
-func (e UserRole) IsValid() bool {
-	switch e {
-	case UserRoleMandor, UserRoleAsisten, UserRoleManager, UserRoleAreaManager, UserRoleSatpam, UserRoleCompanyAdmin, UserRoleSuperAdmin:
-		return true
-	}
-	return false
-}
-
-func (e UserRole) String() string {
-	return string(e)
-}
-
-func (e *UserRole) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = UserRole(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid UserRole", str)
-	}
-	return nil
-}
-
-func (e UserRole) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *UserRole) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e UserRole) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
-// VehicleType represents different types of vehicles.
-type VehicleType string
-
-const (
-	// Passenger car
-	VehicleTypeCar VehicleType = "CAR"
-	// Commercial truck
-	VehicleTypeTruck VehicleType = "TRUCK"
-	// Motorcycle
-	VehicleTypeMotorbike VehicleType = "MOTORBIKE"
-	// Bus
-	VehicleTypeBus VehicleType = "BUS"
-	// Other vehicle type
-	VehicleTypeOther VehicleType = "OTHER"
-)
-
-var AllVehicleType = []VehicleType{
-	VehicleTypeCar,
-	VehicleTypeTruck,
-	VehicleTypeMotorbike,
-	VehicleTypeBus,
-	VehicleTypeOther,
-}
-
-func (e VehicleType) IsValid() bool {
-	switch e {
-	case VehicleTypeCar, VehicleTypeTruck, VehicleTypeMotorbike, VehicleTypeBus, VehicleTypeOther:
-		return true
-	}
-	return false
-}
-
-func (e VehicleType) String() string {
-	return string(e)
-}
-
-func (e *VehicleType) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = VehicleType(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid VehicleType", str)
-	}
-	return nil
-}
-
-func (e VehicleType) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *VehicleType) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e VehicleType) MarshalJSON() ([]byte, error) {
+func (e WeighingQueueType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

@@ -13,6 +13,8 @@ import 'jwt_storage_service.dart';
 import 'enhanced_batch_sync_service.dart';
 import 'graphql_sync_service.dart';
 import 'gate_check_photo_sync_service.dart';
+import 'harvest_sync_service.dart';
+import '../di/dependency_injection.dart';
 
 /// Background Sync Service for Satpam Gate Check Operations
 /// 
@@ -39,6 +41,7 @@ class BackgroundSyncService {
   late EnhancedBatchSyncService _batchSyncService;
   late GraphQLSyncService _graphqlSyncService;
   late GateCheckPhotoSyncService _photoSyncService;
+  late HarvestSyncService _harvestSyncService;
   
   // Background task configuration
   static const String _syncTaskName = 'agrinova_background_sync';
@@ -109,6 +112,14 @@ class BackgroundSyncService {
     
     _photoSyncService = GateCheckPhotoSyncService();
     await _photoSyncService.initialize();
+
+    // Initialize Harvest Sync (Separated)
+    if (sl.isRegistered<HarvestSyncService>()) {
+      _harvestSyncService = sl<HarvestSyncService>();
+    } else {
+      // Logic for background isolate if not registered yet
+      // For now we assume SL is init
+    }
   }
   
   /// Initialize Workmanager for background task execution
@@ -283,6 +294,15 @@ class BackgroundSyncService {
         _backgroundSyncSuccesses++;
         _lastSuccessfulSync = DateTime.now();
         
+        // Also trigger Harvest Sync (Mandor)
+        try {
+          if (sl.isRegistered<HarvestSyncService>()) {
+             await _harvestSyncService.syncNow();
+          }
+        } catch (e) {
+           _logger.e('Error syncing harvest: $e');
+        }
+
         // Record sync performance metrics
         await _recordSyncMetrics(
           syncType: 'immediate',
@@ -546,6 +566,7 @@ void _backgroundSyncDispatcher() {
       logger.i('Executing background task: $taskName');
       
       // Initialize services for background execution
+      await ServiceLocator.init(); // Ensure DI is ready
       final backgroundSync = BackgroundSyncService();
       await backgroundSync.initialize();
       

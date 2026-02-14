@@ -715,7 +715,7 @@ export const mockCompanyDataService = {
     
     // Get all active Area Managers
     let areaManagers = allUsers.filter(user => 
-      user.role === 'area_manager' && 
+      user.role === 'AREA_MANAGER' && 
       (user.status || 'active') === 'active'
     );
 
@@ -735,7 +735,7 @@ export const mockCompanyDataService = {
     
     const allUsers = await mockAuthService.getAllUsers();
     return allUsers.filter(user =>
-      user.role === 'manager' &&
+      user.role === 'MANAGER' &&
       user.reportingToAreaManagerId === areaManagerId &&
       (user.status || 'active') === 'active'
     );
@@ -751,13 +751,13 @@ export const mockCompanyDataService = {
       throw new Error('User tidak ditemukan');
     }
 
-    if (user.role !== 'manager') {
+    if (user.role !== 'MANAGER') {
       throw new Error('Hanya Manager yang dapat memiliki reporting relationship');
     }
 
     if (reportingToAreaManagerId) {
       const areaManager = allUsers.find(u => u.id === reportingToAreaManagerId);
-      if (!areaManager || areaManager.role !== 'area_manager') {
+      if (!areaManager || areaManager.role !== 'AREA_MANAGER') {
         throw new Error('Area Manager tidak ditemukan atau tidak valid');
       }
 

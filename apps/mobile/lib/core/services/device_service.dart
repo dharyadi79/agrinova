@@ -16,65 +16,58 @@ class DeviceService {
   /// Generate unique device ID for this device
   static Future<String> getDeviceId() async {
     try {
-      String identifier = '';
-      
       if (Platform.isAndroid) {
         final androidInfo = await _deviceInfo.androidInfo;
-        identifier = '${androidInfo.brand}-${androidInfo.device}-${androidInfo.id}';
+        // androidInfo.id is the ANDROID_ID on modern Android
+        return androidInfo.id;
       } else if (Platform.isIOS) {
         final iosInfo = await _deviceInfo.iosInfo;
-        identifier = '${iosInfo.name}-${iosInfo.model}-${iosInfo.identifierForVendor}';
+        // identifierForVendor is the standard persisted ID for iOS apps from same vendor
+        return iosInfo.identifierForVendor ?? 'ios-unknown-id';
       }
       
-      // Generate consistent device ID
-      final bytes = utf8.encode('agrinova-flutter-$identifier');
-      final digest = sha256.convert(bytes);
-      return '${SecurityConstants.deviceIdPrefix}${digest.toString().substring(0, 16)}';
+      return 'unknown-platform-id';
     } catch (e) {
-      // Fallback to random ID with timestamp
+      // Fallback to timestamp if hardware ID fails
       final timestamp = DateTime.now().millisecondsSinceEpoch;
-      return '${SecurityConstants.deviceIdPrefix}fallback-$timestamp';
+      return 'fallback-$timestamp';
     }
   }
 
   /// Generate device fingerprint for security validation
+  /// Format: platform:brand:model:hash (colon-separated, 3+ parts, 32+ chars)
   static Future<String> getDeviceFingerprint() async {
     try {
-      Map<String, dynamic> deviceData = {};
+      String platform = '';
+      String brand = '';
+      String model = '';
+      String hashInput = '';
       
       if (Platform.isAndroid) {
         final androidInfo = await _deviceInfo.androidInfo;
-        deviceData = {
-          'platform': 'flutter-android',
-          'brand': androidInfo.brand,
-          'model': androidInfo.model,
-          'version': androidInfo.version.release,
-          'sdk': androidInfo.version.sdkInt,
-          'hardware': androidInfo.hardware,
-          'device': androidInfo.device,
-          'manufacturer': androidInfo.manufacturer,
-        };
+        platform = 'android';
+        brand = androidInfo.brand;
+        model = androidInfo.model;
+        hashInput = '${androidInfo.device}:${androidInfo.hardware}:${androidInfo.version.sdkInt}:${androidInfo.manufacturer}';
       } else if (Platform.isIOS) {
         final iosInfo = await _deviceInfo.iosInfo;
-        deviceData = {
-          'platform': 'flutter-ios',
-          'name': iosInfo.name,
-          'model': iosInfo.model,
-          'version': iosInfo.systemVersion,
-          'utsname': iosInfo.utsname.machine,
-          'identifierForVendor': iosInfo.identifierForVendor,
-        };
+        platform = 'ios';
+        brand = 'apple';
+        model = iosInfo.model;
+        hashInput = '${iosInfo.utsname.machine}:${iosInfo.systemVersion}:${iosInfo.identifierForVendor ?? 'unknown'}';
       }
 
-      // Create fingerprint hash
-      final jsonString = jsonEncode(deviceData);
-      final bytes = utf8.encode('agrinova-flutter-fp-$jsonString');
+      // Create hash component (16 chars from SHA256)
+      final bytes = utf8.encode('agrinova:$hashInput');
       final digest = sha256.convert(bytes);
-      return '${SecurityConstants.deviceFingerprintPrefix}${digest.toString().substring(0, 24)}';
+      final hashPart = digest.toString().substring(0, 16);
+      
+      // Format: platform:brand:model:hash (colon-separated, 4 parts, 32+ chars)
+      return '$platform:$brand:$model:$hashPart';
     } catch (e) {
-      // Fallback fingerprint
+      // Fallback fingerprint with valid format
       final timestamp = DateTime.now().millisecondsSinceEpoch;
-      return '${SecurityConstants.deviceFingerprintPrefix}fallback-$timestamp';
+      return 'flutter:fallback:device:${timestamp.toString().substring(0, 13)}';
     }
   }
 

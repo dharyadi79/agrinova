@@ -3,18 +3,18 @@ package models
 import (
 	"time"
 
-	"agrinovagraphql/server/internal/graphql/generated"
+	"agrinovagraphql/server/internal/graphql/domain/mandor"
 )
 
 // Import domain-specific entities (no re-export)
-type HarvestRecord = generated.HarvestRecord
-type HarvestStatus = generated.HarvestStatus
+type HarvestRecord = mandor.HarvestRecord
+type HarvestStatus = mandor.HarvestStatus
 
 // HarvestStatus constants
 const (
-	HarvestPending  = generated.HarvestStatusPending
-	HarvestApproved = generated.HarvestStatusApproved
-	HarvestRejected = generated.HarvestStatusRejected
+	HarvestPending  = mandor.HarvestStatusPending
+	HarvestApproved = mandor.HarvestStatusApproved
+	HarvestRejected = mandor.HarvestStatusRejected
 )
 
 // CreateHarvestRecordRequest represents the input for creating a harvest record
@@ -49,16 +49,19 @@ type RejectHarvestRequest struct {
 
 // HarvestFilters contains common filters for querying harvest records
 type HarvestFilters struct {
-	MandorID  *string        `json:"mandor_id,omitempty"`
-	BlockID   *string        `json:"block_id,omitempty"`
-	Status    *HarvestStatus `json:"status,omitempty"`
-	DateFrom  *time.Time     `json:"date_from,omitempty"`
-	DateTo    *time.Time     `json:"date_to,omitempty"`
-	Search    *string        `json:"search,omitempty"`
-	Limit     *int           `json:"limit,omitempty"`
-	Offset    *int           `json:"offset,omitempty"`
-	OrderBy   *string        `json:"order_by,omitempty"`
-	OrderDir  *string        `json:"order_dir,omitempty"`
+	MandorID    *string        `json:"mandor_id,omitempty"`
+	BlockID     *string        `json:"block_id,omitempty"`
+	DivisionIDs []string       `json:"division_ids,omitempty"`
+	EstateIDs   []string       `json:"estate_ids,omitempty"`
+	CompanyIDs  []string       `json:"company_ids,omitempty"`
+	Status      *HarvestStatus `json:"status,omitempty"`
+	DateFrom    *time.Time     `json:"date_from,omitempty"`
+	DateTo      *time.Time     `json:"date_to,omitempty"`
+	Search      *string        `json:"search,omitempty"`
+	Limit       *int           `json:"limit,omitempty"`
+	Offset      *int           `json:"offset,omitempty"`
+	OrderBy     *string        `json:"order_by,omitempty"`
+	OrderDir    *string        `json:"order_dir,omitempty"`
 }
 
 // Validation helpers and constants

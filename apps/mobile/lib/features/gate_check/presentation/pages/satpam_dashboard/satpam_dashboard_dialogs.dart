@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -7,12 +8,17 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:printing/printing.dart';
-// import 'package:pdf/pdf.dart';
-// import 'package:pdf/widgets.dart' as pw;
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:agrinova_mobile/features/gate_check/presentation/pages/satpam_dashboard/satpam_dashboard_helpers.dart';
+import 'package:agrinova_mobile/core/services/bluetooth_printer_service.dart';
+import 'package:agrinova_mobile/core/services/pos_settings_service.dart';
+import 'package:flutter_bluetooth_serial/flutter_bluetooth_serial.dart';
+import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
+import 'package:logger/logger.dart'; // import logger
 
-import '../../../../../core/services/pos_settings_service.dart';
 import '../../../../../core/services/graphql_sync_service.dart';
 import '../../../data/models/gate_check_models.dart';
 import 'satpam_dashboard_helpers.dart';
@@ -154,21 +160,23 @@ class SatpamDashboardDialogs {
                       ),
                     ),
                     
-                    // Copy data button
+                    // Print data button
                     ElevatedButton.icon(
                       onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: qrData));
-                        if (context.mounted) {
-                          SatpamDashboardHelpers.showSnackBar(
-                            context,
-                            'Data QR disalin ke clipboard',
-                          );
-                        }
+                        await _printQRCodeFromDetails(
+                          context, 
+                          qrData, 
+                          guestName, 
+                          vehiclePlate, 
+                          purpose, 
+                          generationIntent,
+                          metadata
+                        );
                       },
-                      icon: const Icon(Icons.copy, size: 16),
-                      label: const Text('Salin'),
+                      icon: const Icon(Icons.print, size: 16),
+                      label: const Text('Cetak'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.orange,
+                        backgroundColor: Colors.indigo,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       ),
@@ -225,171 +233,333 @@ class SatpamDashboardDialogs {
     }
   }
 
-  /// Show sync status dialog with comprehensive information
+  /// Show sync status dialog with simplified modern design
   static void showSyncDialog({
     required BuildContext context,
     required Map<String, dynamic> repositoryStats,
     required Future<void> Function() onManualSync,
     required Future<void> Function() onDatabaseHealth,
   }) {
+    // Calculate stats
+    final totalGuest = (repositoryStats['total_gate_guest_logs'] as int?) ?? 0;
+    final totalEmployee = (repositoryStats['total_employee_logs'] as int?) ?? 0;
+    final totalRecords = totalGuest + totalEmployee;
+    final pendingSync = (repositoryStats['pending_sync'] as int?) ?? 0;
+    final syncedRecords = totalRecords - pendingSync;
+    final isOnline = repositoryStats['is_online'] == true;
+    final isSyncing = repositoryStats['is_syncing'] == true;
+    final lastSync = repositoryStats['last_sync'] as DateTime?;
+    
+    // Colors
+    const darkBg = Color(0xFF1F2937);
+    const cardBg = Color(0xFF374151);
+    const neonPurple = Color(0xFF8B5CF6);
+    const neonGreen = Color(0xFF10B981);
+    const neonOrange = Color(0xFFF59E0B);
+    const neonBlue = Color(0xFF3B82F6);
+    
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.sync, color: Colors.blue),
-              SizedBox(width: 8),
-              Text('Status Sinkronisasi'),
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        child: Container(
+          width: 340,
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: darkBg,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: Colors.white.withOpacity(0.1),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: neonPurple.withOpacity(0.2),
+                blurRadius: 30,
+                spreadRadius: -5,
+              ),
             ],
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Header
+              Row(
                 children: [
-                  // Service Status Section
-                  SatpamDashboardHelpers.buildSectionHeader(
-                    'Status Layanan', 
-                    Icons.settings_applications, 
-                    Colors.blue,
-                  ),
-                  ..._buildServiceStatusRows(repositoryStats),
-                  const SizedBox(height: 16),
-                  
-                  // Database Statistics Section
-                  SatpamDashboardHelpers.buildSectionHeader(
-                    'Statistik Database', 
-                    Icons.storage, 
-                    Colors.green,
-                  ),
-                  _buildSyncStatusRow(
-                    'Total Log Tamu', 
-                    '${repositoryStats['total_guest_logs'] ?? 0}',
-                    Icons.people, 
-                    Colors.blue,
-                  ),
-                  _buildSyncStatusRow(
-                    'Log Hari Ini', 
-                    '${repositoryStats['today_guest_logs'] ?? 0}',
-                    Icons.today, 
-                    Colors.green,
-                  ),
-                  _buildSyncStatusRow(
-                    'Total Log Akses', 
-                    '${repositoryStats['total_access_logs'] ?? 0}',
-                    Icons.security, 
-                    Colors.orange,
-                  ),
-                  _buildSyncStatusRow(
-                    'Ukuran Database', 
-                    '${repositoryStats['database_storage']?['size_mb'] ?? '0.00'} MB',
-                    Icons.storage, 
-                    Colors.indigo,
-                  ),
-                  _buildSyncStatusRow(
-                    'Status Database',
-                    '${repositoryStats['database_storage']?['health_status'] ?? 'unknown'}',
-                    Icons.health_and_safety,
-                    _getHealthStatusColor(repositoryStats['database_storage']?['health_status']),
-                  ),
-                  const SizedBox(height: 16),
-                  
-                  // Sync & Storage Section
-                  SatpamDashboardHelpers.buildSectionHeader(
-                    'Sinkronisasi & Penyimpanan', 
-                    Icons.sync, 
-                    Colors.purple,
-                  ),
-                  _buildSyncStatusRow(
-                    'Data Pending', 
-                    '${repositoryStats['pending_sync'] ?? 0} records',
-                    Icons.pending_actions, 
-                    Colors.orange,
-                  ),
-                  _buildSyncStatusRow(
-                    'Status Koneksi',
-                    repositoryStats['is_online'] == true ? 'Online' : 'Offline',
-                    repositoryStats['is_online'] == true ? Icons.wifi : Icons.wifi_off,
-                    repositoryStats['is_online'] == true ? Colors.green : Colors.red,
-                  ),
-                  _buildSyncStatusRow(
-                    'Penyimpanan Foto', 
-                    '${repositoryStats['photo_storage']?['total_size_mb'] ?? '0'} MB (${repositoryStats['photo_storage']?['total_files'] ?? 0} file)',
-                    Icons.photo_library, 
-                    Colors.purple,
-                  ),
-                  if (repositoryStats['last_sync'] != null)
-                    _buildSyncStatusRow(
-                      'Sync Terakhir',
-                      _formatLastSyncTime(repositoryStats['last_sync']),
-                      Icons.history, 
-                      Colors.grey,
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: neonPurple.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(14),
                     ),
-                  
-                  // Error Information (if any)
-                  if (repositoryStats['error_message'] != null) ...[
-                    const SizedBox(height: 16),
-                    SatpamDashboardHelpers.buildSectionHeader(
-                      'Informasi Error', 
-                      Icons.error, 
-                      Colors.red,
-                    ),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.red.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.red.withOpacity(0.3)),
-                      ),
-                      child: Text(
-                        repositoryStats['error_message'],
-                        style: TextStyle(color: Colors.red[700], fontSize: 12),
+                    child: const Icon(Icons.sync_rounded, color: neonPurple, size: 24),
+                  ),
+                  const SizedBox(width: 16),
+                  const Expanded(
+                    child: Text(
+                      'Status Sync',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ],
+                  ),
+                  // Connection status indicator
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: (isOnline ? neonGreen : Colors.red).withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: (isOnline ? neonGreen : Colors.red).withOpacity(0.3),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          isOnline ? Icons.wifi_rounded : Icons.wifi_off_rounded,
+                          color: isOnline ? neonGreen : Colors.red,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          isOnline ? 'Online' : 'Offline',
+                          style: TextStyle(
+                            color: isOnline ? neonGreen : Colors.red,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Tutup'),
-            ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(context);
-                    await onDatabaseHealth();
-                  },
-                  icon: const Icon(Icons.health_and_safety),
-                  label: const Text('Diagnostik DB'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    foregroundColor: Colors.white,
+              
+              const SizedBox(height: 28),
+              
+              // Stats Grid - 3 cards in a row
+              Row(
+                children: [
+                  _buildMiniStatCard(
+                    label: 'Total',
+                    value: totalRecords.toString(),
+                    icon: Icons.storage_rounded,
+                    color: neonBlue,
+                  ),
+                  const SizedBox(width: 12),
+                  _buildMiniStatCard(
+                    label: 'Synced',
+                    value: syncedRecords.toString(),
+                    icon: Icons.cloud_done_rounded,
+                    color: neonGreen,
+                  ),
+                  const SizedBox(width: 12),
+                  _buildMiniStatCard(
+                    label: 'Pending',
+                    value: pendingSync.toString(),
+                    icon: Icons.cloud_upload_rounded,
+                    color: pendingSync > 0 ? neonOrange : neonGreen,
+                  ),
+                ],
+              ),
+              
+              const SizedBox(height: 20),
+              
+              // Last sync info
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: cardBg.withOpacity(0.5),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: Colors.white.withOpacity(0.05),
                   ),
                 ),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(
-                  onPressed: repositoryStats['is_syncing'] == true ? null : () async {
-                    Navigator.pop(context);
-                    await onManualSync();
-                  },
-                  icon: repositoryStats['is_syncing'] == true 
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.sync),
-                  label: Text(repositoryStats['is_syncing'] == true ? 'Menyinkronkan...' : 'Sinkronkan'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.blue,
-                    foregroundColor: Colors.white,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.history_rounded,
+                      color: Colors.white.withOpacity(0.6),
+                      size: 20,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Sync Terakhir',
+                            style: TextStyle(
+                              color: Colors.white.withOpacity(0.6),
+                              fontSize: 12,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _formatLastSyncTime(lastSync),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    // Database size
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'Database',
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.6),
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${repositoryStats['database_storage']?['size_mb'] ?? '0.00'} MB',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              
+              // Error message if any
+              if (repositoryStats['error_message'] != null) ...[
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.red.withOpacity(0.3)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.error_outline_rounded, color: Colors.red, size: 18),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          repositoryStats['error_message'].toString(),
+                          style: const TextStyle(color: Colors.red, fontSize: 12),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
+              
+              const SizedBox(height: 24),
+              
+              // Action buttons
+              Row(
+                children: [
+                  Expanded(
+                    child: TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white.withOpacity(0.7),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text('Tutup'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: ElevatedButton(
+                      onPressed: isSyncing ? null : () async {
+                        Navigator.pop(context);
+                        await onManualSync();
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: neonPurple,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        elevation: 0,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (isSyncing)
+                            const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                valueColor: AlwaysStoppedAnimation(Colors.white),
+                              ),
+                            )
+                          else
+                            const Icon(Icons.sync_rounded, size: 18),
+                          const SizedBox(width: 8),
+                          Text(isSyncing ? 'Syncing...' : 'Sync Now'),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Build mini stat card for sync dialog
+  static Widget _buildMiniStatCard({
+    required String label,
+    required String value,
+    required IconData icon,
+    required Color color,
+  }) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: color.withOpacity(0.2),
+          ),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(height: 8),
+            Text(
+              value,
+              style: TextStyle(
+                color: color,
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                color: Colors.white.withOpacity(0.7),
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ],
         ),
@@ -397,11 +567,48 @@ class SatpamDashboardDialogs {
     );
   }
 
-  /// Show POS settings dialog
-  static void showPOSSettingsDialog(BuildContext context) {
+  /// Format last sync time (overloaded for DateTime)
+  static String _formatLastSyncTime(DateTime? lastSyncTime) {
+    if (lastSyncTime == null) return 'Belum pernah sync';
+    final Duration diff = DateTime.now().difference(lastSyncTime);
+    if (diff.inSeconds < 60) return 'Baru saja';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
+    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+    return '${diff.inDays} hari lalu';
+  }
+
+  /// Show gate info dialog with actual POS settings
+  static void showPOSSettingsDialog(BuildContext context) async {
+    final settings = await POSSettingsService.getSettings();
+    if (!context.mounted) return;
     showDialog(
       context: context,
-      builder: (context) => const _POSSettingsDialog(),
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.location_on, color: Colors.blue),
+            SizedBox(width: 8),
+            Text('Informasi Gerbang'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Gate ID: ${settings.posNumber}'),
+            const SizedBox(height: 8),
+            Text('Nama: ${settings.posName}'),
+            const SizedBox(height: 8),
+            const Text('Status: Aktif'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -535,8 +742,8 @@ class SatpamDashboardDialogs {
                         _buildInfoRow('Jenis Kendaraan', formData.vehicleType ?? 'N/A'),
                         if (formData.loadType.isNotEmpty)
                           _buildInfoRow('Jenis Muatan', formData.loadType),
-                        if (formData.loadVolume > 0)
-                          _buildInfoRow('Volume Muatan', '${formData.loadVolume.toStringAsFixed(1)} Kg'),
+                        if (formData.loadVolume.isNotEmpty)
+                          _buildInfoRow('Volume Muatan', formData.loadVolume),
                       ],
                     ),
                   ),
@@ -560,7 +767,7 @@ class SatpamDashboardDialogs {
             ),
           ),
           ElevatedButton.icon(
-            onPressed: () => _printQRCode(context, qrData, formData),
+            onPressed: () => _printQRCode(context, qrData, formData, generationIntent),
             icon: const Icon(Icons.print),
             label: const Text('Cetak'),
             style: ElevatedButton.styleFrom(
@@ -755,21 +962,6 @@ class SatpamDashboardDialogs {
     }
   }
 
-  /// Format last sync time
-  static String _formatLastSyncTime(String? lastSyncTime) {
-    if (lastSyncTime == null) return 'Belum pernah';
-    try {
-      final DateTime syncTime = DateTime.parse(lastSyncTime);
-      final Duration diff = DateTime.now().difference(syncTime);
-      if (diff.inMinutes < 1) return 'Baru saja';
-      if (diff.inHours < 1) return '${diff.inMinutes} menit lalu';
-      if (diff.inDays < 1) return '${diff.inHours} jam lalu';
-      return '${diff.inDays} hari lalu';
-    } catch (e) {
-      return 'Tidak diketahui';
-    }
-  }
-
   /// Build info row for QR dialog
   static Widget _buildInfoRow(String label, String value) {
     return Padding(
@@ -821,14 +1013,11 @@ class SatpamDashboardDialogs {
   }
 
   /// Print QR Code as PDF (Alternative implementation without PDF dependency)
-  static Future<void> _printQRCode(BuildContext context, String qrData, GateCheckFormData formData) async {
+  static Future<void> _printQRCode(BuildContext context, String qrData, GateCheckFormData formData, String? generationIntent) async {
     try {
-      // Show alternative printing options
-      _showPrintAlternatives(context, qrData, formData);
-      return;
+
       
-      // Original PDF implementation commented out due to dependency conflicts
-      /*
+
       // Create PDF document
       final pdf = pw.Document();
 
@@ -845,108 +1034,33 @@ class SatpamDashboardDialogs {
 
       pdf.addPage(
         pw.Page(
-          pageFormat: PdfPageFormat.a4,
+          pageFormat: PdfPageFormat.roll80,
           build: (pw.Context context) {
             return pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.center,
               children: [
-                // Header
-                pw.Container(
-                  alignment: pw.Alignment.center,
-                  margin: const pw.EdgeInsets.only(bottom: 20),
-                  child: pw.Column(
-                    children: [
-                      pw.Text(
-                        'QR CODE AKSES TAMU',
-                        style: pw.TextStyle(
-                          fontSize: 24,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
-                      pw.SizedBox(height: 8),
-                      pw.Text(
-                        companyName != null ? '$companyName Management' : 'Agrinova Palm Oil Management',
-                        style: pw.TextStyle(
-                          fontSize: 16,
-                          color: PdfColors.grey700,
-                        ),
-                      ),
-                    ],
-                  ),
+                pw.Text(
+                  'AGRINOVA',
+                  style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 14),
                 ),
-
-                // QR Code
-                pw.Container(
-                  alignment: pw.Alignment.center,
-                  margin: const pw.EdgeInsets.symmetric(vertical: 20),
-                  padding: const pw.EdgeInsets.all(20),
-                  decoration: pw.BoxDecoration(
-                    border: pw.Border.all(color: PdfColors.grey300, width: 2),
-                    borderRadius: pw.BorderRadius.circular(12),
-                  ),
-                  child: pw.Image(
-                    pw.MemoryImage(qrPngBytes),
-                    width: 200,
-                    height: 200,
-                  ),
+                pw.Text(
+                  'Gate Pass',
+                  style: const pw.TextStyle(fontSize: 10),
                 ),
-
-                // Guest Information
-                pw.Container(
-                  margin: const pw.EdgeInsets.only(top: 20),
-                  padding: const pw.EdgeInsets.all(20),
-                  decoration: pw.BoxDecoration(
-                    border: pw.Border.all(color: PdfColors.grey300),
-                    borderRadius: pw.BorderRadius.circular(8),
-                  ),
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(
-                        'INFORMASI TAMU',
-                        style: pw.TextStyle(
-                          fontSize: 16,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
-                      pw.SizedBox(height: 12),
-                      _buildPdfInfoRow('Nama', formData.guestName ?? formData.driverName ?? 'N/A'),
-                      _buildPdfInfoRow('Perusahaan', formData.guestCompany ?? 'N/A'),
-                      _buildPdfInfoRow('No. Plat Kendaraan', formData.vehiclePlate ?? 'N/A'),
-                      _buildPdfInfoRow('Tujuan', formData.purposeOfVisit ?? formData.destination ?? 'N/A'),
-                      _buildPdfInfoRow('Jenis Kendaraan', formData.vehicleType ?? 'N/A'),
-                      if (formData.loadType.isNotEmpty)
-                        _buildPdfInfoRow('Jenis Muatan', formData.loadType),
-                      if (formData.loadVolume > 0)
-                        _buildPdfInfoRow('Volume Muatan', '${formData.loadVolume.toStringAsFixed(1)} Kg'),
-                    ],
-                  ),
+                pw.Divider(),
+                pw.Image(
+                  pw.MemoryImage(qrPngBytes),
+                  width: 150,
+                  height: 150,
                 ),
-
-                pw.Spacer(),
-
-                // Footer
-                pw.Container(
-                  alignment: pw.Alignment.center,
-                  child: pw.Column(
-                    children: [
-                      pw.Text(
-                        'QR Code ini valid untuk masuk dan keluar hari ini',
-                        style: pw.TextStyle(
-                          fontSize: 12,
-                          color: PdfColors.grey600,
-                        ),
-                      ),
-                      pw.SizedBox(height: 8),
-                      pw.Text(
-                        'Dicetak pada: ${DateTime.now().toString().split('.')[0]}',
-                        style: pw.TextStyle(
-                          fontSize: 10,
-                          color: PdfColors.grey500,
-                        ),
-                      ),
-                    ],
-                  ),
+                pw.SizedBox(height: 10),
+                _buildPdfInfoRow('Nama', formData.guestName ?? formData.driverName ?? 'N/A'),
+                _buildPdfInfoRow('Plat', formData.vehiclePlate ?? 'N/A'),
+                _buildPdfInfoRow('Tujuan', formData.purposeOfVisit ?? formData.destination ?? 'N/A'),
+                pw.Divider(),
+                pw.Text(
+                  DateTime.now().toString().substring(0, 16),
+                  style: const pw.TextStyle(fontSize: 8),
                 ),
               ],
             );
@@ -954,17 +1068,25 @@ class SatpamDashboardDialogs {
         ),
       );
 
-      // Print or save PDF
-      await Printing.layoutPdf(
-        onLayout: (PdfPageFormat format) async => pdf.save(),
-        name: 'QR_Code_Tamu_${formData.vehiclePlate ?? 'Guest'}_${DateTime.now().millisecondsSinceEpoch}',
-      );
 
-      SatpamDashboardHelpers.showSnackBar(
-        context,
-        'QR Code siap untuk dicetak',
-      );
-      */
+
+      // Extract data for printing if needed
+      final vehiclePlate = formData.vehiclePlate ?? 'N/A';
+
+      // Use system print dialog (simplified after multi-POS removal)
+      if (context.mounted) {
+        await Printing.layoutPdf(
+          onLayout: (PdfPageFormat format) async => pdf.save(),
+          name: 'QR_Code_Tamu_${vehiclePlate}_${DateTime.now().millisecondsSinceEpoch}',
+        );
+        if (context.mounted) {
+          SatpamDashboardHelpers.showSnackBar(
+            context,
+            'QR Code siap untuk dicetak',
+          );
+        }
+      }
+
     } catch (e) {
       SatpamDashboardHelpers.showSnackBar(
         context,
@@ -1049,11 +1171,97 @@ class SatpamDashboardDialogs {
     );
   }
 
-  /// Build info row for PDF (commented out due to dependency conflicts)
-  /*
+  /// Print QR Code from details (for generated dialog)
+  static Future<void> _printQRCodeFromDetails(
+    BuildContext context, 
+    String qrData, 
+    String guestName, 
+    String vehiclePlate,
+    String purpose,
+    String generationIntent,
+    Map<String, dynamic>? metadata,
+  ) async {
+    try {
+      // Create PDF document
+      final pdf = pw.Document();
+
+      // Generate QR code image for PDF
+      final qrImage = await QrPainter(
+        data: qrData,
+        version: QrVersions.auto,
+        errorCorrectionLevel: QrErrorCorrectLevel.M,
+        gapless: false,
+      ).toImage(300);
+
+      final qrImageData = await qrImage.toByteData(format: ui.ImageByteFormat.png);
+      final qrPngBytes = qrImageData!.buffer.asUint8List();
+
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.roll80,
+          build: (pw.Context context) {
+            return pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.center,
+              children: [
+                pw.Text(
+                  'AGRINOVA',
+                  style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 14),
+                ),
+                pw.Text(
+                  'Gate Pass System',
+                  style: const pw.TextStyle(fontSize: 10),
+                ),
+                pw.Divider(),
+                pw.Text(
+                  generationIntent == 'ENTRY' ? 'MASUK' : 'KELUAR',
+                  style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 16),
+                ),
+                pw.SizedBox(height: 10),
+                pw.Image(
+                  pw.MemoryImage(qrPngBytes),
+                  width: 150,
+                  height: 150,
+                ),
+                pw.SizedBox(height: 10),
+                _buildPdfInfoRow('Nama', guestName),
+                _buildPdfInfoRow('Plat', vehiclePlate),
+                _buildPdfInfoRow('Tujuan', purpose),
+                if (metadata?['expires_at'] != null)
+                  _buildPdfInfoRow('Exp', DateTime.parse(metadata!['expires_at']).toString().substring(0, 16)),
+                pw.Divider(),
+                pw.Text(
+                  DateTime.now().toString().substring(0, 16),
+                  style: const pw.TextStyle(fontSize: 8),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+
+
+      // Use system print dialog (simplified after multi-POS removal)
+      if (context.mounted) {
+        await Printing.layoutPdf(
+          onLayout: (PdfPageFormat format) async => pdf.save(),
+          name: 'GatePass_${vehiclePlate}_${DateTime.now().millisecondsSinceEpoch}',
+        );
+      }
+
+    } catch (e) {
+      if (context.mounted) {
+        SatpamDashboardHelpers.showSnackBar(
+          context,
+          'Error mencetak: $e',
+          isError: true,
+        );
+      }
+    }
+  }
+
   static pw.Widget _buildPdfInfoRow(String label, String value) {
     return pw.Container(
-      margin: const pw.EdgeInsets.only(bottom: 6),
+      margin: const pw.EdgeInsets.only(bottom: 4),
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
@@ -1061,197 +1269,75 @@ class SatpamDashboardDialogs {
             '$label:',
             style: pw.TextStyle(
               fontWeight: pw.FontWeight.bold,
-              fontSize: 12,
+              fontSize: 10,
             ),
           ),
           pw.Expanded(
             child: pw.Text(
               value,
               textAlign: pw.TextAlign.right,
-              style: const pw.TextStyle(fontSize: 12),
+              style: const pw.TextStyle(fontSize: 10),
             ),
           ),
         ],
       ),
     );
   }
-  */
-}
-
-/// POS Settings Dialog Widget
-class _POSSettingsDialog extends StatefulWidget {
-  const _POSSettingsDialog();
-
-  @override
-  State<_POSSettingsDialog> createState() => _POSSettingsDialogState();
-}
-
-class _POSSettingsDialogState extends State<_POSSettingsDialog> {
-  final TextEditingController _posNumberController = TextEditingController();
-  final TextEditingController _posNameController = TextEditingController();
-  bool _isLoading = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<POSSettings>(
-      future: POSSettingsService.getSettings(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const AlertDialog(
-            title: Row(
+  /// Show dialog to select Entry or Exit for employee scan
+  static Future<String?> showEmployeeActionDialog(BuildContext context, String employeeName) async {
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Pilih Jenis Akses'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Karyawan: $employeeName', style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            const Text('Silakan pilih akses untuk scan ini:'),
+            const SizedBox(height: 24),
+            Row(
               children: [
-                SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-                SizedBox(width: 12),
-                Text('Memuat Pengaturan POS...'),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => Navigator.pop(context, 'ENTRY'),
+                    icon: const Icon(Icons.login),
+                    label: const Text('MASUK'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => Navigator.pop(context, 'EXIT'),
+                    icon: const Icon(Icons.logout),
+                    label: const Text('KELUAR'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.blue,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
               ],
             ),
-            content: SizedBox(height: 100),
-          );
-        }
-        
-        final currentSettings = snapshot.data ?? POSSettings(
-          posNumber: 'GATE-01',
-          posName: 'Gerbang Utama',
-          gateId: 'GATE-01',
-          enabled: true,
-        );
-        
-        // Set controller values
-        if (_posNumberController.text.isEmpty) {
-          _posNumberController.text = currentSettings.posNumber;
-          _posNameController.text = currentSettings.posName;
-        }
-        
-        return AlertDialog(
-          title: Row(
-            children: [
-              Icon(Icons.location_on, color: Colors.indigo[600]),
-              const SizedBox(width: 8),
-              const Text('Pengaturan POS'),
-            ],
-          ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Current POS info card
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.indigo[50],
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.indigo[200]!),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.info, color: Colors.indigo, size: 20),
-                            SizedBox(width: 8),
-                            Text(
-                              'Informasi POS Saat Ini',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: Colors.indigo,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text('Nomor POS: ${currentSettings.posNumber}'),
-                        Text('Nama: ${currentSettings.posName}'),
-                        Text('Gate ID: ${currentSettings.gateId}'),
-                        Text('Status: ${currentSettings.enabled ? 'Aktif' : 'Tidak Aktif'}'),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  
-                  // Form fields
-                  TextField(
-                    controller: _posNumberController,
-                    decoration: const InputDecoration(
-                      labelText: 'Nomor POS',
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.numbers),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  
-                  TextField(
-                    controller: _posNameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Nama POS',
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.location_on),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Batal'),
-            ),
-            ElevatedButton(
-              onPressed: _isLoading ? null : () async {
-                setState(() => _isLoading = true);
-                
-                try {
-                  final newSettings = POSSettings(
-                    posNumber: _posNumberController.text.trim(),
-                    posName: _posNameController.text.trim(),
-                    gateId: _posNumberController.text.trim(),
-                    enabled: true,
-                  );
-                  
-                  await POSSettingsService.saveSettings(newSettings);
-                  
-                  if (context.mounted) {
-                    Navigator.pop(context);
-                    SatpamDashboardHelpers.showSnackBar(
-                      context,
-                      'Pengaturan POS berhasil disimpan',
-                    );
-                  }
-                } catch (e) {
-                  if (context.mounted) {
-                    SatpamDashboardHelpers.showSnackBar(
-                      context,
-                      'Gagal menyimpan pengaturan: $e',
-                      isError: true,
-                    );
-                  }
-                } finally {
-                  if (mounted) {
-                    setState(() => _isLoading = false);
-                  }
-                }
-              },
-              child: _isLoading 
-                  ? const SizedBox(
-                      width: 20, 
-                      height: 20, 
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Simpan'),
-            ),
           ],
-        );
-      },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, null), // Cancel
+            child: const Text('Batal', style: TextStyle(color: Colors.grey)),
+          ),
+        ],
+      ),
     );
   }
 
-  @override
-  void dispose() {
-    _posNumberController.dispose();
-    _posNameController.dispose();
-    super.dispose();
-  }
 }
+

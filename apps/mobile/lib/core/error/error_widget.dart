@@ -111,7 +111,7 @@ class AppErrorWidget extends StatelessWidget {
         title = 'Masalah Perangkat';
         break;
       case SyncError:
-        title = 'Masalah Sinkronisasi';
+        title = 'Masalah Sync';
         break;
       case DatabaseError:
         title = 'Masalah Database';
@@ -264,7 +264,7 @@ class AppErrorWidget extends StatelessWidget {
           ElevatedButton.icon(
             onPressed: () => _handleSync(context),
             icon: const Icon(Icons.sync),
-            label: const Text('Sinkronkan'),
+            label: const Text('Sync'),
           ),
         );
         break;

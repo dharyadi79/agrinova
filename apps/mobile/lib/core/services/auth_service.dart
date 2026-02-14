@@ -300,7 +300,7 @@ class AuthService extends ChangeNotifier {
         _currentUser = AuthUser(
           id: userJson.id,
           username: userJson.username,
-          nama: userJson.fullName,
+          name: userJson.fullName,
           email: userJson.email,
           role: userJson.role,
           companyId: userJson.companyId,
@@ -430,6 +430,16 @@ class AuthService extends ChangeNotifier {
   @override
   void dispose() {
     _cancelTokenRefresh();
+
+    // Null out references to allow garbage collection
+    _currentUser = null;
+    _userAssignments = null;
+    _deviceInfo = null;
+    _lastError = null;
+    _isAuthenticated = false;
+    _isLoading = false;
+
+    _logger.d('AuthService disposed');
     super.dispose();
   }
 }

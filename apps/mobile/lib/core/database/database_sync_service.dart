@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 import 'package:logger/logger.dart';
 import 'package:uuid/uuid.dart';
+import '../services/device_service.dart';
 
 /// Database Sync Service for Agrinova Mobile App
 /// 
@@ -609,9 +610,7 @@ class DatabaseSyncService {
   // =============================================================================
 
   Future<String> _getDeviceId() async {
-    // This should be implemented to return the actual device ID
-    // For now, return a placeholder
-    return 'flutter-device-${DateTime.now().millisecondsSinceEpoch}';
+    return await DeviceService.getDeviceId();
   }
 
   Future<Map<String, dynamic>> getSyncStats(Database db) async {

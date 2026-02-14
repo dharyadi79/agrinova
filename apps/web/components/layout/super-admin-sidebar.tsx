@@ -86,18 +86,18 @@ export function SuperAdminSidebar({ user }: SuperAdminSidebarProps) {
   // Auto-expand menus based on current pathname
   React.useEffect(() => {
     const newExpandedMenus = new Set<string>();
-    
+
     // Check if current path matches any submenu items and expand parent
-    if (pathname.startsWith('/dashboard/super-admin/users/')) {
-      newExpandedMenus.add('Users');
+    if (pathname.startsWith('/users/')) {
+      newExpandedMenus.add('Pengguna');
     }
-    if (pathname.startsWith('/dashboard/super-admin/companies/')) {
-      newExpandedMenus.add('Company');
+    if (pathname.startsWith('/companies/')) {
+      newExpandedMenus.add('Perusahaan');
     }
-    if (pathname.startsWith('/dashboard/super-admin/monitoring/')) {
-      newExpandedMenus.add('System Monitoring');
+    if (pathname.startsWith('/reports/')) {
+      newExpandedMenus.add('Pemantauan Sistem');
     }
-    
+
     setExpandedMenus(newExpandedMenus);
   }, [pathname]);
 
@@ -115,103 +115,103 @@ export function SuperAdminSidebar({ user }: SuperAdminSidebarProps) {
 
   const navigation: NavigationItem[] = [
     {
-      title: 'Dashboard',
+      title: 'Dasbor',
       icon: Home,
-      href: '/dashboard/super-admin',
-      isActive: pathname === '/dashboard/super-admin',
+      href: '/dashboard',
+      isActive: pathname === '/dashboard',
     },
     {
-      title: 'Analytics',
+      title: 'Analitik',
       icon: TrendingUp,
-      href: '/dashboard/super-admin/analytics',
-      isActive: pathname === '/dashboard/super-admin/analytics',
+      href: '/analytics',
+      isActive: pathname === '/analytics',
     },
     {
-      title: 'Users',
+      title: 'Pengguna',
       icon: Users,
       badge: notifications.users,
       badgeVariant: notifications.users > 0 ? 'destructive' : undefined,
       subItems: [
         {
-          title: 'All Users',
-          href: '/dashboard/super-admin/users',
+          title: 'Semua Pengguna',
+          href: '/users',
           icon: Users,
         },
         {
-          title: 'Role Management',
-          href: '/dashboard/super-admin/users/roles',
+          title: 'Manajemen Peran',
+          href: '/users/roles',
           icon: Shield,
         },
         {
-          title: 'Pending Approvals',
-          href: '/dashboard/super-admin/users/approvals',
+          title: 'Menunggu Persetujuan',
+          href: '/users/approvals',
           badge: notifications.users,
           icon: Clock,
         },
       ],
     },
     {
-      title: 'Company',
+      title: 'Perusahaan',
       icon: Building2,
       badge: notifications.companies,
       badgeVariant: notifications.companies > 0 ? 'destructive' : undefined,
       subItems: [
         {
-          title: 'All Companies',
-          href: '/dashboard/super-admin/companies',
+          title: 'Semua Perusahaan',
+          href: '/companies',
           icon: Building2,
         },
         {
-          title: 'Estates & Divisions',
-          href: '/dashboard/super-admin/companies/hierarchy',
+          title: 'Estate & Divisi',
+          href: '/companies/hierarchy',
           icon: GitBranch,
         },
         {
-          title: 'Multi-Assignments',
-          href: '/dashboard/super-admin/companies/assignments',
+          title: 'Multi-Penugasan',
+          href: '/companies/assignments',
           icon: Users,
         },
       ],
     },
     {
-      title: 'Organizational Hierarchy',
+      title: 'Struktur Organisasi',
       icon: GitBranch,
-      href: '/dashboard/super-admin/hierarchy',
+      href: '/hierarchy',
       badge: notifications.hierarchy,
       badgeVariant: notifications.hierarchy > 0 ? 'secondary' : undefined,
-      isActive: pathname === '/dashboard/super-admin/hierarchy',
+      isActive: pathname === '/hierarchy',
     },
     {
-      title: 'API Management',
+      title: 'Manajemen API',
       icon: Key,
-      href: '/dashboard/super-admin/api-management',
-      isActive: pathname === '/dashboard/super-admin/api-management',
+      href: '/api-keys',
+      isActive: pathname === '/api-keys',
     },
     {
-      title: 'System Monitoring',
+      title: 'Pemantauan Sistem',
       icon: Activity,
       badge: notifications.system,
       badgeVariant: notifications.system > 0 ? 'destructive' : undefined,
       subItems: [
         {
-          title: 'System Health',
-          href: '/dashboard/super-admin/monitoring',
-          icon: systemStatus === 'healthy' ? CheckCircle2 : 
+          title: 'Kesehatan Sistem',
+          href: '/reports',
+          icon: systemStatus === 'healthy' ? CheckCircle2 :
                 systemStatus === 'warning' ? AlertTriangle : XCircle,
         },
         {
-          title: 'Performance',
-          href: '/dashboard/super-admin/monitoring/performance',
+          title: 'Kinerja',
+          href: '/reports/performance',
           icon: BarChart3,
         },
         {
           title: 'Database',
-          href: '/dashboard/super-admin/monitoring/database',
+          href: '/reports/database',
           icon: Database,
         },
         {
-          title: 'API Logs',
-          href: '/dashboard/super-admin/monitoring/logs',
+          title: 'Log API',
+          href: '/reports/logs',
           icon: Activity,
         },
       ],
@@ -236,11 +236,11 @@ export function SuperAdminSidebar({ user }: SuperAdminSidebarProps) {
   const getStatusText = () => {
     switch (systemStatus) {
       case 'healthy':
-        return 'All systems operational';
+        return 'Semua sistem beroperasi normal';
       case 'warning':
-        return 'Some issues detected';
+        return 'Beberapa masalah terdeteksi';
       case 'critical':
-        return 'Critical issues detected';
+        return 'Masalah kritis terdeteksi';
     }
   };
 
@@ -270,7 +270,7 @@ export function SuperAdminSidebar({ user }: SuperAdminSidebarProps) {
       <SidebarContent>
         <div className="h-full">
           <SidebarGroup>
-            <SidebarGroupLabel>Navigation</SidebarGroupLabel>
+            <SidebarGroupLabel>Navigasi</SidebarGroupLabel>
             <SidebarMenu>
               {navigation.map((item) => (
                 <SidebarMenuItem key={item.title}>
@@ -374,34 +374,34 @@ export function SuperAdminSidebar({ user }: SuperAdminSidebarProps) {
           <Separator className="my-4" />
 
           <SidebarGroup>
-            <SidebarGroupLabel>System</SidebarGroupLabel>
+            <SidebarGroupLabel>Sistem</SidebarGroupLabel>
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
-                  onClick={() => handleNavigation('/dashboard/super-admin/settings')}
-                  tooltip="Settings"
+                  onClick={() => handleNavigation('/settings')}
+                  tooltip="Pengaturan"
                   className="hover:bg-gray-50 dark:hover:bg-gray-900/50"
                 >
                   <div className="flex items-center gap-3">
                     <Settings className="h-4 w-4" />
-                    <span>Settings</span>
+                    <span>Pengaturan</span>
                   </div>
                 </SidebarMenuButton>
               </SidebarMenuItem>
 
               <SidebarMenuItem>
                 <SidebarMenuButton
-                  onClick={() => handleNavigation('/dashboard/super-admin/notifications')}
-                  tooltip="Notifications"
+                  onClick={() => handleNavigation('/notifications')}
+                  tooltip="Notifikasi"
                   className="hover:bg-gray-50 dark:hover:bg-gray-900/50"
                 >
                   <div className="flex items-center gap-3">
                     <Bell className="h-4 w-4" />
-                    <span>Notifications</span>
+                    <span>Notifikasi</span>
                   </div>
                   {notifications.monitoring > 0 && (
-                    <Badge 
-                      variant="destructive" 
+                    <Badge
+                      variant="destructive"
                       className="ml-auto h-5 px-1.5 text-xs"
                     >
                       {notifications.monitoring}

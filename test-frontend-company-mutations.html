@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Frontend Company Mutations</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .test-section { margin: 20px 0; padding: 15px; border: 1px solid #ccc; }
+        button { padding: 10px 15px; margin: 5px; }
+        .success { color: green; }
+        .error { color: red; }
+        .log { margin: 10px 0; padding: 10px; background: #f5f5f5; border-left: 3px solid #ccc; }
+        .json { background: #f8f8f8; padding: 10px; border: 1px solid #ddd; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+    <h1>🧪 Frontend Company Mutations Test</h1>
+    
+    <div class="test-section">
+        <h3>1. Authentication Test</h3>
+        <button onclick="testLogin()">Test WebLogin</button>
+        <button onclick="checkCookies()">Check Cookies</button>
+        <div id="auth-result"></div>
+    </div>
+    
+    <div class="test-section">
+        <h3>2. Company CRUD Test</h3>
+        <button onclick="testGetCompanies()">Get Companies</button>
+        <button onclick="testCreateCompany()">Create Company</button>
+        <button onclick="testUpdateCompany()">Update Company</button>
+        <div id="crud-result"></div>
+    </div>
+    
+    <div class="test-section">
+        <h3>3. Frontend Simulation</h3>
+        <button onclick="simulateFrontendFlow()">Simulate Frontend Flow</button>
+        <div id="frontend-result"></div>
+    </div>
+
+    <div id="logs"></div>
+
+    <script>
+        const API_URL = 'http://localhost:8080/graphql';
+        let testCompanyId = null;
+
+        function log(message, isError = false) {
+            const logDiv = document.getElementById('logs');
+            const entry = document.createElement('div');
+            entry.className = `log ${isError ? 'error' : 'success'}`;
+            entry.innerHTML = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logDiv.appendChild(entry);
+            console.log(message);
+        }
+
+        function showResult(containerId, content) {
+            document.getElementById(containerId).innerHTML = `<div class="json">${content}</div>`;
+        }
+
+        async function graphqlRequest(query, variables = {}) {
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    credentials: 'include', // This is key for cookie authentication
+                    body: JSON.stringify({
+                        query,
+                        variables
+                    })
+                });
+
+                const result = await response.json();
+                
+                log(`GraphQL Response Status: ${response.status}`);
+                if (result.errors) {
+                    log(`GraphQL Errors: ${JSON.stringify(result.errors)}`, true);
+                }
+                
+                return result;
+            } catch (error) {
+                log(`Network Error: ${error.message}`, true);
+                throw error;
+            }
+        }
+
+        async function testLogin() {
+            log('🔐 Testing WebLogin...');
+            
+            const query = `
+                mutation WebLogin($input: WebLoginInput!) {
+                    webLogin(input: $input) {
+                        success
+                        user {
+                            id
+                            username
+                            role
+                        }
+                        sessionId
+                        message
+                    }
+                }
+            `;
+            
+            const variables = {
+                input: {
+                    identifier: 'superadmin',
+                    password: 'demo123'
+                }
+            };
+            
+            try {
+                const result = await graphqlRequest(query, variables);
+                showResult('auth-result', JSON.stringify(result, null, 2));
+                
+                if (result.data?.webLogin?.success) {
+                    log('✅ Login successful!');
+                } else {
+                    log('❌ Login failed', true);
+                }
+            } catch (error) {
+                showResult('auth-result', `Error: ${error.message}`);
+            }
+        }
+
+        function checkCookies() {
+            log('🍪 Checking cookies...');
+            const cookies = document.cookie;
+            showResult('auth-result', `Cookies: ${cookies || 'No cookies found'}`);
+            
+            const hasAuthCookie = cookies.includes('auth-session=');
+            const hasCsrfCookie = cookies.includes('csrf-token=');
+            
+            log(`Auth Cookie: ${hasAuthCookie ? 'Found' : 'Not found'}`);
+            log(`CSRF Cookie: ${hasCsrfCookie ? 'Found' : 'Not found'}`);
+        }
+
+        async function testGetCompanies() {
+            log('📋 Testing Get Companies...');
+            
+            const query = `
+                query GetCompanies {
+                    companies {
+                        id
+                        nama
+                        alamat
+                        telepon
+                        status
+                    }
+                }
+            `;
+            
+            try {
+                const result = await graphqlRequest(query);
+                showResult('crud-result', JSON.stringify(result, null, 2));
+                
+                if (result.data?.companies) {
+                    log(`✅ Found ${result.data.companies.length} companies`);
+                } else {
+                    log('❌ Failed to get companies', true);
+                }
+            } catch (error) {
+                showResult('crud-result', `Error: ${error.message}`);
+            }
+        }
+
+        async function testCreateCompany() {
+            log('➕ Testing Create Company...');
+            
+            const query = `
+                mutation CreateCompany($input: CreateCompanyInput!) {
+                    createCompany(input: $input) {
+                        id
+                        nama
+                        alamat
+                        telepon
+                        status
+                    }
+                }
+            `;
+            
+            const variables = {
+                input: {
+                    nama: 'Test Company Frontend',
+                    alamat: '123 Frontend Street',
+                    telepon: '08123456789',
+                    status: 'ACTIVE'
+                }
+            };
+            
+            try {
+                const result = await graphqlRequest(query, variables);
+                showResult('crud-result', JSON.stringify(result, null, 2));
+                
+                if (result.data?.createCompany?.id) {
+                    testCompanyId = result.data.createCompany.id;
+                    log(`✅ Company created with ID: ${testCompanyId}`);
+                } else {
+                    log('❌ Failed to create company', true);
+                }
+            } catch (error) {
+                showResult('crud-result', `Error: ${error.message}`);
+            }
+        }
+
+        async function testUpdateCompany() {
+            if (!testCompanyId) {
+                log('⚠️ No test company ID available. Create a company first.', true);
+                return;
+            }
+            
+            log('✏️ Testing Update Company...');
+            
+            const query = `
+                mutation UpdateCompany($input: UpdateCompanyInput!) {
+                    updateCompany(input: $input) {
+                        id
+                        nama
+                        alamat
+                        telepon
+                        status
+                    }
+                }
+            `;
+            
+            const variables = {
+                input: {
+                    id: testCompanyId,
+                    nama: 'Test Company UPDATED Frontend',
+                    alamat: '456 Updated Frontend Street',
+                    telepon: '08987654321',
+                    status: 'INACTIVE'
+                }
+            };
+            
+            try {
+                const result = await graphqlRequest(query, variables);
+                showResult('crud-result', JSON.stringify(result, null, 2));
+                
+                if (result.data?.updateCompany?.id) {
+                    log(`✅ Company updated successfully`);
+                } else {
+                    log('❌ Failed to update company', true);
+                }
+            } catch (error) {
+                showResult('crud-result', `Error: ${error.message}`);
+            }
+        }
+
+        async function simulateFrontendFlow() {
+            log('🌐 Simulating complete frontend flow...');
+            
+            try {
+                // Step 1: Login
+                await testLogin();
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                
+                // Step 2: Get companies
+                await testGetCompanies();
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                
+                // Step 3: Create company
+                await testCreateCompany();
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                
+                // Step 4: Update company
+                if (testCompanyId) {
+                    await testUpdateCompany();
+                }
+                
+                log('✅ Frontend flow simulation completed');
+                showResult('frontend-result', 'All tests completed. Check logs above for details.');
+                
+            } catch (error) {
+                log(`❌ Frontend flow failed: ${error.message}`, true);
+                showResult('frontend-result', `Error: ${error.message}`);
+            }
+        }
+
+        // Auto-run some tests when page loads
+        window.onload = function() {
+            log('🚀 Page loaded. Ready for testing.');
+            checkCookies();
+        };
+    </script>
+</body>
+</html>

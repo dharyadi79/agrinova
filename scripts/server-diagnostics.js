@@ -15,7 +15,7 @@ const execAsync = promisify(exec);
 class ServerDiagnostics {
   constructor() {
     this.isWindows = process.platform === 'win32';
-    this.apiPort = 3001;
+    this.apiPort = 8080;
     this.webPort = 3000;
   }
 

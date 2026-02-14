@@ -1,0 +1,11 @@
+{
+  "query": "mutation CreateCompany($input: CreateCompanyInput!) { createCompany(input: $input) { id nama alamat telepon status createdAt } }",
+  "variables": {
+    "input": {
+      "nama": "Test Company CRUD",
+      "alamat": "123 Test Street",
+      "telepon": "123-456-7890",
+      "status": "ACTIVE"
+    }
+  }
+}

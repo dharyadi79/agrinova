@@ -2,17 +2,17 @@
 
 import * as React from 'react';
 import { motion } from 'framer-motion';
-import { 
-  Plus, 
-  Search, 
-  Filter, 
+import {
+  Plus,
+  Search,
+  Filter,
   MoreHorizontal,
   Edit2,
   Trash2,
   UserPlus,
   Users,
   Shield,
-  AlertCircle,
+  CircleAlert,
   CheckCircle,
   XCircle
 } from 'lucide-react';
@@ -29,22 +29,51 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 import { UserForm } from './user-form';
 import { useAuth } from '@/hooks/use-auth';
-import { User, UserRole, PERMISSIONS, USER_ROLE_LABELS } from '@/types/auth';
+import { User, UserRole, PERMISSIONS, USER_ROLE_LABELS, ROLE_PERMISSIONS } from '@/types/auth';
 import { PermissionManager } from '@/lib/auth/permissions';
 import { UserManagementAPI } from '@/lib/api/user-management-api';
+import { User as ApiUser } from '@/lib/apollo/queries/users';
 import { formatDate } from '@/lib/utils';
+
+// Map API user to component User type
+function mapApiUserToUser(apiUser: ApiUser): User {
+  const role = apiUser.role as UserRole;
+  return {
+    id: apiUser.id,
+    email: apiUser.email || '',
+    username: apiUser.username,
+    name: apiUser.name,
+    role: role,
+    company: apiUser.company?.name,
+    companyId: apiUser.companyId,
+    permissions: ROLE_PERMISSIONS[role] || [],
+    createdAt: new Date(apiUser.createdAt),
+    phoneNumber: apiUser.phoneNumber,
+    status: apiUser.isActive ? 'active' : 'inactive',
+    assignedEstates: apiUser.estates?.map(e => e.id),
+    assignedEstateNames: apiUser.estates?.map(e => e.name),
+    assignedDivisions: apiUser.divisions?.map(d => d.id),
+    assignedDivisionNames: apiUser.divisions?.map(d => d.name),
+    assignedCompanies: apiUser.companies?.map(c => c.id),
+    assignedCompanyNames: apiUser.companies?.map(c => c.name),
+  };
+}
 
 interface UserManagementProps {
   showMultiEstate?: boolean;
 }
 
-const ROLE_COLORS = {
-  'mandor': 'bg-blue-100 text-blue-800',
-  'asisten': 'bg-green-100 text-green-800',
-  'satpam': 'bg-yellow-100 text-yellow-800',
-  'manager': 'bg-purple-100 text-purple-800',
-  'area-manager': 'bg-red-100 text-red-800',
-} as const;
+const ROLE_COLORS: Record<UserRole, string> = {
+  'SUPER_ADMIN': 'bg-red-100 text-red-800',
+  'COMPANY_ADMIN': 'bg-orange-100 text-orange-800',
+  'AREA_MANAGER': 'bg-pink-100 text-pink-800',
+  'MANAGER': 'bg-purple-100 text-purple-800',
+  'ASISTEN': 'bg-green-100 text-green-800',
+  'MANDOR': 'bg-blue-100 text-blue-800',
+  'SATPAM': 'bg-yellow-100 text-yellow-800',
+  'TIMBANGAN': 'bg-cyan-100 text-cyan-800',
+  'GRADING': 'bg-indigo-100 text-indigo-800',
+};
 
 const STATUS_COLORS = {
   active: 'bg-green-100 text-green-800',
@@ -64,21 +93,22 @@ export function UserManagement({ showMultiEstate = false }: UserManagementProps)
   const [isEditDialogOpen, setIsEditDialogOpen] = React.useState(false);
   const [selectedUser, setSelectedUser] = React.useState<User | null>(null);
 
-  // Mock data - in real app, this would come from API
+  // Load users from API
   React.useEffect(() => {
     const loadUsers = async () => {
       setLoading(true);
       try {
         const response = await UserManagementAPI.getUsers({ limit: 100 });
-        setUsers(response.data);
-        setFilteredUsers(response.data);
+        const mappedUsers = response.users.map(mapApiUserToUser);
+        setUsers(mappedUsers);
+        setFilteredUsers(mappedUsers);
       } catch (error) {
         console.error('Failed to load users:', error);
       } finally {
         setLoading(false);
       }
     };
-    
+
     loadUsers();
   }, []);
 
@@ -117,14 +147,15 @@ export function UserManagement({ showMultiEstate = false }: UserManagementProps)
         email: userData.email || '',
         fullName: userData.name || '',
         password: (userData as any).password || '',
-        role: userData.role,
+        role: userData.role as UserRole,
         companyId: user?.companyId || 'PT Agrinova Sentosa',
         phone: userData.phoneNumber,
         employeeId: userData.employeeId,
         isActive: userData.status === 'active',
       };
-      
-      const newUser = await UserManagementAPI.createUser(createUserRequest);
+
+      const newApiUser = await UserManagementAPI.createUser(createUserRequest);
+      const newUser = mapApiUserToUser(newApiUser);
       setUsers(prev => [...prev, newUser]);
       setIsAddDialogOpen(false);
     } catch (error) {
@@ -139,13 +170,14 @@ export function UserManagement({ showMultiEstate = false }: UserManagementProps)
         username: userData.username,
         email: userData.email,
         fullName: userData.name,
-        role: userData.role,
+        role: userData.role as UserRole,
         phone: userData.phoneNumber,
         employeeId: userData.employeeId,
         isActive: userData.status === 'active',
       };
-      
-      const updatedUser = await UserManagementAPI.updateUser(userId, updateUserRequest);
+
+      const updatedApiUser = await UserManagementAPI.updateUser(userId, updateUserRequest);
+      const updatedUser = mapApiUserToUser(updatedApiUser);
       setUsers(prev => prev.map(u => u.id === userId ? updatedUser : u));
       setIsEditDialogOpen(false);
       setSelectedUser(null);
@@ -169,9 +201,10 @@ export function UserManagement({ showMultiEstate = false }: UserManagementProps)
 
   const handleToggleUserStatus = async (userId: string, newStatus: 'active' | 'inactive' | 'suspended') => {
     try {
-      const updatedUser = await UserManagementAPI.updateUser(userId, { 
-        isActive: newStatus === 'active' 
+      const updatedApiUser = await UserManagementAPI.updateUser(userId, {
+        isActive: newStatus === 'active'
       });
+      const updatedUser = mapApiUserToUser(updatedApiUser);
       setUsers(prev => prev.map(u => u.id === userId ? updatedUser : u));
     } catch (error) {
       console.error('Failed to update user status:', error);
@@ -287,7 +320,7 @@ export function UserManagement({ showMultiEstate = false }: UserManagementProps)
                   </p>
                 </div>
                 <div className="p-3 rounded-full bg-orange-100 text-orange-600">
-                  <AlertCircle className="h-6 w-6" />
+                  <CircleAlert className="h-6 w-6" />
                 </div>
               </div>
             </CardContent>

@@ -424,7 +424,7 @@ function SplashCursor({
             gl_FragColor = result / decay;
         }
       `,
-      ext.supportLinearFiltering ? null : ['MANUAL_FILTERING']
+      ext.supportLinearFiltering ? undefined : ['MANUAL_FILTERING']
     );
 
     const divergenceShader = compileShader(
@@ -781,7 +781,7 @@ function SplashCursor({
     }
 
     function updateKeywords() {
-      let displayKeywords = [];
+      const displayKeywords: string[] = [];
       if (config.SHADING) displayKeywords.push('SHADING');
       displayMaterial.setKeywords(displayKeywords);
     }
@@ -790,7 +790,7 @@ function SplashCursor({
     initFramebuffers();
     let lastUpdateTime = Date.now();
     let colorUpdateTimer = 0.0;
-    let animationFrameId = null;
+    let animationFrameId: number | null = null;
     let isRunning = true;
 
     function updateFrame() {

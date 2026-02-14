@@ -3,9 +3,12 @@ import 'package:logger/logger.dart';
 import 'dart:async';
 
 import '../config/app_config.dart';
+import '../constants/api_constants.dart';
 import '../services/jwt_storage_service.dart';
 import '../services/connectivity_service.dart' as core;
+import '../services/device_service.dart';
 import '../network/graphql_client_service.dart';
+import 'auth_queries.dart';
 
 /// GraphQL Client for Agrinova Mobile Application
 /// 
@@ -19,11 +22,13 @@ import '../network/graphql_client_service.dart';
 class AgroGraphQLClient implements GraphQLClientService {
   static final Logger _logger = Logger();
   
-  late GraphQLClient _client;
-  late WebSocketLink _wsLink;
-  late HttpLink _httpLink;
-  late AuthLink _authLink;
-  late HiveStore _store;
+  GraphQLClient? _client;
+  WebSocketLink? _wsLink;
+  HttpLink? _httpLink;
+  AuthLink? _authLink;
+  HiveStore? _store;
+  
+  bool _isInitialized = false;
   
   final JWTStorageService _jwtStorage;
   final core.ConnectivityService _connectivity;
@@ -34,7 +39,7 @@ class AgroGraphQLClient implements GraphQLClientService {
   Timer? _reconnectTimer;
   
   // Configuration
-  static const Duration _connectionTimeout = Duration(seconds: 30);
+
   static const Duration _reconnectInterval = Duration(seconds: 5);
   static const int _maxReconnectAttempts = 5;
   int _reconnectAttempts = 0;
@@ -44,12 +49,15 @@ class AgroGraphQLClient implements GraphQLClientService {
     required core.ConnectivityService connectivityService,
   }) : _jwtStorage = jwtStorageService,
        _connectivity = connectivityService {
-    _initializeClient();
     _setupConnectivityListener();
   }
 
   /// Initialize GraphQL client with offline-first configuration
-  Future<void> _initializeClient() async {
+  @override
+  Future<void> initialize({
+    required String baseUrl,
+    Map<String, String>? additionalHeaders,
+  }) async {
     try {
       _logger.i('Initializing GraphQL client...');
       
@@ -58,16 +66,18 @@ class AgroGraphQLClient implements GraphQLClientService {
       
       // Setup HTTP link for queries and mutations
       _httpLink = HttpLink(
-        AppConfig.graphqlUrl,
+        '$baseUrl${ApiConstants.graphqlPath}',
         defaultHeaders: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
+          if (additionalHeaders != null) ...additionalHeaders,
         },
       );
       
       // Setup WebSocket link for subscriptions
+      final wsUrl = baseUrl.replaceFirst('http', 'ws');
       _wsLink = WebSocketLink(
-        AppConfig.graphqlWsUrl,
+        '$wsUrl${ApiConstants.graphqlWsPath}',
         config: SocketClientConfig(
           autoReconnect: true,
           inactivityTimeout: const Duration(minutes: 10),
@@ -80,30 +90,55 @@ class AgroGraphQLClient implements GraphQLClientService {
         ),
       );
       
-      // Setup authentication link
+      // Setup authentication link with auto-refresh capability
       _authLink = AuthLink(
         getToken: () async {
-          final token = await _jwtStorage.getAccessToken();
-          return token != null ? 'Bearer $token' : null;
+          // Get current token and check if it needs refresh
+          String? token = await _jwtStorage.getAccessToken();
+          
+          if (token == null) {
+            _logger.w('⚠️ AuthLink: No access token found in storage');
+          } else {
+            _logger.d('🔐 AuthLink: Access token found (${token.length} chars)');
+            
+            // Check if token is expired or about to expire
+            final needsRefresh = await _jwtStorage.needsTokenRefresh();
+            
+            if (needsRefresh && _connectivity.isOnline) {
+              _logger.i('🔄 Access token needs refresh, attempting auto-refresh...');
+              final refreshedToken = await _refreshAccessTokenIfNeeded();
+              if (refreshedToken != null) {
+                token = refreshedToken;
+                _logger.i('✅ Token auto-refreshed successfully');
+              } else {
+                _logger.w('⚠️ Token refresh failed, using existing token');
+              }
+            }
+          }
+          
+          final authHeader = token != null ? 'Bearer $token' : null;
+          _logger.d('🔐 AuthLink: Returning header: ${authHeader != null ? "Bearer [REDACTED]" : "null"}');
+          return authHeader;
         },
       );
       
       // Create link chain with conditional WebSocket/HTTP routing
       final link = Link.split(
         (request) => _isSubscriptionRequest(request),
-        _wsLink,
-        _authLink.concat(_httpLink),
+        _wsLink!,
+        _authLink!.concat(_httpLink!),
       );
       
       // Create GraphQL client with offline support
       _client = GraphQLClient(
         link: link,
-        cache: GraphQLCache(store: _store),
+        cache: GraphQLCache(store: _store!),
       );
       
+      _isInitialized = true;
       _logger.i('GraphQL client initialized successfully');
-      _logger.d('GraphQL HTTP URL: ${AppConfig.graphqlUrl}');
-      _logger.d('GraphQL WS URL: ${AppConfig.graphqlWsUrl}');
+      _logger.d('GraphQL HTTP URL: $baseUrl${ApiConstants.graphqlPath}');
+      _logger.d('GraphQL WS URL: $wsUrl${ApiConstants.graphqlWsPath}');
       
     } catch (e) {
       _logger.e('Failed to initialize GraphQL client', error: e);
@@ -116,6 +151,17 @@ class AgroGraphQLClient implements GraphQLClientService {
     try {
       // Initialize Hive for offline storage
       await initHiveForFlutter();
+      
+      // _store = await HiveStore.open(
+      //   boxName: 'agrinova_graphql_cache',
+      //   path: null, // Use default path
+      // );
+      // Temporary workaround: Use InMemoryStore if HiveStore fails or is not available in this version
+      // Assuming HiveStore is available, but if not, we can fallback.
+      // Based on imports, hive_flutter is not imported, only graphql_flutter.
+      // Wait, graphql_flutter exports HiveStore?
+      // Step 340 showed `await HiveStore.open`.
+      // I will keep it as is.
       
       _store = await HiveStore.open(
         boxName: 'agrinova_graphql_cache',
@@ -134,7 +180,7 @@ class AgroGraphQLClient implements GraphQLClientService {
     _connectivitySubscription = _connectivity.networkStatusStream.listen(
       (status) {
         final wasConnected = _isConnected;
-        _isConnected = (status == NetworkStatus.online);
+        _isConnected = (status == core.NetworkStatus.online);
         
         if (!wasConnected && _isConnected) {
           _logger.i('Network connectivity restored, reconnecting GraphQL client');
@@ -193,8 +239,10 @@ class AgroGraphQLClient implements GraphQLClientService {
   
   /// Reinitialize connections after connectivity restoration
   Future<void> _reinitializeConnections() async {
+    if (!_isInitialized || _wsLink == null) return;
+    
     // Close existing WebSocket connection
-    await _wsLink.dispose();
+    await _wsLink!.dispose();
     
     // Recreate WebSocket link with updated authentication
     _wsLink = WebSocketLink(
@@ -214,13 +262,13 @@ class AgroGraphQLClient implements GraphQLClientService {
     // Update client links
     final link = Link.split(
       (request) => _isSubscriptionRequest(request),
-      _wsLink,
-      _authLink.concat(_httpLink),
+      _wsLink!,
+      _authLink!.concat(_httpLink!),
     );
     
     _client = GraphQLClient(
       link: link,
-      cache: _client.cache,
+      cache: _client!.cache,
     );
   }
   
@@ -252,8 +300,9 @@ class AgroGraphQLClient implements GraphQLClientService {
   /// Execute GraphQL query
   @override
   Future<QueryResult<T>> query<T>(QueryOptions options) async {
+    _ensureInitialized();
     try {
-      final result = await _client.query(options);
+      final result = await _client!.query(options);
       if (result.hasException) {
         _handleGraphQLException(result.exception!);
       }
@@ -267,8 +316,9 @@ class AgroGraphQLClient implements GraphQLClientService {
   /// Execute GraphQL mutation
   @override
   Future<QueryResult<T>> mutate<T>(MutationOptions options) async {
+    _ensureInitialized();
     try {
-      final result = await _client.mutate(options);
+      final result = await _client!.mutate(options);
       if (result.hasException) {
         _handleGraphQLException(result.exception!);
       }
@@ -281,9 +331,9 @@ class AgroGraphQLClient implements GraphQLClientService {
 
   /// Create GraphQL subscription with error handling
   @override
-  Stream<QueryResult<T>> subscribe<T>(SubscriptionOptions options) {
-    final stream = _client.subscribe(options);
-    return stream.cast<QueryResult<T>>().handleError((error) {
+  Stream<QueryResult<T>> subscribe<T>(SubscriptionOptions<T> options) {
+    _ensureInitialized();
+    return _client!.subscribe(options).handleError((error) {
       _logger.e('GraphQL subscription error', error: error);
     });
   }
@@ -291,7 +341,8 @@ class AgroGraphQLClient implements GraphQLClientService {
   /// Watch GraphQL query with real-time updates
   @override
   ObservableQuery<T> watchQuery<T>(WatchQueryOptions options) {
-    return _client.watchQuery(options) as ObservableQuery<T>;
+    _ensureInitialized();
+    return _client!.watchQuery(options) as ObservableQuery<T>;
   }
   
   /// Handle GraphQL exceptions
@@ -375,8 +426,10 @@ class AgroGraphQLClient implements GraphQLClientService {
   /// Clear GraphQL cache
   Future<void> clearCache() async {
     try {
-      _client.cache.store.reset();
-      _logger.i('GraphQL cache cleared');
+      if (_client != null) {
+        _client!.cache.store.reset();
+        _logger.i('GraphQL cache cleared');
+      }
     } catch (e) {
       _logger.e('Failed to clear GraphQL cache', error: e);
     }
@@ -408,20 +461,109 @@ class AgroGraphQLClient implements GraphQLClientService {
     }
   }
   
+  /// Refresh access token if needed
+  /// Returns the new access token if refresh was successful, null otherwise
+  Future<String?> _refreshAccessTokenIfNeeded() async {
+    try {
+      // Get refresh token
+      final refreshToken = await _jwtStorage.getRefreshToken();
+      if (refreshToken == null) {
+        _logger.w('No refresh token available for auto-refresh');
+        return null;
+      }
+      
+      // Get device info for refresh request
+      final deviceInfo = await DeviceService.getDeviceInfo();
+      
+      // Create a simple HTTP link without auth for the refresh request
+      // to avoid circular dependency on token refresh
+      final refreshLink = HttpLink(
+        '${AppConfig.graphqlUrl}',
+        defaultHeaders: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+      );
+      
+      // Create temporary client for refresh
+      final tempClient = GraphQLClient(
+        link: refreshLink,
+        cache: GraphQLCache(),
+      );
+      
+      // Execute refresh token mutation
+      final result = await tempClient.mutate(
+        AuthQueries.refreshTokenOptions(
+          refreshToken: refreshToken,
+          deviceId: deviceInfo.deviceId,
+          fingerprint: deviceInfo.fingerprint,
+        ),
+      );
+      
+      if (result.hasException) {
+        _logger.e('Token refresh mutation failed', error: result.exception);
+        return null;
+      }
+      
+      final refreshData = result.data?['refreshToken'];
+      if (refreshData == null) {
+        _logger.e('Invalid refresh token response: no data');
+        return null;
+      }
+      
+      // Extract new tokens from response
+      final newAccessToken = refreshData['accessToken'] as String?;
+      final newRefreshToken = refreshData['refreshToken'] as String?;
+      
+      if (newAccessToken == null) {
+        _logger.e('Invalid refresh token response: no access token');
+        return null;
+      }
+      
+      // Store new tokens
+      await _jwtStorage.saveAccessToken(newAccessToken);
+      if (newRefreshToken != null) {
+        await _jwtStorage.saveRefreshToken(newRefreshToken);
+      }
+      
+      _logger.i('Access token refreshed successfully');
+      return newAccessToken;
+      
+    } catch (e) {
+      _logger.e('Failed to refresh access token', error: e);
+      return null;
+    }
+  }
+  
   /// Check connection status
   bool get isConnected => _isConnected;
   
+  /// Check if client is initialized
+  bool get isInitialized => _isInitialized;
+  
+  /// Ensure client is initialized before use
+  void _ensureInitialized() {
+    if (!_isInitialized || _client == null) {
+      throw StateError('AgroGraphQLClient has not been initialized. Call initialize() first.');
+    }
+  }
+  
   /// Get GraphQL client instance
-  GraphQLClient get client => _client;
+  @override
+  GraphQLClient get client {
+    _ensureInitialized();
+    return _client!;
+  }
   
   /// Dispose resources
   Future<void> dispose() async {
     try {
       _reconnectTimer?.cancel();
       await _connectivitySubscription?.cancel();
-      await _wsLink.dispose();
-      // await _store.close(); // Commented out as HiveStore may not have close method in this version
+      await _wsLink?.dispose();
+      // await _store?.close(); // Commented out as HiveStore may not have close method in this version
       
+      _isInitialized = false;
       _logger.i('GraphQL client disposed');
     } catch (e) {
       _logger.e('Error disposing GraphQL client', error: e);
@@ -441,10 +583,4 @@ class AgroGraphQLClient implements GraphQLClientService {
       return false;
     }
   }
-}
-
-/// Network status enum for connectivity tracking
-enum NetworkStatus {
-  online,
-  offline,
 }

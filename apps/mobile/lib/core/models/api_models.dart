@@ -376,12 +376,24 @@ class GateCheckEntry {
   final String guestCompany;
   final String vehiclePlate;
   final String vehicleType;
-  final String purpose;
+  final String destination;
   final String status;
   final DateTime entryAt;
   final DateTime? exitAt;
   final List<PhotoAttachment> photos;
   final Map<String, dynamic>? metadata;
+  
+  // New server fields
+  final String? driverName;
+  final String? idCardNumber;
+  final double? latitude;
+  final double? longitude;
+  final String? cargoVolume;
+  final String? cargoOwner;
+  final double? estimatedWeight;
+  final String? deliveryOrderNumber;
+  final String? loadType;
+  final String? secondCargo;
 
   GateCheckEntry({
     required this.id,
@@ -390,12 +402,22 @@ class GateCheckEntry {
     required this.guestCompany,
     required this.vehiclePlate,
     required this.vehicleType,
-    required this.purpose,
+    required this.destination,
     required this.status,
     required this.entryAt,
     this.exitAt,
     required this.photos,
     this.metadata,
+    this.driverName,
+    this.idCardNumber,
+    this.latitude,
+    this.longitude,
+    this.cargoVolume,
+    this.cargoOwner,
+    this.estimatedWeight,
+    this.deliveryOrderNumber,
+    this.loadType,
+    this.secondCargo,
   });
 
   factory GateCheckEntry.fromJson(Map<String, dynamic> json) {
@@ -406,7 +428,7 @@ class GateCheckEntry {
       guestCompany: json['guestCompany'] ?? '',
       vehiclePlate: json['vehiclePlate'] ?? '',
       vehicleType: json['vehicleType'] ?? '',
-      purpose: json['purpose'] ?? '',
+      destination: json['destination'] ?? json['purpose'] ?? '',
       status: json['status'] ?? '',
       entryAt: DateTime.parse(json['entryAt'] ?? DateTime.now().toIso8601String()),
       exitAt: json['exitAt'] != null ? DateTime.parse(json['exitAt']) : null,
@@ -414,6 +436,16 @@ class GateCheckEntry {
           .map((item) => PhotoAttachment.fromJson(item))
           .toList(),
       metadata: json['metadata'] != null ? Map<String, dynamic>.from(json['metadata']) : null,
+      driverName: json['driverName'],
+      idCardNumber: json['idCardNumber'],
+      latitude: json['latitude'] != null ? (json['latitude'] as num).toDouble() : null,
+      longitude: json['longitude'] != null ? (json['longitude'] as num).toDouble() : null,
+      cargoVolume: json['cargoVolume'],
+      cargoOwner: json['cargoOwner'],
+      estimatedWeight: json['estimatedWeight'] != null ? (json['estimatedWeight'] as num).toDouble() : null,
+      deliveryOrderNumber: json['deliveryOrderNumber'],
+      loadType: json['loadType'],
+      secondCargo: json['secondCargo'],
     );
   }
 
@@ -425,12 +457,22 @@ class GateCheckEntry {
       'guestCompany': guestCompany,
       'vehiclePlate': vehiclePlate,
       'vehicleType': vehicleType,
-      'purpose': purpose,
+      'destination': destination,
       'status': status,
       'entryAt': entryAt.toIso8601String(),
       'exitAt': exitAt?.toIso8601String(),
       'photos': photos.map((photo) => photo.toJson()).toList(),
       'metadata': metadata,
+      'driverName': driverName,
+      'idCardNumber': idCardNumber,
+      'latitude': latitude,
+      'longitude': longitude,
+      'cargoVolume': cargoVolume,
+      'cargoOwner': cargoOwner,
+      'estimatedWeight': estimatedWeight,
+      'deliveryOrderNumber': deliveryOrderNumber,
+      'loadType': loadType,
+      'secondCargo': secondCargo,
     };
   }
 }
@@ -581,12 +623,9 @@ class ApiConstants {
   static const int statusConflict = 409;
   static const int statusInternalServerError = 500;
 
-  // Gate check statuses
-  static const String statusRegisteredForEntry = 'REGISTERED_FOR_ENTRY';
-  static const String statusInside = 'INSIDE';
-  static const String statusRegisteredForExit = 'REGISTERED_FOR_EXIT';
-  static const String statusExited = 'EXITED';
-  static const String statusCancelled = 'CANCELLED';
+  // Gate check statuses (raw from mobile: ENTRY/EXIT)
+  static const String statusEntry = 'ENTRY';
+  static const String statusExit = 'EXIT';
 
   // QR token statuses
   static const String qrStatusActive = 'ACTIVE';

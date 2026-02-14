@@ -224,7 +224,6 @@ class DatabaseTablesService {
         created_by TEXT,
         token_version INTEGER DEFAULT 1,
         device_bound TEXT,
-        purpose TEXT,
         cargo_type TEXT,
         estimated_weight REAL,
         do_number TEXT,
@@ -256,37 +255,34 @@ class DatabaseTablesService {
       )
     ''');
     
-    // Access Logs (Gate Check Access Audit Trail)
+    // Gate Employee Logs (Renamed from employee_logs)
     await txn.execute('''
-      CREATE TABLE access_logs (
+      CREATE TABLE gate_employee_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         log_id TEXT UNIQUE NOT NULL,
-        user_id TEXT,
-        user_type TEXT NOT NULL CHECK (user_type IN ('REGISTERED', 'GUEST', 'EMPLOYEE', 'VISITOR', 'CONTRACTOR')),
-        name TEXT NOT NULL,
+        employee_id TEXT NOT NULL,
+        iddata TEXT, -- Added for HRIS ID (company_nik)
+        company_id TEXT, -- Added for multi-tenancy
+        employee_name TEXT NOT NULL,
+        employee_role TEXT,
+        department TEXT,
         vehicle_plate TEXT,
         gate_id TEXT NOT NULL,
-        action TEXT NOT NULL CHECK (action IN ('entry', 'exit', 'denied', 'override')),
-        status TEXT NOT NULL CHECK (status IN ('SUCCESS', 'FAILED', 'PENDING', 'CANCELLED')),
-        timestamp INTEGER NOT NULL,
+        action TEXT NOT NULL CHECK (action IN ('ENTRY', 'EXIT')),
+        status TEXT DEFAULT 'SUCCESS' CHECK (status IN ('SUCCESS', 'FAILED', 'PENDING')),
+        entry_time INTEGER,
+        exit_time INTEGER,
         photo_path TEXT,
-        validation_notes TEXT,
-        coordinates TEXT,
-        validation_method TEXT DEFAULT 'MANUAL' CHECK (validation_method IN ('MANUAL', 'QR_CODE', 'RFID', 'BIOMETRIC')),
-        approval_required INTEGER DEFAULT 0,
-        approved_by TEXT,
-        approval_timestamp INTEGER,
+        notes TEXT,
+        validation_method TEXT DEFAULT 'QR_CODE' CHECK (validation_method IN ('MANUAL', 'QR_CODE', 'RFID', 'BIOMETRIC')),
         created_by TEXT NOT NULL,
         device_id TEXT,
-        session_id TEXT,
-        ip_address TEXT,
         created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
         updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
         synced_at INTEGER,
         sync_status TEXT DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING', 'SYNCING', 'SYNCED', 'FAILED')),
-        FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE SET NULL,
-        FOREIGN KEY (created_by) REFERENCES users (user_id) ON DELETE RESTRICT,
-        FOREIGN KEY (approved_by) REFERENCES users (user_id) ON DELETE SET NULL
+        server_record_id TEXT,
+        FOREIGN KEY (created_by) REFERENCES users (user_id) ON DELETE RESTRICT
       )
     ''');
     
@@ -408,6 +404,7 @@ class DatabaseTablesService {
         code TEXT NOT NULL,
         name TEXT NOT NULL,
         description TEXT,
+        area REAL,
         area_hectares REAL,
         planting_year INTEGER,
         palm_count INTEGER,
@@ -704,9 +701,9 @@ class DatabaseTablesService {
       )
     ''');
     
-    // QR Scan History
+    // Gate QR Scan History (Renamed from qr_scan_history)
     await txn.execute('''
-      CREATE TABLE qr_scan_history (
+      CREATE TABLE gate_qr_scan_history (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         scan_id TEXT UNIQUE NOT NULL,
         user_id TEXT NOT NULL,
@@ -727,34 +724,57 @@ class DatabaseTablesService {
       )
     ''');
     
-    // Guest Logs (for Satpam Dashboard) - Enhanced for Intent-Based QR System
+    // Gate Guest Logs (Renamed from guest_logs)
     await txn.execute('''
-      CREATE TABLE guest_logs (
+      CREATE TABLE gate_guest_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         guest_id TEXT UNIQUE NOT NULL,
-        guest_name TEXT NOT NULL,
-        guest_company TEXT,
-        guest_purpose TEXT NOT NULL,
+        driver_name TEXT NOT NULL,
         contact_person TEXT,
-        driver_name TEXT,
         destination TEXT,
         entry_time INTEGER,
         exit_time INTEGER,
         vehicle_plate TEXT,
+        vehicle_type TEXT DEFAULT 'OTHER',
         gate_position TEXT NOT NULL,
         created_by TEXT NOT NULL,
-        status TEXT DEFAULT 'INSIDE' CHECK (status IN ('REGISTERED_FOR_ENTRY', 'INSIDE', 'REGISTERED_FOR_EXIT', 'EXITED', 'CANCELLED')),
+        company_id TEXT, -- Added for multi-tenancy
+        status TEXT DEFAULT 'ENTRY' CHECK (status IN ('ENTRY', 'EXIT', 'REGISTERED_FOR_ENTRY', 'EXITED', 'INSIDE', 'CANCELLED')),
         generation_intent TEXT CHECK (generation_intent IN ('ENTRY', 'EXIT')),
         notes TEXT,
-        photo_path TEXT,
         qr_code_data TEXT,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
         synced_at INTEGER,
-        sync_status TEXT DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING', 'SYNCING', 'SYNCED', 'FAILED', 'CONFLICT'))
+        sync_status TEXT DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING', 'SYNCING', 'SYNCED', 'FAILED', 'CONFLICT')),
+        
+        -- New server columns
+        entry_gate TEXT,
+        exit_gate TEXT,
+        authorized_user_id TEXT,
+        created_user_id TEXT,
+        device_id TEXT,
+        entry_pos TEXT,
+        exit_pos TEXT,
+        checkpoints TEXT, -- JSON
+        journey_status TEXT,
+        local_id TEXT,
+        deleted_at INTEGER,
+        id_card_number TEXT,
+        latitude REAL,
+        longitude REAL,
+        cargo_volume TEXT,
+        cargo_owner TEXT,
+        estimated_weight REAL,
+        delivery_order_number TEXT,
+        load_type TEXT,
+        second_cargo TEXT,
+        server_record_id TEXT,
+        sync_transaction_id TEXT,
+        registration_source TEXT
       )
     ''');
-    
+
     // Gate Check Photos (for Photo Documentation)
     await txn.execute('''
       CREATE TABLE gate_check_photos (
@@ -764,18 +784,124 @@ class DatabaseTablesService {
         related_record_id TEXT NOT NULL,
         file_path TEXT NOT NULL,
         file_name TEXT NOT NULL,
+        original_file_name TEXT,
         file_size INTEGER NOT NULL,
-        photo_type TEXT NOT NULL CHECK (photo_type IN ('ENTRY', 'EXIT', 'VEHICLE', 'GUEST', 'DOCUMENT', 'QR_CODE')),
+        file_extension TEXT NOT NULL DEFAULT '.jpg',
+        mime_type TEXT NOT NULL DEFAULT 'image/jpeg',
+        photo_type TEXT NOT NULL CHECK (photo_type IN ('ENTRY', 'EXIT', 'VEHICLE', 'VEHICLE_FRONT', 'VEHICLE_BACK', 'GUEST', 'DOCUMENT', 'QR_CODE')),
         latitude REAL,
         longitude REAL,
         taken_at INTEGER NOT NULL,
         created_by TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
+        updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
         synced_at INTEGER,
         sync_status TEXT DEFAULT 'PENDING',
+        sync_error TEXT,
         is_uploaded INTEGER DEFAULT 0,
         upload_url TEXT,
-        FOREIGN KEY (created_by) REFERENCES users (user_id) ON DELETE RESTRICT
+        server_photo_id TEXT
+      )
+    ''');
+    
+    // Gate QR Tokens table for Intent-Based QR System (Renamed from qr_tokens)
+    await txn.execute('''
+      CREATE TABLE gate_qr_tokens (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        token_id TEXT UNIQUE NOT NULL,
+        generation_intent TEXT NOT NULL CHECK (generation_intent IN ('ENTRY', 'EXIT')),
+        allowed_scan TEXT NOT NULL CHECK (allowed_scan IN ('ENTRY', 'EXIT')),
+        driver_name TEXT NOT NULL,
+        vehicle_plate TEXT NOT NULL,
+        vehicle_type TEXT,
+        notes TEXT,
+        generated_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        generated_by TEXT,
+        device_id TEXT NOT NULL,
+        device_fingerprint TEXT,
+        status TEXT DEFAULT 'active' CHECK (status IN ('active', 'used', 'expired', 'revoked')),
+        cross_device_enabled INTEGER DEFAULT 1,
+        single_use INTEGER DEFAULT 1,
+        used_at INTEGER,
+        used_by TEXT,
+        scanner_device_id TEXT,
+        validation_status TEXT,
+        token_data TEXT,
+        scan_intent TEXT,
+        scanner_location TEXT,
+        server_validation_id TEXT,
+        sync_status TEXT DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING', 'SYNCING', 'SYNCED', 'FAILED')),
+        sync_error TEXT,
+        synced_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER,
+        FOREIGN KEY (generated_by) REFERENCES users (user_id) ON DELETE RESTRICT,
+        FOREIGN KEY (used_by) REFERENCES users (user_id) ON DELETE SET NULL
+      )
+    ''');
+    
+    // Gate QR Validations table for tracking token validations (Renamed from qr_validations)
+    await txn.execute('''
+      CREATE TABLE gate_qr_validations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        token_id TEXT NOT NULL,
+        scan_intent TEXT NOT NULL CHECK (scan_intent IN ('ENTRY', 'EXIT')),
+        generation_intent TEXT NOT NULL CHECK (generation_intent IN ('ENTRY', 'EXIT')),
+        driver_name TEXT,
+        vehicle_plate TEXT,
+        vehicle_type TEXT,
+        scanner_device_id TEXT NOT NULL,
+        generator_device_id TEXT,
+        is_cross_device INTEGER DEFAULT 0,
+        scanner_location TEXT,
+        validated_at INTEGER NOT NULL,
+        validated_by TEXT NOT NULL,
+        sync_status TEXT DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING', 'SYNCING', 'SYNCED', 'FAILED')),
+        synced_at INTEGER,
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY (validated_by) REFERENCES users (user_id) ON DELETE RESTRICT
+      )
+    ''');
+    
+    // QR Validation Failures for audit trail
+    await txn.execute('''
+      CREATE TABLE qr_validation_failures (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        qr_data_hash TEXT NOT NULL,
+        scan_intent TEXT,
+        error_message TEXT NOT NULL,
+        scanner_device_id TEXT NOT NULL,
+        attempted_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    
+    // QR Tokens Cache for server-pulled tokens
+    await txn.execute('''
+      CREATE TABLE qr_tokens_cache (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        token_id TEXT UNIQUE NOT NULL,
+        generation_intent TEXT,
+        allowed_scan TEXT,
+        driver_name TEXT,
+        vehicle_plate TEXT,
+        status TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+    
+    // Sync Transactions Cache for server-pulled sync transactions
+    await txn.execute('''
+      CREATE TABLE sync_transactions_cache (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        transaction_id TEXT UNIQUE NOT NULL,
+        operation TEXT,
+        status TEXT,
+        started_at INTEGER,
+        completed_at INTEGER,
+        updated_at INTEGER NOT NULL
       )
     ''');
   }
@@ -861,9 +987,9 @@ class DatabaseTablesService {
         log_id TEXT UNIQUE NOT NULL,
         device_id TEXT NOT NULL,
         user_id TEXT NOT NULL,
-        user_role TEXT NOT NULL CHECK (user_role IN ('mandor', 'asisten', 'satpam', 'manager', 'area_manager', 'company_admin', 'super_admin')),
+        user_role TEXT NOT NULL CHECK (user_role IN ('MANDOR', 'ASISTEN', 'SATPAM', 'MANAGER', 'AREA_MANAGER', 'COMPANY_ADMIN', 'SUPER_ADMIN', 'TIMBANGAN', 'GRADING')),
         company_id TEXT NOT NULL,
-        operation_type TEXT NOT NULL CHECK (operation_type IN ('FULL_SYNC', 'INCREMENTAL_SYNC', 'PUSH_SYNC', 'PULL_SYNC', 'ROLE_SPECIFIC_SYNC')),
+        operation_type TEXT NOT NULL CHECK (operation_type IN ('FULL_SYNC', 'INCREMENTAL_SYNC', 'PUSH_SYNC', 'PULL_SYNC', 'ROLE_SPECIFIC_SYNC', 'GRAPHQL_FULL_SYNC')),
         sync_context TEXT CHECK (sync_context IN ('HARVEST_DATA', 'GATE_CHECK_DATA', 'APPROVAL_DATA', 'MASTER_DATA', 'USER_DATA', 'MIXED')),
         table_name TEXT,
         record_count INTEGER DEFAULT 0,
@@ -889,6 +1015,17 @@ class DatabaseTablesService {
       )
     ''');
     
+    // Sync Metadata (Key-value store for sync timestamps)
+    await txn.execute('''
+      CREATE TABLE sync_metadata (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key TEXT UNIQUE NOT NULL,
+        value TEXT NOT NULL,
+        created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
+        updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000)
+      )
+    ''');
+    
     // Triggers for automatic timestamp updates
     await txn.execute('''
       CREATE TRIGGER sync_queue_update_timestamp 
@@ -905,10 +1042,348 @@ class DatabaseTablesService {
         UPDATE sync_conflicts SET updated_at = (strftime('%s', 'now') * 1000) WHERE id = NEW.id;
       END;
     ''');
+    
+    // =========================================================================
+    // ENHANCED SYNC TABLES (for EnhancedConflictResolutionService)
+    // =========================================================================
+    
+    // Enhanced Sync Transactions (replaces and extends sync_queue)
+    await txn.execute('''
+      CREATE TABLE sync_transactions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        transaction_id TEXT UNIQUE NOT NULL,
+        operation_id TEXT UNIQUE NOT NULL,
+        transaction_type TEXT NOT NULL CHECK (transaction_type IN (
+          'SINGLE_RECORD', 'BATCH_OPERATION', 'BULK_SYNC', 
+          'CROSS_DEVICE_OPERATION', 'PARTIAL_UPDATE'
+        )),
+        operation_type TEXT NOT NULL CHECK (operation_type IN (
+          'CREATE', 'UPDATE', 'DELETE', 'BULK_CREATE', 'BULK_UPDATE', 'BULK_DELETE'
+        )),
+        priority INTEGER DEFAULT 1 CHECK (priority BETWEEN 1 AND 10),
+        table_name TEXT NOT NULL,
+        record_id TEXT NOT NULL,
+        server_record_id TEXT,
+        record_ids TEXT,
+        data TEXT NOT NULL,
+        original_data TEXT,
+        merged_data TEXT,
+        dependencies TEXT,
+        parent_transaction_id TEXT,
+        child_transaction_ids TEXT,
+        status TEXT DEFAULT 'PENDING' CHECK (status IN (
+          'PENDING', 'PROCESSING', 'PARTIAL_SUCCESS', 'COMPLETED', 
+          'FAILED', 'CANCELLED', 'CONFLICT', 'RETRY_SCHEDULED', 'EXPIRED'
+        )),
+        sync_attempt INTEGER DEFAULT 0,
+        max_retry_count INTEGER DEFAULT 5,
+        retry_backoff_ms INTEGER DEFAULT 1000,
+        origin_device_id TEXT,
+        target_device_id TEXT,
+        cross_device_operation INTEGER DEFAULT 0,
+        device_context TEXT,
+        qr_intent_type TEXT CHECK (qr_intent_type IN ('ENTRY', 'EXIT', NULL)),
+        qr_token_data TEXT,
+        conflict_resolution_strategy TEXT CHECK (conflict_resolution_strategy IN (
+          'CLIENT_WINS', 'SERVER_WINS', 'MERGE', 'MANUAL', 'AUTO_RESOLVE'
+        )),
+        conflict_data TEXT,
+        auto_resolve_attempted INTEGER DEFAULT 0,
+        manual_resolution_required INTEGER DEFAULT 0,
+        estimated_processing_time INTEGER,
+        actual_processing_time INTEGER,
+        data_size_bytes INTEGER,
+        compression_ratio REAL,
+        network_quality TEXT CHECK (network_quality IN ('EXCELLENT', 'GOOD', 'POOR', 'OFFLINE')),
+        last_error TEXT,
+        error_details TEXT,
+        error_count INTEGER DEFAULT 0,
+        critical_error INTEGER DEFAULT 0,
+        user_id TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        company_id TEXT,
+        session_id TEXT,
+        client_timestamp INTEGER NOT NULL,
+        scheduled_at INTEGER,
+        processing_started_at INTEGER,
+        processing_completed_at INTEGER,
+        last_sync_attempt_at INTEGER,
+        expires_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        synced_at INTEGER,
+        sync_status TEXT DEFAULT 'PENDING' CHECK (sync_status IN (
+          'PENDING', 'SYNCING', 'SYNCED', 'FAILED', 'CONFLICT'
+        )),
+        version INTEGER DEFAULT 1,
+        FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
+      )
+    ''');
+    
+    // Enhanced Sync Conflicts with Field-Level Resolution
+    await txn.execute('''
+      CREATE TABLE sync_conflicts_enhanced (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conflict_id TEXT UNIQUE NOT NULL,
+        transaction_id TEXT NOT NULL,
+        conflict_type TEXT NOT NULL CHECK (conflict_type IN (
+          'VERSION_MISMATCH', 'DATA_CONFLICT', 'DELETE_CONFLICT',
+          'CONSTRAINT_VIOLATION', 'CROSS_DEVICE_CONFLICT', 'SCHEMA_MISMATCH',
+          'QR_TOKEN_CONFLICT', 'INTENT_MISMATCH'
+        )),
+        severity TEXT DEFAULT 'MEDIUM' CHECK (severity IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')),
+        table_name TEXT NOT NULL,
+        record_id TEXT NOT NULL,
+        server_record_id TEXT,
+        local_data TEXT NOT NULL,
+        server_data TEXT NOT NULL,
+        base_data TEXT,
+        conflicting_fields TEXT,
+        field_resolutions TEXT,
+        auto_resolvable INTEGER DEFAULT 0,
+        resolution_confidence REAL DEFAULT 0.0,
+        resolution_strategy TEXT CHECK (resolution_strategy IN (
+          'CLIENT_WINS', 'SERVER_WINS', 'MERGE', 'MANUAL', 'FIELD_LEVEL_MERGE'
+        )),
+        resolution_data TEXT,
+        resolution_applied INTEGER DEFAULT 0,
+        resolution_notes TEXT,
+        origin_device_id TEXT,
+        conflict_device_id TEXT,
+        cross_device_context TEXT,
+        user_id TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        resolved_by TEXT,
+        resolution_source TEXT CHECK (resolution_source IN ('AUTO', 'MANUAL', 'SYSTEM')),
+        detected_at INTEGER NOT NULL,
+        resolved_at INTEGER,
+        client_timestamp INTEGER,
+        server_timestamp INTEGER,
+        status TEXT DEFAULT 'PENDING' CHECK (status IN (
+          'PENDING', 'AUTO_RESOLVED', 'MANUALLY_RESOLVED', 'ESCALATED', 'IGNORED', 'EXPIRED'
+        )),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        synced_at INTEGER,
+        sync_status TEXT DEFAULT 'PENDING' CHECK (sync_status IN (
+          'PENDING', 'SYNCING', 'SYNCED', 'FAILED'
+        )),
+        version INTEGER DEFAULT 1,
+        FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
+      )
+    ''');
+    
+    // Sync Sessions
+    await txn.execute('''
+      CREATE TABLE sync_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT UNIQUE NOT NULL,
+        device_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        company_id TEXT,
+        session_type TEXT NOT NULL CHECK (session_type IN (
+          'FULL_SYNC', 'INCREMENTAL_SYNC', 'PUSH_ONLY', 'PULL_ONLY', 
+          'SELECTIVE_SYNC', 'CROSS_DEVICE_SYNC'
+        )),
+        tables_to_sync TEXT,
+        sync_direction TEXT DEFAULT 'BIDIRECTIONAL' CHECK (sync_direction IN (
+          'PUSH', 'PULL', 'BIDIRECTIONAL'
+        )),
+        batch_size INTEGER DEFAULT 100,
+        max_concurrent_operations INTEGER DEFAULT 5,
+        conflict_resolution_mode TEXT DEFAULT 'AUTO' CHECK (conflict_resolution_mode IN (
+          'AUTO', 'MANUAL', 'CLIENT_WINS', 'SERVER_WINS'
+        )),
+        multi_device_session INTEGER DEFAULT 0,
+        participating_devices TEXT,
+        session_coordinator_device TEXT,
+        status TEXT DEFAULT 'INITIATED' CHECK (status IN (
+          'INITIATED', 'IN_PROGRESS', 'PAUSED', 'COMPLETED', 
+          'FAILED', 'CANCELLED', 'PARTIAL_SUCCESS'
+        )),
+        progress_percentage REAL DEFAULT 0.0,
+        current_table TEXT,
+        current_operation TEXT,
+        total_transactions INTEGER DEFAULT 0,
+        successful_transactions INTEGER DEFAULT 0,
+        failed_transactions INTEGER DEFAULT 0,
+        conflicts_detected INTEGER DEFAULT 0,
+        conflicts_resolved INTEGER DEFAULT 0,
+        auto_resolved_conflicts INTEGER DEFAULT 0,
+        manual_resolution_required INTEGER DEFAULT 0,
+        data_uploaded_bytes INTEGER DEFAULT 0,
+        data_downloaded_bytes INTEGER DEFAULT 0,
+        compression_savings_bytes INTEGER DEFAULT 0,
+        network_type TEXT,
+        average_response_time INTEGER,
+        peak_memory_usage INTEGER,
+        battery_usage_percentage REAL,
+        started_at INTEGER NOT NULL,
+        completed_at INTEGER,
+        last_activity_at INTEGER NOT NULL,
+        next_sync_scheduled_at INTEGER,
+        error_message TEXT,
+        error_details TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        synced_at INTEGER,
+        version INTEGER DEFAULT 1
+      )
+    ''');
+    
+    // Sync Dependencies
+    await txn.execute('''
+      CREATE TABLE sync_dependencies (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        dependency_id TEXT UNIQUE NOT NULL,
+        parent_transaction_id TEXT NOT NULL,
+        dependent_transaction_id TEXT NOT NULL,
+        dependency_type TEXT NOT NULL CHECK (dependency_type IN (
+          'HARD_DEPENDENCY', 'SOFT_DEPENDENCY', 'ORDERING_DEPENDENCY', 
+          'REFERENTIAL_INTEGRITY', 'CROSS_DEVICE_DEPENDENCY'
+        )),
+        dependency_reason TEXT,
+        is_blocking INTEGER DEFAULT 1,
+        dependency_weight INTEGER DEFAULT 1,
+        cross_device_dependency INTEGER DEFAULT 0,
+        origin_device_context TEXT,
+        status TEXT DEFAULT 'PENDING' CHECK (status IN (
+          'PENDING', 'SATISFIED', 'FAILED', 'TIMEOUT', 'IGNORED'
+        )),
+        resolution_attempts INTEGER DEFAULT 0,
+        max_resolution_attempts INTEGER DEFAULT 5,
+        created_at INTEGER NOT NULL,
+        resolved_at INTEGER,
+        timeout_at INTEGER,
+        CHECK (parent_transaction_id != dependent_transaction_id)
+      )
+    ''');
+    
+    // Sync Performance Metrics
+    await txn.execute('''
+      CREATE TABLE sync_performance_metrics (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        metric_id TEXT UNIQUE NOT NULL,
+        device_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        company_id TEXT,
+        session_id TEXT,
+        transaction_id TEXT,
+        metric_type TEXT NOT NULL CHECK (metric_type IN (
+          'SYNC_DURATION', 'CONFLICT_RESOLUTION_TIME', 'NETWORK_LATENCY',
+          'BATCH_PROCESSING_TIME', 'QUEUE_PROCESSING_TIME', 'DATABASE_OPERATION_TIME',
+          'COMPRESSION_RATIO', 'ERROR_RATE', 'SUCCESS_RATE', 'RETRY_COUNT'
+        )),
+        metric_category TEXT CHECK (metric_category IN (
+          'PERFORMANCE', 'RELIABILITY', 'EFFICIENCY', 'ERROR_TRACKING'
+        )),
+        metric_value REAL NOT NULL,
+        metric_unit TEXT DEFAULT 'ms',
+        baseline_value REAL,
+        threshold_warning REAL,
+        threshold_critical REAL,
+        table_name TEXT,
+        operation_type TEXT,
+        record_count INTEGER,
+        data_size_bytes INTEGER,
+        network_type TEXT,
+        connection_quality TEXT,
+        device_performance_class TEXT,
+        battery_level INTEGER,
+        available_memory_mb INTEGER,
+        storage_available_mb INTEGER,
+        measured_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        synced_at INTEGER,
+        sync_status TEXT DEFAULT 'PENDING' CHECK (sync_status IN (
+          'PENDING', 'SYNCING', 'SYNCED', 'FAILED'
+        )),
+        version INTEGER DEFAULT 1
+      )
+    ''');
+    
+    // Sync Event Log
+    await txn.execute('''
+      CREATE TABLE sync_event_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_id TEXT UNIQUE NOT NULL,
+        event_type TEXT NOT NULL CHECK (event_type IN (
+          'SYNC_STARTED', 'SYNC_COMPLETED', 'SYNC_FAILED', 'CONFLICT_DETECTED',
+          'CONFLICT_RESOLVED', 'TRANSACTION_CREATED', 'TRANSACTION_COMPLETED',
+          'CROSS_DEVICE_OPERATION', 'QR_OPERATION', 'BATCH_OPERATION',
+          'ERROR_OCCURRED', 'RETRY_ATTEMPTED', 'DEPENDENCY_RESOLVED'
+        )),
+        event_category TEXT CHECK (event_category IN (
+          'SYNC', 'CONFLICT', 'TRANSACTION', 'ERROR', 'CROSS_DEVICE', 'PERFORMANCE'
+        )),
+        severity TEXT DEFAULT 'INFO' CHECK (severity IN ('DEBUG', 'INFO', 'WARN', 'ERROR', 'CRITICAL')),
+        message TEXT NOT NULL,
+        description TEXT,
+        event_data TEXT,
+        device_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        company_id TEXT,
+        session_id TEXT,
+        transaction_id TEXT,
+        conflict_id TEXT,
+        table_name TEXT,
+        record_id TEXT,
+        operation_type TEXT,
+        duration_ms INTEGER,
+        memory_usage_bytes INTEGER,
+        network_bytes INTEGER,
+        event_timestamp INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        synced_at INTEGER,
+        sync_status TEXT DEFAULT 'PENDING' CHECK (sync_status IN (
+          'PENDING', 'SYNCING', 'SYNCED', 'FAILED'
+        )),
+        version INTEGER DEFAULT 1
+      )
+    ''');
+    
+    // Photo Sync Queue (for background photo upload)
+    await txn.execute('''
+      CREATE TABLE photo_sync_queue (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        local_id TEXT UNIQUE NOT NULL,
+        token_id TEXT NOT NULL,
+        photo_type TEXT,
+        original_file_path TEXT,
+        original_size INTEGER,
+        compressed_data TEXT,
+        compressed_size INTEGER,
+        compression_ratio REAL,
+        photo_format TEXT,
+        checksum TEXT,
+        thumbnail_data TEXT,
+        compression_metadata TEXT,
+        sync_priority TEXT,
+        sync_status TEXT DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING', 'SYNCING', 'SYNCED', 'FAILED')),
+        retry_count INTEGER DEFAULT 0,
+        last_error TEXT,
+        synced_at INTEGER,
+        created_at INTEGER NOT NULL,
+        metadata TEXT
+      )
+    ''');
   }
 
   // System Tables
   Future<void> createSystemTables(Transaction txn) async {
+    // App Settings (for storing sync timestamps and other app-level settings)
+    await txn.execute('''
+      CREATE TABLE app_settings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key TEXT UNIQUE NOT NULL,
+        value TEXT,
+        type TEXT DEFAULT 'STRING' CHECK (type IN ('STRING', 'INTEGER', 'REAL', 'BOOLEAN', 'JSON')),
+        description TEXT,
+        created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
+        updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000)
+      )
+    ''');
+
     // Notifications
     await txn.execute('''
       CREATE TABLE notifications (
@@ -1008,10 +1483,10 @@ class DatabaseTablesService {
     await txn.execute('CREATE INDEX idx_gate_check_records_sync_status ON gate_check_records (sync_status)');
     
     // Guest Log indexes
-    await txn.execute('CREATE INDEX idx_guest_logs_guest_id ON guest_logs (guest_id)');
-    await txn.execute('CREATE INDEX idx_guest_logs_status ON guest_logs (status)');
-    await txn.execute('CREATE INDEX idx_guest_logs_generation_intent ON guest_logs (generation_intent)');
-    await txn.execute('CREATE INDEX idx_guest_logs_sync_status ON guest_logs (sync_status)');
+    await txn.execute('CREATE INDEX idx_gate_guest_logs_guest_id ON gate_guest_logs (guest_id)');
+    await txn.execute('CREATE INDEX idx_gate_guest_logs_status ON gate_guest_logs (status)');
+    await txn.execute('CREATE INDEX idx_gate_guest_logs_generation_intent ON gate_guest_logs (generation_intent)');
+    await txn.execute('CREATE INDEX idx_gate_guest_logs_sync_status ON gate_guest_logs (sync_status)');
     
     // Sync indexes
     await txn.execute('CREATE INDEX idx_sync_queue_status ON sync_queue (status)');
@@ -1039,11 +1514,59 @@ class DatabaseTablesService {
     await txn.execute('CREATE INDEX idx_sync_logs_mandor_harvest ON sync_logs (user_role, sync_context) WHERE user_role = "mandor" AND sync_context = "HARVEST_DATA"');
     await txn.execute('CREATE INDEX idx_sync_logs_satpam_gate ON sync_logs (user_role, sync_context) WHERE user_role = "satpam" AND sync_context = "GATE_CHECK_DATA"');
     
+    // App Settings index
+    await txn.execute('CREATE INDEX idx_app_settings_key ON app_settings (key)');
+
     // Notification indexes
     await txn.execute('CREATE INDEX idx_notifications_user_id ON notifications (user_id)');
     await txn.execute('CREATE INDEX idx_notifications_is_read ON notifications (is_read)');
     await txn.execute('CREATE INDEX idx_notifications_type ON notifications (type)');
     await txn.execute('CREATE INDEX idx_notifications_created_at ON notifications (created_at)');
+    
+    // QR Tokens indexes (Intent-Based QR System)
+    await txn.execute('CREATE INDEX idx_qr_tokens_token_id ON gate_qr_tokens (token_id)');
+    await txn.execute('CREATE INDEX idx_qr_tokens_status ON gate_qr_tokens (status)');
+    await txn.execute('CREATE INDEX idx_qr_tokens_generation_intent ON gate_qr_tokens (generation_intent)');
+    await txn.execute('CREATE INDEX idx_qr_tokens_expires_at ON gate_qr_tokens (expires_at)');
+    await txn.execute('CREATE INDEX idx_qr_tokens_sync_status ON gate_qr_tokens (sync_status)');
+    await txn.execute('CREATE INDEX idx_qr_tokens_generated_by ON gate_qr_tokens (generated_by)');
+    await txn.execute('CREATE INDEX idx_qr_tokens_vehicle_plate ON gate_qr_tokens (vehicle_plate)');
+    
+    // QR Validations indexes
+    await txn.execute('CREATE INDEX idx_qr_validations_token_id ON gate_qr_validations (token_id)');
+    await txn.execute('CREATE INDEX idx_qr_validations_validated_at ON gate_qr_validations (validated_at)');
+    await txn.execute('CREATE INDEX idx_qr_validations_sync_status ON gate_qr_validations (sync_status)');
+    await txn.execute('CREATE INDEX idx_qr_validations_scan_intent ON gate_qr_validations (scan_intent)');
+    
+    // QR Tokens Cache indexes
+    await txn.execute('CREATE INDEX idx_qr_tokens_cache_token_id ON qr_tokens_cache (token_id)');
+    await txn.execute('CREATE INDEX idx_qr_tokens_cache_status ON qr_tokens_cache (status)');
+    
+    // Enhanced Sync Transactions indexes
+    await txn.execute('CREATE INDEX idx_sync_transactions_status ON sync_transactions (status)');
+    await txn.execute('CREATE INDEX idx_sync_transactions_priority ON sync_transactions (priority DESC, created_at ASC)');
+    await txn.execute('CREATE INDEX idx_sync_transactions_user_device ON sync_transactions (user_id, device_id)');
+    await txn.execute('CREATE INDEX idx_sync_transactions_table_name ON sync_transactions (table_name)');
+    await txn.execute('CREATE INDEX idx_sync_transactions_sync_status ON sync_transactions (sync_status)');
+    
+    // Enhanced Sync Conflicts indexes
+    await txn.execute('CREATE INDEX idx_sync_conflicts_enhanced_status ON sync_conflicts_enhanced (status)');
+    await txn.execute('CREATE INDEX idx_sync_conflicts_enhanced_severity ON sync_conflicts_enhanced (severity, detected_at DESC)');
+    await txn.execute('CREATE INDEX idx_sync_conflicts_enhanced_table_record ON sync_conflicts_enhanced (table_name, record_id)');
+    await txn.execute('CREATE INDEX idx_sync_conflicts_enhanced_user_device ON sync_conflicts_enhanced (user_id, device_id)');
+    
+    // Sync Sessions indexes
+    await txn.execute('CREATE INDEX idx_sync_sessions_device_user ON sync_sessions (device_id, user_id)');
+    await txn.execute('CREATE INDEX idx_sync_sessions_status ON sync_sessions (status)');
+    
+    // Sync Event Log indexes
+    await txn.execute('CREATE INDEX idx_sync_event_log_severity ON sync_event_log (severity, event_timestamp DESC)');
+
+    // Additional synchronization indexes
+    await txn.execute('CREATE INDEX idx_gate_guest_logs_server_record_id ON gate_guest_logs (server_record_id)');
+    await txn.execute('CREATE INDEX idx_photo_sync_queue_local_id ON photo_sync_queue (local_id)');
+    await txn.execute('CREATE INDEX idx_photo_sync_queue_sync_status ON photo_sync_queue (sync_status)');
+    await txn.execute('CREATE INDEX idx_photo_sync_queue_token_id ON photo_sync_queue (token_id)');
   }
 
   // Create views for complex queries

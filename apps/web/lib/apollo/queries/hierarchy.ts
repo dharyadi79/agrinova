@@ -1,4 +1,4 @@
-import { gql } from '@apollo/client';
+import { gql } from 'graphql-tag';
 
 // Get hierarchy tree query
 export const GET_HIERARCHY_TREE = gql`
@@ -83,12 +83,12 @@ export const GET_HIERARCHY_NODE = gql`
         assignedBy {
           id
           username
-          nama
+          name
         }
         user {
           id
           username
-          nama
+          name
           email
           role
         }
@@ -113,7 +113,7 @@ export const GET_HIERARCHY_NODE = gql`
         performedBy {
           id
           username
-          nama
+          name
         }
         performedAt
         changes
@@ -123,13 +123,13 @@ export const GET_HIERARCHY_NODE = gql`
       createdBy {
         id
         username
-        nama
+        name
       }
       updatedAt
       updatedBy {
         id
         username
-        nama
+        name
       }
     }
   }
@@ -163,7 +163,7 @@ export const CREATE_HIERARCHY_NODE = gql`
       createdBy {
         id
         username
-        nama
+        name
       }
     }
   }
@@ -184,7 +184,7 @@ export const UPDATE_HIERARCHY_NODE = gql`
       updatedBy {
         id
         username
-        nama
+        name
       }
       auditTrail {
         id
@@ -192,7 +192,7 @@ export const UPDATE_HIERARCHY_NODE = gql`
         performedBy {
           id
           username
-          nama
+          name
         }
         performedAt
         changes
@@ -224,7 +224,7 @@ export const MOVE_HIERARCHY_NODE = gql`
       movedBy {
         id
         username
-        nama
+        name
       }
     }
   }
@@ -240,7 +240,7 @@ export const DELETE_HIERARCHY_NODE = gql`
       affectedUsers {
         id
         username
-        nama
+        name
         reassignedTo {
           id
           name
@@ -256,7 +256,7 @@ export const DELETE_HIERARCHY_NODE = gql`
       deletedBy {
         id
         username
-        nama
+        name
       }
     }
   }
@@ -346,7 +346,7 @@ export const GET_HIERARCHY_CONFLICTS = gql`
       resolvedBy {
         id
         username
-        nama
+        name
       }
       status
     }
@@ -363,7 +363,7 @@ export const RESOLVE_HIERARCHY_CONFLICT = gql`
       resolvedBy {
         id
         username
-        nama
+        name
       }
       resolutionDetails
       affectedNodes {
@@ -540,7 +540,7 @@ export const HIERARCHY_CHANGES_SUBSCRIPTION = gql`
       performedBy {
         id
         username
-        nama
+        name
       }
       performedAt
       reason
@@ -667,12 +667,12 @@ export interface HierarchyNode {
   createdBy?: {
     id: string;
     username: string;
-    nama: string;
+    name: string;
   };
   updatedAt: string;
   updatedBy?: {
     id: string;
     username: string;
-    nama: string;
+    name: string;
   };
 }

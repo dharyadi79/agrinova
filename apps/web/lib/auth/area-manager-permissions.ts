@@ -13,7 +13,7 @@ export class AreaManagerPermissionValidator {
    * Only super-admin can assign/modify Area Manager company assignments
    */
   static canManageAreaManagerAssignments(user: User): boolean {
-    return user.role === 'super_admin' && user.permissions.includes(PERMISSIONS.ASSIGN_AREA_MANAGER_COMPANIES);
+    return user.role === 'SUPER_ADMIN' && user.permissions.includes(PERMISSIONS.ASSIGN_AREA_MANAGER_COMPANIES);
   }
 
   /**
@@ -21,7 +21,7 @@ export class AreaManagerPermissionValidator {
    * Only super-admin can view Area Manager company assignment details
    */
   static canViewAreaManagerAssignments(user: User): boolean {
-    return user.role === 'super_admin' && user.permissions.includes(PERMISSIONS.VIEW_AREA_MANAGER_ASSIGNMENTS);
+    return user.role === 'SUPER_ADMIN' && user.permissions.includes(PERMISSIONS.VIEW_AREA_MANAGER_ASSIGNMENTS);
   }
 
   /**
@@ -48,7 +48,7 @@ export class AreaManagerPermissionValidator {
    * Check if Area Manager user is valid for multi-company assignments
    */
   static isValidAreaManagerUser(targetUser: User): boolean {
-    return targetUser.role === 'area_manager' && targetUser.status === 'active';
+    return targetUser.role === 'AREA_MANAGER' && (targetUser as any).status === 'active';
   }
 
   /**
@@ -149,10 +149,10 @@ export class AreaManagerPermissionValidator {
       canModifyAreaManager: user.permissions.includes(PERMISSIONS.USER_UPDATE),
       canDeleteAreaManager: user.permissions.includes(PERMISSIONS.USER_DELETE),
       effectiveRole: user.role,
-      restrictionLevel: user.role === 'super_admin' ? 'NONE' : 
-                       user.role === 'company_admin' ? 'COMPANY' :
-                       user.role === 'area_manager' ? 'COMPANY' :
-                       user.role === 'manager' ? 'ESTATE' : 'DIVISION'
+      restrictionLevel: user.role === 'SUPER_ADMIN' ? 'NONE' :
+                       user.role === 'COMPANY_ADMIN' ? 'COMPANY' :
+                       user.role === 'AREA_MANAGER' ? 'COMPANY' :
+                       user.role === 'MANAGER' ? 'ESTATE' : 'DIVISION'
     };
   }
 

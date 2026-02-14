@@ -5,13 +5,15 @@ import { AreaManagerPermissionValidator } from './area-manager-permissions';
 
 // Role hierarchy levels
 export const ROLE_HIERARCHY_LEVELS: Record<UserRole, number> = {
-  'super_admin': 0,      // Top level
-  'company_admin': 1,    // Company level
-  'area_manager': 2,     // Multi-estate level
-  'manager': 3,          // Estate level
-  'asisten': 4,          // Division level
-  'mandor': 4,           // Division level
-  'satpam': 4,           // Division level (with estate scope)
+  'SUPER_ADMIN': 0,      // Top level
+  'COMPANY_ADMIN': 1,    // Company level
+  'AREA_MANAGER': 2,     // Multi-estate level
+  'MANAGER': 3,          // Estate level
+  'ASISTEN': 4,          // Division level
+  'MANDOR': 4,           // Division level
+  'SATPAM': 4,           // Division level (with estate scope)
+  'TIMBANGAN': 4,        // Estate level (weighing)
+  'GRADING': 4,          // Estate level (grading)
 };
 
 // Role management capabilities
@@ -20,37 +22,47 @@ export const ROLE_MANAGEMENT_RULES: Record<UserRole, {
   scopeLevel: 'system' | 'company' | 'estate' | 'division';
   mustAssignScope: boolean;
 }> = {
-  'super_admin': {
-    canManage: ['company_admin', 'area_manager', 'manager', 'asisten', 'mandor', 'satpam'],
+  'SUPER_ADMIN': {
+    canManage: ['COMPANY_ADMIN', 'AREA_MANAGER', 'MANAGER', 'ASISTEN', 'MANDOR', 'SATPAM', 'TIMBANGAN', 'GRADING'],
     scopeLevel: 'system',
     mustAssignScope: false
   },
-  'company_admin': {
-    canManage: ['area_manager', 'manager', 'asisten', 'mandor', 'satpam'],
+  'COMPANY_ADMIN': {
+    canManage: ['AREA_MANAGER', 'MANAGER', 'ASISTEN', 'MANDOR', 'SATPAM', 'TIMBANGAN', 'GRADING'],
     scopeLevel: 'company',
     mustAssignScope: true
   },
-  'area_manager': {
-    canManage: ['manager', 'asisten', 'mandor', 'satpam'],
+  'AREA_MANAGER': {
+    canManage: ['MANAGER', 'ASISTEN', 'MANDOR', 'SATPAM', 'TIMBANGAN', 'GRADING'],
     scopeLevel: 'company', // Can manage across multiple estates
     mustAssignScope: true
   },
-  'manager': {
-    canManage: ['asisten', 'mandor', 'satpam'],
+  'MANAGER': {
+    canManage: ['ASISTEN', 'MANDOR', 'SATPAM', 'TIMBANGAN', 'GRADING'],
     scopeLevel: 'estate',
     mustAssignScope: true
   },
-  'asisten': {
+  'ASISTEN': {
     canManage: [],
     scopeLevel: 'division',
     mustAssignScope: true
   },
-  'mandor': {
+  'MANDOR': {
     canManage: [],
     scopeLevel: 'division',
     mustAssignScope: true
   },
-  'satpam': {
+  'SATPAM': {
+    canManage: [],
+    scopeLevel: 'estate',
+    mustAssignScope: true
+  },
+  'TIMBANGAN': {
+    canManage: [],
+    scopeLevel: 'estate',
+    mustAssignScope: true
+  },
+  'GRADING': {
     canManage: [],
     scopeLevel: 'estate',
     mustAssignScope: true
@@ -66,7 +78,7 @@ export const ROLE_ASSIGNMENT_REQUIREMENTS: Record<UserRole, {
   allowsMultipleCompanies: boolean;
   description: string;
 }> = {
-  'super_admin': {
+  'SUPER_ADMIN': {
     requiresCompany: false,
     requiresEstate: false,
     requiresDivision: false,
@@ -74,7 +86,7 @@ export const ROLE_ASSIGNMENT_REQUIREMENTS: Record<UserRole, {
     allowsMultipleCompanies: false,
     description: 'Akses sistem penuh - tidak terikat lokasi'
   },
-  'company_admin': {
+  'COMPANY_ADMIN': {
     requiresCompany: true,
     requiresEstate: false,
     requiresDivision: false,
@@ -82,7 +94,7 @@ export const ROLE_ASSIGNMENT_REQUIREMENTS: Record<UserRole, {
     allowsMultipleCompanies: false,
     description: 'Mengelola semua estate dan divisi dalam perusahaan'
   },
-  'area_manager': {
+  'AREA_MANAGER': {
     requiresCompany: true,
     requiresEstate: false,
     requiresDivision: false,
@@ -90,7 +102,7 @@ export const ROLE_ASSIGNMENT_REQUIREMENTS: Record<UserRole, {
     allowsMultipleCompanies: true,
     description: 'Mengelola multiple estate lintas perusahaan (hanya super-admin yang bisa assign)'
   },
-  'manager': {
+  'MANAGER': {
     requiresCompany: true,
     requiresEstate: true,
     requiresDivision: false,
@@ -98,7 +110,7 @@ export const ROLE_ASSIGNMENT_REQUIREMENTS: Record<UserRole, {
     allowsMultipleCompanies: false,
     description: 'Mengelola multiple estate dalam perusahaan'
   },
-  'asisten': {
+  'ASISTEN': {
     requiresCompany: true,
     requiresEstate: true,
     requiresDivision: true,
@@ -106,7 +118,7 @@ export const ROLE_ASSIGNMENT_REQUIREMENTS: Record<UserRole, {
     allowsMultipleCompanies: false,
     description: 'Bertanggung jawab atas multiple divisi'
   },
-  'mandor': {
+  'MANDOR': {
     requiresCompany: true,
     requiresEstate: true,
     requiresDivision: true,
@@ -114,13 +126,29 @@ export const ROLE_ASSIGNMENT_REQUIREMENTS: Record<UserRole, {
     allowsMultipleCompanies: false,
     description: 'Mengawasi operasional divisi tertentu'
   },
-  'satpam': {
+  'SATPAM': {
     requiresCompany: true,
     requiresEstate: true,
     requiresDivision: false,
     allowsMultipleEstates: false,
     allowsMultipleCompanies: false,
     description: 'Mengelola gate check estate tertentu'
+  },
+  'TIMBANGAN': {
+    requiresCompany: true,
+    requiresEstate: true,
+    requiresDivision: false,
+    allowsMultipleEstates: false,
+    allowsMultipleCompanies: false,
+    description: 'Mengelola penimbangan estate tertentu'
+  },
+  'GRADING': {
+    requiresCompany: true,
+    requiresEstate: true,
+    requiresDivision: false,
+    allowsMultipleEstates: false,
+    allowsMultipleCompanies: false,
+    description: 'Mengelola grading estate tertentu'
   },
 };
 
@@ -213,9 +241,9 @@ export class HierarchicalRoleManager {
     }
 
     // Special validation for Area Manager multi-company assignments
-    if (targetUserData.role === 'area_manager') {
+    if (targetUserData.role === 'AREA_MANAGER') {
       // Only super-admin can assign Area Managers to multiple companies
-      if (currentUser.role !== 'super_admin') {
+      if (currentUser.role !== 'SUPER_ADMIN') {
         result.errors.push('Hanya super-admin yang dapat mengelola assignment Area Manager');
         result.isValid = false;
       }
@@ -663,7 +691,7 @@ export class HierarchicalRoleManager {
     // TODO: In real implementation, this would query from database
     // For now, return mock data based on user's assignedCompanies
     const areaManager = await mockAuthService.getUserById(areaManagerUserId);
-    if (!areaManager || areaManager.role !== 'area_manager') {
+    if (!areaManager || areaManager.role !== 'AREA_MANAGER') {
       return [];
     }
 
@@ -708,7 +736,7 @@ export class HierarchicalRoleManager {
     companyId: string,
     permissionType?: 'view' | 'reports' | 'users' | 'logs' | 'export'
   ): Promise<boolean> {
-    if (areaManagerUser.role !== 'area_manager') {
+    if (areaManagerUser.role !== 'AREA_MANAGER') {
       return false;
     }
 
@@ -742,7 +770,7 @@ export class HierarchicalRoleManager {
     }
 
     const allUsers = await mockAuthService.getAllUsers();
-    const areaManagers = allUsers.filter(u => u.role === 'area_manager');
+    const areaManagers = allUsers.filter(u => u.role === 'AREA_MANAGER');
     const allCompanies = await mockCompanyDataService.getCompanies();
 
     const stats = {

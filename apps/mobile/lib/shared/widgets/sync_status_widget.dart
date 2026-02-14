@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:logger/logger.dart';
+import 'package:get_it/get_it.dart';
 
 import '../../core/services/graphql_sync_service.dart';
 import '../../core/services/enhanced_batch_sync_service.dart';
@@ -37,6 +38,7 @@ class SyncStatusWidget extends StatefulWidget {
 class _SyncStatusWidgetState extends State<SyncStatusWidget>
     with TickerProviderStateMixin {
   static final Logger _logger = Logger();
+  final GetIt sl = GetIt.instance;
   
   late GraphQLSyncService _graphqlSyncService;
   late EnhancedBatchSyncService _batchSyncService;
@@ -49,7 +51,7 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget>
   late Animation<double> _progressAnimation;
   
   // Stream subscriptions
-  StreamSubscription<SyncProgressReport>? _batchSyncSubscription;
+  StreamSubscription<BatchSyncEvent>? _batchSyncSubscription;
   StreamSubscription<PhotoUploadProgress>? _photoSyncSubscription;
   Timer? _statusRefreshTimer;
   
@@ -62,7 +64,7 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget>
   String _lastErrorMessage = '';
   bool _isNetworkAvailable = false;
   DateTime? _lastSyncTime;
-  SyncProgressReport? _currentSyncReport;
+  BatchSyncEvent? _currentSyncReport;
   List<PhotoUploadProgress> _activePhotoUploads = [];
   
   @override
@@ -115,13 +117,13 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget>
   
   void _initializeServices() {
     try {
-      _graphqlSyncService = GraphQLSyncService();
+      _graphqlSyncService = sl<GraphQLSyncService>();
       
       _batchSyncService = EnhancedBatchSyncService();
       _photoSyncService = GateCheckPhotoSyncService();
       
       // Listen to batch sync progress
-      _batchSyncSubscription = _batchSyncService.progressStream.listen(
+      _batchSyncSubscription = _batchSyncService.eventStream.listen(
         _onBatchSyncProgress,
         onError: (error) => _logger.e('Batch sync stream error', error: error),
       );
@@ -198,28 +200,29 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget>
     }
   }
   
-  void _onBatchSyncProgress(SyncProgressReport report) {
+  void _onBatchSyncProgress(BatchSyncEvent event) {
     if (mounted) {
       setState(() {
-        _currentSyncReport = report;
-        _overallProgress = report.progress;
-        _currentPhase = report.message;
+        _currentSyncReport = event;
+        _overallProgress = event.progress ?? 0.0;
+        _currentPhase = event.message;
         
-        switch (report.phase) {
-          case SyncPhase.initializing:
-          case SyncPhase.processing:
+        switch (event.type) {
+          case BatchSyncEventType.BATCH_QUEUED:
+          case BatchSyncEventType.BATCH_STARTED:
+          case BatchSyncEventType.BATCH_PROGRESS:
             _currentState = SyncStatusState.syncing;
             break;
-          case SyncPhase.completed:
+          case BatchSyncEventType.BATCH_COMPLETED:
             _currentState = SyncStatusState.idle;
             widget.onSyncComplete?.call();
             break;
-          case SyncPhase.completedWithErrors:
+          case BatchSyncEventType.BATCH_CANCELLED:
             _currentState = SyncStatusState.warning;
             break;
-          case SyncPhase.error:
+          case BatchSyncEventType.BATCH_FAILED:
             _currentState = SyncStatusState.error;
-            _lastErrorMessage = report.error ?? 'Unknown sync error';
+            _lastErrorMessage = event.error ?? 'Unknown sync error';
             widget.onSyncError?.call(_lastErrorMessage);
             break;
         }
@@ -296,6 +299,9 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget>
   }
   
   Widget _buildCompactView() {
+    final pendingOps = _pendingOperations;
+    final pendingPhotos = _pendingPhotos;
+    
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
@@ -322,9 +328,9 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget>
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              if (_pendingOperations > 0 || _pendingPhotos > 0)
+              if (pendingOps > 0 || pendingPhotos > 0)
                 Text(
-                  '${_pendingOperations} ops, ${_pendingPhotos} photos',
+                  '$pendingOps ops, $pendingPhotos photos',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Colors.grey[600],
                     fontSize: 10,
@@ -540,7 +546,6 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget>
         icon = Icon(Icons.warning, color: Colors.amber, size: 20);
         break;
       case SyncStatusState.idle:
-      default:
         icon = Icon(
           Icons.cloud_done,
           color: _isNetworkAvailable ? Colors.green : Colors.grey,
@@ -671,7 +676,6 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget>
       case SyncStatusState.warning:
         return Colors.amber;
       case SyncStatusState.idle:
-      default:
         return _isNetworkAvailable ? Colors.green : Colors.grey;
     }
   }
@@ -687,7 +691,6 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget>
       case SyncStatusState.warning:
         return 'Partial sync';
       case SyncStatusState.idle:
-      default:
         if (_isNetworkAvailable) {
           return 'Up to date';
         } else {
@@ -835,8 +838,9 @@ class _SyncStatusIndicatorState extends State<SyncStatusIndicator>
       case SyncStatusState.warning:
         return Icons.warning;
       case SyncStatusState.idle:
-      default:
         return Icons.cloud_done;
+      case SyncStatusState.syncing:
+        return Icons.sync;
     }
   }
   
@@ -851,7 +855,6 @@ class _SyncStatusIndicatorState extends State<SyncStatusIndicator>
       case SyncStatusState.warning:
         return Colors.amber;
       case SyncStatusState.idle:
-      default:
         return Colors.green;
     }
   }

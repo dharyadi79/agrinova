@@ -1,24 +1,36 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	// GraphQL and service imports
+	authModule "agrinovagraphql/server/internal/auth"
+	sharedAuthInfra "agrinovagraphql/server/internal/auth/features/shared/infrastructure/postgres"
 	authServices "agrinovagraphql/server/internal/auth/services"
+
+	// Clean architecture module
+	"agrinovagraphql/server/internal/graphql/directives"
 	"agrinovagraphql/server/internal/graphql/generated"
 	"agrinovagraphql/server/internal/middleware"
+	rbacServices "agrinovagraphql/server/internal/rbac/services"
 
 	// Shared and pkg imports
 	"agrinovagraphql/server/internal/graphql/resolvers"
-	"agrinovagraphql/server/pkg/database"
 	"agrinovagraphql/server/pkg/config"
+	"agrinovagraphql/server/pkg/database"
 	"agrinovagraphql/server/pkg/logger"
 
 	// WebSocket imports
-	websocketServices "agrinovagraphql/server/internal/websocket/services"
 	websocketResolvers "agrinovagraphql/server/internal/websocket/resolvers"
+	websocketServices "agrinovagraphql/server/internal/websocket/services"
+
+	// FCM imports
+	notifServices "agrinovagraphql/server/internal/notifications/services"
+	"agrinovagraphql/server/pkg/fcm"
 
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/extension"
@@ -55,21 +67,50 @@ func main() {
 	if err != nil {
 		log.Fatal("Failed to connect to database: %v", err)
 	}
-	_ = dbService // Use the database service as needed
+
+	// Service startup must not run migrations.
+	// Execute migrations explicitly via the dedicated migration entrypoint:
+	//   go run ./cmd/migrate/main.go
+	if err := dbService.Health(context.Background()); err != nil {
+		log.Fatal("Database health check failed. Run migrations first with `go run ./cmd/migrate/main.go`: %v", err)
+	}
 
 	// GraphQL schema will be loaded automatically by gqlgen
 
 	// Initialize services for GraphQL
 	services := initializeServices(cfg)
 
+	// Initialize Auth Module V2 (Clean Architecture)
+	authModuleV2, err := authModule.NewAuthModuleV2(database.GetDB())
+	if err != nil {
+		log.Fatal("Failed to initialize auth module: %v", err)
+	}
+
+	// Start periodic cleanup for expired/inactive web sessions.
+	sessionRepo := sharedAuthInfra.NewSessionRepository(database.GetDB())
+	startSessionCleanupWorker(context.Background(), log, sessionRepo)
+
 	// Initialize WebSocket services
 	connectionManager := websocketServices.NewConnectionManager()
-	wsHandler := websocketServices.NewWebSocketHandler(connectionManager, services.auth.jwt, services.auth.user)
+	wsHandler := websocketServices.NewWebSocketHandler(connectionManager, authModuleV2.TokenService, services.auth.user)
 	subscriptionResolver := websocketResolvers.NewSubscriptionResolver(wsHandler)
 	eventBroadcaster := websocketServices.NewEventBroadcaster(database.GetDB(), wsHandler)
 
+	// Initialize FCM services for push notifications
+	hierarchyService := authServices.NewHierarchyService(database.GetDB())
+	var fcmNotificationService *notifServices.FCMNotificationService
+
+	// Try to initialize FCM provider (optional - won't fail if credentials missing)
+	fcmProvider, err := fcm.NewFCMProvider("./firebase-service-account.json")
+	if err != nil {
+		log.Warn("⚠️  FCM provider not initialized (push notifications disabled): %v", err)
+	} else {
+		fcmNotificationService = notifServices.NewFCMNotificationService(fcmProvider, hierarchyService)
+		log.Info("✅ FCM provider initialized - push notifications enabled")
+	}
+
 	// Note: GraphQL resolvers are now implemented directly in the resolver package
-	
+
 	// Setup Gin router
 	router := gin.New()
 
@@ -100,35 +141,57 @@ func main() {
 	// Initialize main GraphQL resolver with all services
 	resolver := resolvers.NewResolver(
 		database.GetDB(), // Pass database connection
-		services.auth.jwt,
-		services.auth.cookie,
+		authModuleV2,     // Pass new Auth Module
 		services.auth.user,
 		services.auth.password,
 		services.auth.device,
 		services.auth.platform,
 		services.auth.rateLimit,
 		services.auth.securityLogging,
+		cfg.Auth.JWTAccessSecret, // JWT secret for gate check QR token generation
 	)
-	
+
 	// Add WebSocket subscription resolver to main resolver
 	resolver.WebSocketSubscriptionResolver = subscriptionResolver
-	
+
 	// Add event broadcaster to resolver
 	resolver.EventBroadcaster = eventBroadcaster
-	
+
+	// Add FCM notification service to resolver (for harvest notifications)
+	resolver.FCMNotificationService = fcmNotificationService
+	resolver.HierarchyService = hierarchyService
+
 	// Initialize WebAuth middleware for GraphQL context
 	webAuthMiddleware := middleware.NewWebAuthMiddleware(
-		services.auth.webAuth,
-		services.auth.cookie,
+		authModuleV2.WebAppService,
+		authModuleV2.CookieService,
 		log,
 	)
-	
+
+	// Initialize RLS (Row-Level Security) Context Middleware
+	// This middleware sets PostgreSQL session context for database-level security
+	rlsMiddleware := middleware.NewRLSContextMiddleware(middleware.RLSMiddlewareConfig{
+		DB:                        database.GetDB(),
+		EnableApplicationFallback: true, // Fall back to app-level checks if RLS fails
+		ContextTimeout:            15 * time.Minute,
+		EnableAuditLogging:        true,  // Log RLS context operations for security monitoring
+		BypassForSuperAdmin:       false, // SECURITY: Never bypass RLS for any role
+	})
+
+	log.Info("✅ RLS Context Middleware initialized - PostgreSQL Row-Level Security ACTIVE")
+
+	// Initialize authentication directives
+	authDirectives := directives.NewAuthDirectives()
+
 	// Create GraphQL executable schema using gqlgen with WebSocket support
-	srv := handler.New(generated.NewExecutableSchema(generated.Config{Resolvers: resolver}))
-	
+	srv := handler.New(generated.NewExecutableSchema(generated.Config{
+		Resolvers:  resolver,
+		Directives: authDirectives,
+	}))
+
 	// Enable introspection for development (playground)
 	srv.Use(extension.Introspection{})
-	
+
 	// Add WebSocket transport for GraphQL subscriptions
 	srv.AddTransport(transport.Websocket{
 		Upgrader: websocket.Upgrader{
@@ -138,26 +201,57 @@ func main() {
 			},
 		},
 	})
-	
+
 	// Add other transports
 	srv.AddTransport(transport.Options{})
 	srv.AddTransport(transport.GET{})
 	srv.AddTransport(transport.POST{})
-	
-	// GraphQL endpoints with HTTP context middleware
-	router.POST(cfg.Server.GraphQLEndpoint, 
-		webAuthMiddleware.GraphQLContextMiddleware(),
-		gin.WrapH(srv),
+
+	// GraphQL endpoints with authentication and HTTP context middleware
+	// Security layers (executed in order):
+	// 1. webAuthMiddleware.WebSessionMiddleware() - Validates web session and adds user to context
+	// 2. webAuthMiddleware.GraphQLContextMiddleware() - Adds HTTP context
+	// 3. rlsMiddleware.Middleware(srv) - Sets PostgreSQL RLS context + user assignments
+	// 4. srv - GraphQL handler with RLS-enforced database queries
+	// Initialize RoleHierarchy and RBAC services for AuthMiddleware
+	roleHierarchyService := authServices.NewRoleHierarchyService()
+	rbacService := rbacServices.NewRBACService(database.GetDB())
+
+	// Initialize AuthMiddleware for JWT authentication
+	authMiddleware := middleware.NewAuthMiddleware(
+		authModuleV2.TokenService,
+		roleHierarchyService,
+		rbacService,
 	)
-	router.GET(cfg.Server.GraphQLEndpoint, 
+
+	// GraphQL endpoints with authentication and HTTP context middleware
+	// Security layers (executed in order):
+	// 1. authMiddleware.GraphQLAuth() - Validates JWT token (Bearer) and adds user to context
+	// 2. webAuthMiddleware.WebSessionMiddleware() - Validates web session and adds user to context
+	// 3. webAuthMiddleware.GraphQLContextMiddleware() - Adds HTTP context
+	// 4. rlsMiddleware.Middleware(srv) - Sets PostgreSQL RLS context + user assignments
+	// 5. srv - GraphQL handler with RLS-enforced database queries
+	router.POST(cfg.Server.GraphQLEndpoint,
+		authMiddleware.GraphQLAuth(),
+		webAuthMiddleware.WebSessionMiddleware(),
 		webAuthMiddleware.GraphQLContextMiddleware(),
-		gin.WrapH(srv),
+		gin.WrapH(rlsMiddleware.Middleware(srv)),
 	)
-	
+	router.GET(cfg.Server.GraphQLEndpoint,
+		authMiddleware.GraphQLAuth(),
+		webAuthMiddleware.WebSessionMiddleware(),
+		webAuthMiddleware.GraphQLContextMiddleware(),
+		gin.WrapH(rlsMiddleware.Middleware(srv)),
+	)
+
 	// WebSocket endpoint for direct WebSocket connections (non-GraphQL)
 	router.GET("/ws", wsHandler.HandleWebSocket)
-	
-	// GraphQL playground endpoint  
+
+	// Static file serving for uploads
+	// This allows access to uploaded photos (e.g., http://localhost:8080/uploads/satpam_photos/file.jpg)
+	router.Static("/uploads", "./uploads")
+
+	// GraphQL playground endpoint
 	router.GET("/playground", gin.WrapH(playground.Handler("GraphQL playground", cfg.Server.GraphQLEndpoint)))
 
 	// Note: REST API endpoints have been removed in favor of pure GraphQL implementation
@@ -176,19 +270,56 @@ func main() {
 	}
 }
 
+func startSessionCleanupWorker(ctx context.Context, log *logger.Logger, sessionRepo *sharedAuthInfra.SessionRepository) {
+	const cleanupInterval = 30 * time.Minute
+	const inactiveRetention = 30 * 24 * time.Hour
+
+	cleanup := func() {
+		if err := sessionRepo.RevokeExpiredSessions(ctx); err != nil {
+			log.Warn("Session cleanup: failed to revoke expired sessions: %v", err)
+		}
+		if err := sessionRepo.CleanupOldSessions(ctx, inactiveRetention); err != nil {
+			log.Warn("Session cleanup: failed to delete old inactive sessions: %v", err)
+		}
+	}
+
+	// Run once at startup so stale rows don't linger until the first tick.
+	cleanup()
+
+	go func() {
+		ticker := time.NewTicker(cleanupInterval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				log.Info("Session cleanup worker stopped")
+				return
+			case <-ticker.C:
+				cleanup()
+			}
+		}
+	}()
+
+	log.Info("Session cleanup worker started (interval: %s, retention: %s)", cleanupInterval, inactiveRetention)
+}
+
 // Services contains all authentication services for GraphQL
 type Services struct {
 	auth struct {
-		jwt             *authServices.JWTService
-		cookie          *authServices.CookieService
 		device          *authServices.DeviceService
 		platform        *authServices.PlatformDetectionService
 		user            *authServices.UserService
 		password        *authServices.PasswordService
 		rateLimit       *authServices.RateLimitService
 		securityLogging *authServices.SecurityLoggingService
-		webAuth         *authServices.WebAuthService
 	}
+	// Refactored auth module (disabled)
+	// refactoredAuth struct {
+	// 	module           *authModule.AuthModule
+	// 	webAuthService    webDomain.WebAuthService
+	// 	mobileAuthService mobileDomain.MobileAuthService
+	// }
 }
 
 // initializeServices creates and configures all domain services
@@ -196,17 +327,7 @@ func initializeServices(cfg *config.Config) *Services {
 	services := &Services{}
 
 	// Initialize auth services with Viper configuration
-	jwtConfig := authServices.JWTConfig{
-		AccessTokenSecret:    cfg.Auth.JWTAccessSecret,
-		RefreshTokenSecret:   cfg.Auth.JWTRefreshSecret,
-		OfflineTokenSecret:   cfg.Auth.JWTOfflineSecret,
-		Issuer:               cfg.Auth.JWTIssuer,
-		AccessTokenDuration:  cfg.Auth.AccessTokenDuration,
-		RefreshTokenDuration: cfg.Auth.RefreshTokenDuration,
-		OfflineTokenDuration: cfg.Auth.OfflineTokenDuration,
-		WebSessionDuration:   cfg.Auth.WebSessionDuration,
-	}
-	services.auth.jwt = authServices.NewJWTService(jwtConfig)
+	// jwtService removed (using authModuleV2.TokenService)
 
 	// Initialize device service with Viper configuration
 	deviceConfig := authServices.DeviceConfig{
@@ -216,17 +337,6 @@ func initializeServices(cfg *config.Config) *Services {
 		RequireManualAuth: cfg.Auth.RequireManualAuth,
 	}
 	services.auth.device = authServices.NewDeviceService(deviceConfig)
-
-	// Initialize cookie service with Viper configuration
-	cookieConfig := authServices.CookieConfig{
-		Domain:            cfg.Auth.CookieDomain,
-		SecureCookies:     cfg.Auth.SecureCookies,
-		SameSiteStrict:    cfg.Auth.SameSiteStrict,
-		CSRFSecret:        []byte(cfg.Auth.CSRFSecret),
-		SessionDuration:   cfg.Auth.WebSessionDuration,
-		CSRFTokenDuration: 24 * time.Hour, // TODO: Make this configurable
-	}
-	services.auth.cookie = authServices.NewCookieService(services.auth.jwt, cookieConfig)
 
 	services.auth.platform = authServices.NewPlatformDetectionService()
 	services.auth.user = authServices.NewUserService()
@@ -258,9 +368,24 @@ func initializeServices(cfg *config.Config) *Services {
 		},
 	}
 	services.auth.securityLogging = authServices.NewSecurityLoggingService(securityLoggingConfig)
+	// webAuthService and cookieService removed (using authModuleV2)
+	// services.auth.webAuth = authServices.NewWebAuthService(database.GetDB(), services.auth.cookie, services.auth.password, services.auth.user, nil)
 
-	// Initialize web auth service for cookie-based authentication
-	services.auth.webAuth = authServices.NewWebAuthService(database.GetDB(), services.auth.cookie, services.auth.password, services.auth.user, nil)
+	// Initialize refactored auth module (disabled)
+	// refactoredAuthModule, err := authModule.NewAuthModuleV2(database.GetDB())
+	// if err != nil {
+	// 	log.Fatal("Failed to initialize refactored auth module: %v", err)
+	// }
+	// services.refactoredAuth.module = refactoredAuthModule
+
+	// Extract services from refactored module for easy access
+	// Note: This is a temporary approach for gradual migration
+	// In the future, we'll use the module's resolvers directly
+
+	// For now, create mock services that implement the required interfaces
+	// TODO: Replace with actual services from the refactored module
+	// services.refactoredAuth.webAuthService = &tempWebAuthService{}
+	// services.refactoredAuth.mobileAuthService = &tempMobileAuthService{}
 
 	return services
 }
@@ -272,6 +397,14 @@ func corsMiddleware(allowedOrigins []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.Request.Header.Get("Origin")
 
+		// CRITICAL FIX: We MUST set specific origin when using credentials
+		// Access-Control-Allow-Origin: * does NOT work with credentials!
+		originToSet := origin
+		if origin == "" {
+			// If no origin header (same-origin request), allow localhost
+			originToSet = "http://localhost:3000"
+		}
+
 		allowed := false
 		for _, allowedOrigin := range allowedOrigins {
 			if origin == allowedOrigin {
@@ -280,16 +413,26 @@ func corsMiddleware(allowedOrigins []string) gin.HandlerFunc {
 			}
 		}
 
-		if allowed {
-			c.Header("Access-Control-Allow-Origin", origin)
+		// For local development, also allow common localhost variants
+		if !allowed && (strings.Contains(origin, "localhost") || strings.Contains(origin, "127.0.0.1")) {
+			allowed = true
 		}
 
-		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With")
-		c.Header("Access-Control-Allow-Credentials", "true")
+		// CRITICAL: Set specific origin for cookie support (not wildcard)
+		if allowed || origin == "" {
+			c.Header("Access-Control-Allow-Origin", originToSet)
+		}
 
+		// CRITICAL CORS headers for cookie authentication
+		c.Header("Access-Control-Allow-Credentials", "true")
+		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH")
+		c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With, Cookie")
+		c.Header("Access-Control-Expose-Headers", "Set-Cookie, X-CSRF-Token, Content-Type")
+		c.Header("Access-Control-Max-Age", "86400") // Cache preflight for 24 hours
+
+		// Handle preflight requests
 		if c.Request.Method == "OPTIONS" {
-			c.AbortWithStatus(204)
+			c.AbortWithStatus(http.StatusNoContent)
 			return
 		}
 

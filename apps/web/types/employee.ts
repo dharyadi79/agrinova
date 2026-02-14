@@ -10,6 +10,7 @@ export enum EmployeeType {
 export interface Employee {
   id: string;
   companyId: string;
+  divisionId?: string;
   employeeId: string;
   fullName: string;
   position?: string;
@@ -25,6 +26,8 @@ export interface Employee {
 }
 
 export interface CreateEmployeeRequest {
+  companyId?: string;
+  divisionId?: string;
   employeeId: string;
   fullName: string;
   position?: string;

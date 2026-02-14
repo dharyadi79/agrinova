@@ -1,13 +1,10 @@
-import 'package:gql/ast.dart';
 import 'package:graphql_flutter/graphql_flutter.dart';
 
-/// GraphQL queries and mutations for authentication
 class AuthQueries {
-  
-  /// Login mutation for mobile devices - Updated for Go GraphQL API
+  // Mobile Login Mutation - Direct for mobile clients
   static const String loginMutation = r'''
-    mutation Login($input: LoginInput!) {
-      login(input: $input) {
+    mutation MobileLogin($input: MobileLoginInput!) {
+      mobileLogin(input: $input) {
         accessToken
         refreshToken
         offlineToken
@@ -19,77 +16,43 @@ class AuthQueries {
         user {
           id
           username
-          nama
+          name
           email
           role
-          companyId
-          companyName
-          permissions
-          profile
-          createdAt
-          updatedAt
+          isActive
+          managerId
+          manager {
+            id
+            name
+          }
         }
         assignments {
           companies {
             id
-            nama
-            kodePabrik
-            alamat
-            latitude
-            longitude
-            contactPerson
-            telepon
-            email
+            name
             status
-            tanggalBerdiri
-            luasLahan
-            jumlahBlok
-            varietasUtama
-            kapasitasPabrik
-            createdAt
-            updatedAt
+            address
+            phone
           }
           estates {
             id
-            nama
-            kode
+            name
             companyId
-            areaManager
-            manager
-            alamat
-            latitude
-            longitude
-            luasTotal
-            luasPlantingArea
-            jumlahBlok
-            varietasUtama
-            tahunTanam
-            statusOperasional
-            createdAt
-            updatedAt
+            location
+            luasHa
           }
           divisions {
             id
-            nama
-            kode
+            name
+            code
             estateId
-            asisten
-            mandor
-            luasDivisi
-            jumlahBlok
-            varietasDominan
-            umurTanamanRataRata
-            targetProduksi
-            statusOperasional
-            createdAt
-            updatedAt
           }
         }
       }
     }
   ''';
 
-  /// Refresh token mutation
+  // Refresh Token Mutation
   static const String refreshTokenMutation = r'''
     mutation RefreshToken($input: RefreshTokenInput!) {
       refreshToken(input: $input) {
@@ -104,124 +67,127 @@ class AuthQueries {
         user {
           id
           username
-          nama
+          name
+          email
           role
-          companyId
+          isActive
+          managerId
+        }
+        assignments {
+          companies {
+            id
+            name
+            status
+          }
+          estates {
+            id
+            name
+            companyId
+          }
+          divisions {
+            id
+            name
+            code
+            estateId
+          }
         }
       }
     }
   ''';
 
-  /// Logout mutation
+  // Logout Mutation
   static const String logoutMutation = r'''
-    mutation Logout($deviceId: String) {
-      logout(deviceId: $deviceId) {
-        success
-        message
-      }
+    mutation Logout {
+      logout
     }
   ''';
 
-  /// Validate offline token mutation
+  // Validate Offline Token Mutation
   static const String validateOfflineTokenMutation = r'''
-    mutation ValidateOfflineToken($input: OfflineValidationInput!) {
+    mutation ValidateOfflineToken($input: ValidateOfflineTokenInput!) {
       validateOfflineToken(input: $input) {
-        success
         valid
-        user {
-          id
+        payload {
+          sub
           username
-          nama
           role
-          companyId
+          permissions
+          iat
+          exp
+          jti
         }
-        device {
-          deviceId
-          trusted
-        }
-        validUntil
+        reason
       }
     }
   ''';
 
-  /// Register device mutation
+  // Register Device Mutation
   static const String registerDeviceMutation = r'''
     mutation RegisterDevice($input: DeviceRegistrationInput!) {
       registerDevice(input: $input) {
         success
-        deviceId
         trusted
-        registeredAt
+        deviceId
       }
     }
   ''';
-
-  /// Revoke device mutation
+  
+  // Revoke Device Mutation
   static const String revokeDeviceMutation = r'''
     mutation RevokeDevice($deviceId: String!) {
       revokeDevice(deviceId: $deviceId) {
         success
-        message
       }
     }
   ''';
 
-  /// Trust device mutation
+  // Trust Device Mutation
   static const String trustDeviceMutation = r'''
     mutation TrustDevice($deviceId: String!) {
       trustDevice(deviceId: $deviceId) {
         success
-        trusted
       }
     }
   ''';
 
-  /// Get current user query
+  // Get Current User Query
   static const String getCurrentUserQuery = r'''
-    query GetCurrentUser {
+    query Me {
       me {
         id
         username
         email
-        nama
-        fullName
         role
+        nama: name
+        isActive
         companyId
-        companyName
         permissions
-        profile
-        createdAt
-        updatedAt
       }
     }
   ''';
 
-  /// Get user devices query
+  // Get User Devices Query
   static const String getUserDevicesQuery = r'''
-    query GetUserDevices {
+    query UserDevices {
       userDevices {
+        id
         deviceId
-        fingerprint
         platform
-        osVersion
-        appVersion
+        lastSeen
+        isActive
+        deviceFingerprint
         trusted
-        lastActive
-        registeredAt
       }
     }
   ''';
 
-  // Helper methods to create query options
-
-  /// Create login mutation options - Updated for Go GraphQL API
+  /// Create login mutation options - using MobileLoginInput
   static MutationOptions loginOptions({
     required String identifier,
     required String password,
     String? deviceId,
     String? deviceFingerprint,
     String platform = 'ANDROID',
-    bool rememberDevice = true,
   }) {
     return MutationOptions(
       document: gql(loginMutation),
@@ -229,10 +195,9 @@ class AuthQueries {
         'input': {
           'identifier': identifier,
           'password': password,
+          'platform': platform,
           if (deviceId != null) 'deviceId': deviceId,
           if (deviceFingerprint != null) 'deviceFingerprint': deviceFingerprint,
-          'platform': platform,
-          'rememberDevice': rememberDevice,
         },
       },
       errorPolicy: ErrorPolicy.all,
@@ -252,7 +217,7 @@ class AuthQueries {
         'input': {
           'refreshToken': refreshToken,
           'deviceId': deviceId,
-          'fingerprint': fingerprint,
+          'deviceFingerprint': fingerprint,
         },
       },
       errorPolicy: ErrorPolicy.all,
@@ -264,9 +229,8 @@ class AuthQueries {
   static MutationOptions logoutOptions({String? deviceId}) {
     return MutationOptions(
       document: gql(logoutMutation),
-      variables: {
-        if (deviceId != null) 'deviceId': deviceId,
-      },
+      // No variables needed for argument-less logout
+      variables: {},
       errorPolicy: ErrorPolicy.all,
       fetchPolicy: FetchPolicy.networkOnly,
     );
@@ -284,7 +248,7 @@ class AuthQueries {
         'input': {
           'offlineToken': offlineToken,
           'deviceId': deviceId,
-          'fingerprint': fingerprint,
+          'deviceFingerprint': fingerprint,
         },
       },
       errorPolicy: ErrorPolicy.all,

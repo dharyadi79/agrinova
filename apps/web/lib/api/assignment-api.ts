@@ -1,4 +1,5 @@
 import { GraphQLAssignmentService } from '@/lib/apollo/services/assignment-service';
+import cookieApiClient from './cookie-client';
 import type {
   AssignmentFilters as GraphQLAssignmentFilters,
   AssignmentInput,
@@ -421,8 +422,9 @@ export class AssignmentAPI {
     }>;
   }> {
     try {
-      const response = await cookieApiClient.post('/assignments/validate', { assignments });
-      return response.data;
+      type ValidationResponse = { valid: boolean; errors: Array<{ userId: string; assignmentType: string; issues: string[] }>; warnings: Array<{ userId: string; assignmentType: string; warnings: string[] }> };
+      const response = await cookieApiClient.post<ValidationResponse>('/assignments/validate', { assignments });
+      return (response.data || response) as ValidationResponse;
     } catch (error) {
       console.warn('Assignment validation endpoint not available');
       

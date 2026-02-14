@@ -20,20 +20,39 @@ class QRScanResultPage extends StatefulWidget {
 
 class _QRScanResultPageState extends State<QRScanResultPage> {
   final TextEditingController _notesController = TextEditingController();
+  final TextEditingController _secondCargoController = TextEditingController();
   double _actualWeight = 0.0;
   bool _isSubmitting = false;
 
   @override
+  void initState() {
+    super.initState();
+    final existingSecondCargo =
+        (widget.guestData['second_cargo'] ?? widget.guestData['secondCargo'])
+            ?.toString();
+    if (existingSecondCargo != null && existingSecondCargo.trim().isNotEmpty) {
+      _secondCargoController.text = existingSecondCargo.trim();
+    }
+  }
+
+  @override
   void dispose() {
     _notesController.dispose();
+    _secondCargoController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final directionText = widget.detectedDirection == GateCheckDirection.entry ? 'MASUK' : 'KELUAR';
-    final directionColor = widget.detectedDirection == GateCheckDirection.entry ? Colors.green : Colors.red;
-    final directionIcon = widget.detectedDirection == GateCheckDirection.entry ? Icons.login : Icons.logout;
+    final directionText = widget.detectedDirection == GateCheckDirection.entry
+        ? 'MASUK'
+        : 'KELUAR';
+    final directionColor = widget.detectedDirection == GateCheckDirection.entry
+        ? Colors.green
+        : Colors.red;
+    final directionIcon = widget.detectedDirection == GateCheckDirection.entry
+        ? Icons.login
+        : Icons.logout;
 
     return Scaffold(
       backgroundColor: Colors.grey[50],
@@ -48,7 +67,8 @@ class _QRScanResultPageState extends State<QRScanResultPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildScanResultHeader(directionText, directionColor, directionIcon),
+            _buildScanResultHeader(
+                directionText, directionColor, directionIcon),
             const SizedBox(height: 16),
             _buildGuestInfoCard(),
             const SizedBox(height: 16),
@@ -62,7 +82,8 @@ class _QRScanResultPageState extends State<QRScanResultPage> {
     );
   }
 
-  Widget _buildScanResultHeader(String directionText, Color directionColor, IconData directionIcon) {
+  Widget _buildScanResultHeader(
+      String directionText, Color directionColor, IconData directionIcon) {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -158,11 +179,16 @@ class _QRScanResultPageState extends State<QRScanResultPage> {
               ],
             ),
             const SizedBox(height: 16),
-            _buildInfoRow('Nama Tamu', widget.guestData['name'] ?? 'Tidak tersedia'),
-            _buildInfoRow('Nomor Polisi', widget.guestData['vehicle_plate'] ?? 'Tidak tersedia'),
-            _buildInfoRow('Tujuan', widget.guestData['purpose'] ?? 'Business Visit'),
-            _buildInfoRow('Jenis Kargo', widget.guestData['cargo_type'] ?? 'General Cargo'),
-            if (widget.guestData['do_number'] != null && widget.guestData['do_number'].toString().isNotEmpty)
+            _buildInfoRow(
+                'Nama Tamu', widget.guestData['name'] ?? 'Tidak tersedia'),
+            _buildInfoRow('Nomor Polisi',
+                widget.guestData['vehicle_plate'] ?? 'Tidak tersedia'),
+            _buildInfoRow(
+                'Tujuan', widget.guestData['destination'] ?? 'Business Visit'),
+            _buildInfoRow('Jenis Kargo',
+                widget.guestData['cargo_type'] ?? 'General Cargo'),
+            if (widget.guestData['do_number'] != null &&
+                widget.guestData['do_number'].toString().isNotEmpty)
               _buildInfoRow('No. DO', widget.guestData['do_number']),
             _buildInfoRow(
               'Estimasi Berat',
@@ -228,6 +254,19 @@ class _QRScanResultPageState extends State<QRScanResultPage> {
               ),
               const SizedBox(height: 16),
             ],
+            // Muatan 2nd Field - for additional cargo input
+            TextFormField(
+              controller: _secondCargoController,
+              decoration: InputDecoration(
+                labelText: 'Angkutan Sekondari (Opsional)',
+                hintText: 'Contoh: pupuk, alat, atau muatan tambahan',
+                prefixIcon: const Icon(Icons.inventory_2_outlined),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
             TextFormField(
               controller: _notesController,
               decoration: InputDecoration(
@@ -294,18 +333,17 @@ class _QRScanResultPageState extends State<QRScanResultPage> {
                   )
                 : const Icon(Icons.check_circle),
             label: Text(
-              _isSubmitting 
-                ? 'Menyimpan...' 
-                : 'Konfirmasi Gate Check',
+              _isSubmitting ? 'Menyimpan...' : 'Konfirmasi Gate Check',
               style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
               ),
             ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: widget.detectedDirection == GateCheckDirection.entry 
-                  ? Colors.green 
-                  : Colors.red,
+              backgroundColor:
+                  widget.detectedDirection == GateCheckDirection.entry
+                      ? Colors.green
+                      : Colors.red,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -343,6 +381,8 @@ class _QRScanResultPageState extends State<QRScanResultPage> {
       _isSubmitting = true;
     });
 
+    final normalizedSecondCargo = _secondCargoController.text.trim();
+
     // Pass the data back to the previous screen
     Navigator.of(context).pop({
       'confirmed': true,
@@ -350,6 +390,8 @@ class _QRScanResultPageState extends State<QRScanResultPage> {
       'scannedToken': widget.scannedToken,
       'detectedDirection': widget.detectedDirection,
       'actualWeight': _actualWeight,
+      'secondCargo':
+          normalizedSecondCargo.isNotEmpty ? normalizedSecondCargo : null,
       'notes': _notesController.text.trim(),
     });
   }

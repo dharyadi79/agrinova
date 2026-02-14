@@ -6,7 +6,8 @@ import '../../features/gate_check/data/models/gate_check_models.dart';
 
 /// Service untuk handle cross-device gate check operations
 class CrossDeviceGateService {
-  static final CrossDeviceGateService _instance = CrossDeviceGateService._internal();
+  static final CrossDeviceGateService _instance =
+      CrossDeviceGateService._internal();
   factory CrossDeviceGateService() => _instance;
   CrossDeviceGateService._internal();
 
@@ -31,13 +32,13 @@ class CrossDeviceGateService {
       // This handles cross-device scenario where entry was on different device
       final entryFromQR = _constructEntryFromQRData(qrGuestData);
       if (entryFromQR != null) {
-        _logger.d('Constructed entry data from QR for cross-device exit: $vehiclePlate');
+        _logger.d(
+            'Constructed entry data from QR for cross-device exit: $vehiclePlate');
         return entryFromQR;
       }
 
       _logger.w('No entry record found for vehicle: $vehiclePlate');
       return null;
-      
     } catch (e) {
       _logger.e('Error finding entry for exit', error: e);
       return null;
@@ -49,7 +50,8 @@ class CrossDeviceGateService {
     try {
       final result = await _db.query(
         'gate_guest_logs',
-        where: 'vehicle_plate = ? AND exit_time IS NOT NULL AND generation_intent = ?',
+        where:
+            'vehicle_plate = ? AND exit_time IS NOT NULL AND generation_intent = ?',
         whereArgs: [vehiclePlate, 'EXIT'],
         limit: 1,
       );
@@ -60,7 +62,6 @@ class CrossDeviceGateService {
       return false;
     }
   }
-
 
   /// Validate exit can be processed
   Future<Map<String, dynamic>> validateExitProcessing({
@@ -90,15 +91,15 @@ class CrossDeviceGateService {
 
       // 3. Validate time window
       final entryTime = DateTime.fromMillisecondsSinceEpoch(
-        entryReference['entry_time'] as int
-      );
+          entryReference['entry_time'] as int);
       final now = DateTime.now();
       final stayDuration = now.difference(entryTime);
 
       if (stayDuration.inMinutes < 5) {
         return {
           'isValid': false,
-          'error': 'Kendaraan baru masuk ${stayDuration.inMinutes} menit lalu. Minimal 5 menit.',
+          'error':
+              'Kendaraan baru masuk ${stayDuration.inMinutes} menit lalu. Minimal 5 menit.',
           'errorType': 'TOO_SOON'
         };
       }
@@ -116,7 +117,6 @@ class CrossDeviceGateService {
         'entryReference': entryReference,
         'stayDuration': stayDuration,
       };
-
     } catch (e) {
       _logger.e('Error validating exit processing', error: e);
       return {
@@ -129,11 +129,13 @@ class CrossDeviceGateService {
 
   // Private helper methods
 
-  Future<Map<String, dynamic>?> _findLocalEntryRecord(String vehiclePlate) async {
+  Future<Map<String, dynamic>?> _findLocalEntryRecord(
+      String vehiclePlate) async {
     try {
       final result = await _db.query(
         'gate_guest_logs',
-        where: 'vehicle_plate = ? AND entry_time IS NOT NULL AND exit_time IS NULL',
+        where:
+            'vehicle_plate = ? AND entry_time IS NOT NULL AND exit_time IS NULL',
         whereArgs: [vehiclePlate],
         orderBy: 'entry_time DESC',
         limit: 1,
@@ -146,7 +148,8 @@ class CrossDeviceGateService {
     }
   }
 
-  Map<String, dynamic>? _constructEntryFromQRData(Map<String, dynamic> qrGuestData) {
+  Map<String, dynamic>? _constructEntryFromQRData(
+      Map<String, dynamic> qrGuestData) {
     try {
       // Construct entry data from QR token data
       final issuedAt = qrGuestData['issued_at'] as DateTime?;
@@ -185,18 +188,24 @@ class CrossDeviceGateService {
   }) async {
     try {
       _logger.i('Creating exit record for vehicle: $vehiclePlate');
-      
+      final normalizedSecondCargo = secondCargo?.trim();
+
       // Create guest log exit data
       final now = DateTime.now();
       final guestLogExitData = {
         'driver_name': driverName,
         'vehicle_plate': vehiclePlate,
-        'vehicle_type': qrGuestData.vehicleType ?? entryReference?['vehicle_type'] ?? 'Lainnya',
+        'vehicle_type': qrGuestData.vehicleType ??
+            entryReference?['vehicle_type'] ??
+            'Lainnya',
         'destination': 'Exit Processing',
         'gate_position': posNumber,
         'created_by': createdBy,
         'notes': notes,
-        'second_cargo': secondCargo,
+        'second_cargo':
+            (normalizedSecondCargo != null && normalizedSecondCargo.isNotEmpty)
+                ? normalizedSecondCargo
+                : null,
         'generation_intent': 'EXIT',
         'entry_time': null,
         'exit_time': now.millisecondsSinceEpoch,
@@ -205,22 +214,20 @@ class CrossDeviceGateService {
 
       // Save exit record to database with createdBy for audit trail
       final exitId = await _db.createGuestLog(guestLogExitData);
-      
+
       // If there's an entry reference, update it to mark as completed
-      if (entryReference != null && entryReference['gate_check_id'] != 'CROSS_DEVICE_ENTRY') {
-        await _db.updateGuestLogExit(
-          entryReference['gate_check_id'], 
-          {
-            'actual_weight': actualWeight,
-            'exit_notes': notes,
-            'updated_by': createdBy,
-            'username': createdBy, // Track who processed the exit
-          }
-        );
+      if (entryReference != null &&
+          entryReference['gate_check_id'] != 'CROSS_DEVICE_ENTRY') {
+        await _db.updateGuestLogExit(entryReference['gate_check_id'], {
+          'actual_weight': actualWeight,
+          'exit_notes': notes,
+          'updated_by': createdBy,
+          'username': createdBy, // Track who processed the exit
+        });
       }
 
       _logger.i('Exit record created successfully: $exitId');
-      
+
       return exitId;
     } catch (e) {
       _logger.e('Failed to create exit record for $vehiclePlate', error: e);

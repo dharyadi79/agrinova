@@ -1,4 +1,4 @@
-import { gql } from '@apollo/client';
+import { gql } from 'graphql-tag';
 
 // Get all API keys
 export const GET_API_KEYS = gql`

@@ -5,13 +5,15 @@ import '../../../../core/services/role_service.dart';
 import '../../../../core/config/app_config.dart';
 import '../../../auth/presentation/blocs/auth_bloc.dart';
 import '../../../../shared/widgets/logout_menu_widget.dart';
+import '../../../../shared/widgets/auth_listener_wrapper.dart';
 
 class CompanyAdminPage extends StatelessWidget {
   const CompanyAdminPage({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<AuthBloc, AuthState>(
+    return AuthListenerWrapper(
+      child: BlocBuilder<AuthBloc, AuthState>(
       builder: (context, state) {
         if (state is AuthAuthenticated) {
           const role = 'company_admin';
@@ -318,6 +320,7 @@ class CompanyAdminPage extends StatelessWidget {
           ),
         );
       },
+      ),
     );
   }
 

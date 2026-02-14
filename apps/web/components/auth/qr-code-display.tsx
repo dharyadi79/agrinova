@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { QrCode, RefreshCw, Check, X, Clock, Smartphone, Wifi, Shield, Zap } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 
@@ -23,6 +24,7 @@ export function QRCodeDisplay({
   onRefresh,
   onConfirmed
 }: QRCodeDisplayProps) {
+  const t = useTranslations('forms');
   const [timeLeft, setTimeLeft] = React.useState<number>(0);
   const [pulseKey, setPulseKey] = React.useState(0);
 
@@ -174,8 +176,8 @@ export function QRCodeDisplay({
         </motion.div>
         
         <div className="space-y-2">
-          <h3 className="text-2xl font-bold text-green-700 dark:text-green-400">Login Berhasil!</h3>
-          <p className="text-green-600 dark:text-green-500">Anda akan dialihkan ke dashboard...</p>
+          <h3 className="text-2xl font-bold text-green-700 dark:text-green-400">{t('qr.loginSuccess')}</h3>
+          <p className="text-green-600 dark:text-green-500">{t('qr.willRedirect')}</p>
         </div>
         
         <motion.div
@@ -213,13 +215,13 @@ export function QRCodeDisplay({
         </div>
         
         <div className="space-y-2">
-          <h3 className="text-2xl font-bold text-red-700 dark:text-red-400">QR Code Kedaluwarsa</h3>
-          <p className="text-red-600 dark:text-red-500">Kode QR telah habis masa berlakunya</p>
+          <h3 className="text-2xl font-bold text-red-700 dark:text-red-400">{t('qr.expired')}</h3>
+          <p className="text-red-600 dark:text-red-500">{t('qr.expiredMessage')}</p>
         </div>
         
         <Button onClick={onRefresh} size="lg" className="px-8">
           <RefreshCw className="h-5 w-5 mr-2" />
-          Generate QR Baru
+          {t('qr.generateNew')}
         </Button>
       </motion.div>
     );
@@ -240,11 +242,11 @@ export function QRCodeDisplay({
           className="inline-flex items-center gap-3 px-4 py-2 bg-blue-50 dark:bg-blue-900/20 rounded-full border border-blue-200 dark:border-blue-800"
         >
           <Smartphone className="h-5 w-5 text-blue-600" />
-          <span className="text-sm font-medium text-blue-700 dark:text-blue-400">Login dengan Mobile</span>
+          <span className="text-sm font-medium text-blue-700 dark:text-blue-400">{t('qr.loginWithMobile')}</span>
         </motion.div>
         
-        <h2 className="text-2xl font-bold text-foreground">Scan untuk Masuk</h2>
-        <p className="text-muted-foreground">Gunakan aplikasi AgrInova di ponsel Anda untuk scan QR code ini</p>
+        <h2 className="text-2xl font-bold text-foreground">{t('qr.scanToLogin')}</h2>
+        <p className="text-muted-foreground">{t('qr.useAppDescription')}</p>
       </div>
 
       {/* QR Code Display */}
@@ -268,7 +270,7 @@ export function QRCodeDisplay({
           <div className="inline-flex items-center gap-2 px-3 py-1 bg-secondary/50 rounded-full">
             <Clock className="h-4 w-4 text-muted-foreground" />
             <span className="text-sm font-medium text-foreground">
-              Berlaku {formatTime(timeLeft)}
+              {t('qr.validFor')} {formatTime(timeLeft)}
             </span>
           </div>
         </div>
@@ -302,7 +304,7 @@ export function QRCodeDisplay({
               transition={{ duration: 2, repeat: Infinity }}
             />
           </div>
-          <span className="text-sm font-medium">Aman</span>
+          <span className="text-sm font-medium">{t('qr.features.secure')}</span>
         </div>
         
         <div className="flex items-center gap-2 text-blue-600">
@@ -314,7 +316,7 @@ export function QRCodeDisplay({
               transition={{ duration: 2, repeat: Infinity, delay: 0.5 }}
             />
           </div>
-          <span className="text-sm font-medium">Cepat</span>
+          <span className="text-sm font-medium">{t('qr.features.fast')}</span>
         </div>
         
         <div className="flex items-center gap-2 text-purple-600">
@@ -326,7 +328,7 @@ export function QRCodeDisplay({
               transition={{ duration: 2, repeat: Infinity, delay: 1 }}
             />
           </div>
-          <span className="text-sm font-medium">Real-time</span>
+          <span className="text-sm font-medium">{t('qr.features.realtime')}</span>
         </div>
       </motion.div>
 
@@ -343,15 +345,15 @@ export function QRCodeDisplay({
                 <div className="p-2 bg-primary/10 rounded-lg">
                   <Smartphone className="h-5 w-5 text-primary" />
                 </div>
-                <h4 className="font-semibold text-foreground">Cara Menggunakan</h4>
+                <h4 className="font-semibold text-foreground">{t('qr.steps.title')}</h4>
               </div>
               
               <div className="grid gap-3">
                 {[
-                  { step: 1, text: "Buka aplikasi AgrInova di ponsel", icon: "📱" },
-                  { step: 2, text: "Tap menu 'QR Login' di beranda", icon: "👆" },
-                  { step: 3, text: "Arahkan kamera ke QR code ini", icon: "📸" },
-                  { step: 4, text: "Konfirmasi login di aplikasi", icon: "✅" }
+                  { step: 1, text: t('qr.steps.step1'), icon: "📱" },
+                  { step: 2, text: t('qr.steps.step2'), icon: "👆" },
+                  { step: 3, text: t('qr.steps.step3'), icon: "📸" },
+                  { step: 4, text: t('qr.steps.step4'), icon: "✅" }
                 ].map((item, index) => (
                   <motion.div
                     key={item.step}
@@ -388,14 +390,14 @@ export function QRCodeDisplay({
           disabled={status === 'pending' && timeLeft > 30000}
         >
           <RefreshCw className="h-4 w-4 mr-2" />
-          Generate Ulang
+          {t('qr.regenerate')}
         </Button>
 
         {/* Demo button for development */}
         {process.env.NODE_ENV === 'development' && (
           <Button
             onClick={() => {
-              if (window.confirm('Demo: Konfirmasi login?')) {
+              if (window.confirm(t('qr.demo.confirm'))) {
                 const { qrLoginManager } = require('@/lib/auth/qr-login');
                 qrLoginManager.mockConfirmLogin(sessionId, 'mandor@agrinova.com');
               }
@@ -404,7 +406,7 @@ export function QRCodeDisplay({
             size="lg"
             className="px-6"
           >
-            Demo ✨
+            {t('qr.demoButton')} ✨
           </Button>
         )}
       </motion.div>
@@ -423,10 +425,10 @@ export function QRCodeDisplay({
                 <div className="flex items-start gap-3">
                   <div className="text-amber-500 text-xl">🧪</div>
                   <div>
-                    <p className="text-sm font-semibold text-amber-800 dark:text-amber-400 mb-1">Mode Development</p>
+                    <p className="text-sm font-semibold text-amber-800 dark:text-amber-400 mb-1">{t('qr.devMode.title')}</p>
                     <p className="text-xs text-amber-700 dark:text-amber-500">
-                      Gunakan tombol "Demo" untuk simulasi konfirmasi dari mobile app. 
-                      Pada production, konfirmasi dilakukan via scan QR di aplikasi mobile.
+                      {t('qr.devMode.description')}
+                      {t('qr.devMode.productionNote')}
                     </p>
                   </div>
                 </div>

@@ -1,10 +1,9 @@
 import 'package:flutter/foundation.dart';
+import '../config/app_config.dart';
 
 class ApiConstants {
   // Dynamic Base URL for Go GraphQL API - will be set by ConfigService
-  static String _baseUrl = kDebugMode
-      ? 'http://10.0.2.2:8080' // Android emulator default for Go GraphQL API
-      : 'https://api.agrinova.com';
+  static String _baseUrl = AppConfig.baseUrl; // Use AppConfig as source of truth
   
   /// Get current base URL (dynamic, includes /api/v1 prefix)
   static String get baseUrl => _baseUrl;
@@ -16,17 +15,15 @@ class ApiConstants {
   
   /// Reset base URL to default
   static void resetBaseUrl() {
-    _baseUrl = kDebugMode
-        ? 'http://10.0.2.2:8080' // Android emulator default for Go GraphQL API
-        : 'https://api.agrinova.com';
+    _baseUrl = kDebugMode ? AppConfig.baseUrl : defaultProductionUrl;
   }
   
   // Fallback URLs for different environments (Go GraphQL API)
-  static const String defaultDevUrl = 'http://10.0.2.2:8080'; // Android emulator
+  static const String defaultDevUrl = 'http://localhost:8080'; // Android emulator
   static const String defaultDevUrlLocalhost = 'http://localhost:8080'; // iOS simulator
   static const String defaultDevUrlManual = 'http://192.168.1.100:8080'; // Manual IP example
   static const String defaultStagingUrl = 'https://staging.agrinova.com';
-  static const String defaultProductionUrl = 'https://api.agrinova.com';
+  static const String defaultProductionUrl = 'https://api.kskgroup.web.id';
 
   // GraphQL Endpoints
   static const String graphqlPath = '/graphql';

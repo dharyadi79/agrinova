@@ -11,19 +11,21 @@ class CameraService {
   static final Logger _logger = Logger();
   final List<CameraDescription> _cameras;
   final PermissionService _permissionService;
-  
+
   CameraController? _controller;
   bool _isInitialized = false;
+  bool _isTakingPicture = false;
 
   CameraService({
     required List<CameraDescription> cameras,
     required PermissionService permissionService,
-  }) : _cameras = cameras,
-       _permissionService = permissionService;
+  })  : _cameras = cameras,
+        _permissionService = permissionService;
 
   // Getters
   CameraController? get controller => _controller;
-  bool get isInitialized => _isInitialized && (_controller?.value.isInitialized ?? false);
+  bool get isInitialized =>
+      _isInitialized && (_controller?.value.isInitialized ?? false);
   List<CameraDescription> get availableCameras => _cameras;
 
   // Initialize camera
@@ -50,17 +52,19 @@ class CameraService {
       // Dispose existing controller
       await dispose();
 
-      // Initialize new controller
-      _controller = CameraController(
-        camera,
-        resolution,
-        enableAudio: false,
-        imageFormatGroup: ImageFormatGroup.jpeg,
+      _controller = await _initializeControllerWithFallback(
+        camera: camera,
+        preferredResolution: resolution,
       );
 
-      await _controller!.initialize();
+      if (_controller == null) {
+        _logger.e('Failed to initialize camera for all supported resolutions');
+        _isInitialized = false;
+        return false;
+      }
+
       _isInitialized = true;
-      
+
       _logger.d('Camera initialized successfully');
       return true;
     } catch (e) {
@@ -68,6 +72,44 @@ class CameraService {
       _isInitialized = false;
       return false;
     }
+  }
+
+  Future<CameraController?> _initializeControllerWithFallback({
+    required CameraDescription camera,
+    required ResolutionPreset preferredResolution,
+  }) async {
+    final triedResolutions = <ResolutionPreset>{};
+    final resolutionOrder = <ResolutionPreset>[
+      preferredResolution,
+      ResolutionPreset.medium,
+      ResolutionPreset.low,
+    ];
+
+    for (final resolution in resolutionOrder) {
+      if (!triedResolutions.add(resolution)) continue;
+
+      CameraController? trialController;
+      try {
+        trialController = CameraController(
+          camera,
+          resolution,
+          enableAudio: false,
+        );
+
+        await trialController.initialize();
+        if (resolution != preferredResolution) {
+          _logger.w('Camera initialized with fallback resolution: $resolution');
+        }
+        return trialController;
+      } catch (e) {
+        _logger.w('Camera init failed at $resolution: $e');
+        try {
+          await trialController?.dispose();
+        } catch (_) {}
+      }
+    }
+
+    return null;
   }
 
   // Take photo
@@ -82,9 +124,16 @@ class CameraService {
         return null;
       }
 
+      if (_isTakingPicture || (_controller?.value.isTakingPicture ?? false)) {
+        _logger.w('Picture capture already in progress');
+        return null;
+      }
+
+      _isTakingPicture = true;
+
       // Take the picture
       final XFile picture = await _controller!.takePicture();
-      
+
       // If no compression needed, return original
       if (!compress) {
         _logger.d('Picture taken: ${picture.path}');
@@ -93,7 +142,7 @@ class CameraService {
 
       // Compress and save
       final compressedFile = await _compressImage(
-        picture.path, 
+        picture.path,
         quality: quality,
         customPath: customPath,
       );
@@ -112,6 +161,8 @@ class CameraService {
     } catch (e) {
       _logger.e('Error taking picture: $e');
       return null;
+    } finally {
+      _isTakingPicture = false;
     }
   }
 
@@ -126,7 +177,7 @@ class CameraService {
     try {
       final File imageFile = File(imagePath);
       final Uint8List imageBytes = await imageFile.readAsBytes();
-      
+
       // Decode image
       img.Image? image = img.decodeImage(imageBytes);
       if (image == null) {
@@ -153,14 +204,16 @@ class CameraService {
         outputPath = customPath;
       } else {
         final Directory tempDir = await getTemporaryDirectory();
-        final String fileName = '${DateTime.now().millisecondsSinceEpoch}_compressed.jpg';
+        final String fileName =
+            '${DateTime.now().millisecondsSinceEpoch}_compressed.jpg';
         outputPath = '${tempDir.path}/$fileName';
       }
 
       final File outputFile = File(outputPath);
       await outputFile.writeAsBytes(compressedBytes);
 
-      _logger.d('Image compressed: ${imageBytes.length} -> ${compressedBytes.length} bytes');
+      _logger.d(
+          'Image compressed: ${imageBytes.length} -> ${compressedBytes.length} bytes');
       return XFile(outputPath);
     } catch (e) {
       _logger.e('Error compressing image: $e');
@@ -172,13 +225,14 @@ class CameraService {
   Future<bool> switchCamera() async {
     try {
       if (!isInitialized || _cameras.length < 2) {
-        _logger.w('Cannot switch camera - not enough cameras or not initialized');
+        _logger
+            .w('Cannot switch camera - not enough cameras or not initialized');
         return false;
       }
 
       final currentDirection = _controller!.description.lensDirection;
-      final newDirection = currentDirection == CameraLensDirection.back 
-          ? CameraLensDirection.front 
+      final newDirection = currentDirection == CameraLensDirection.back
+          ? CameraLensDirection.front
           : CameraLensDirection.back;
 
       final success = await initialize(direction: newDirection);
@@ -368,7 +422,7 @@ class CameraService {
         'lensDirection': description.lensDirection.toString(),
         'sensorOrientation': description.sensorOrientation,
       },
-      'previewSize': value.previewSize != null 
+      'previewSize': value.previewSize != null
           ? {
               'width': value.previewSize!.width,
               'height': value.previewSize!.height,
@@ -388,6 +442,7 @@ class CameraService {
         _controller = null;
       }
       _isInitialized = false;
+      _isTakingPicture = false;
       _logger.d('Camera disposed');
     } catch (e) {
       _logger.e('Error disposing camera: $e');
@@ -411,7 +466,7 @@ class CameraService {
   Future<Map<String, dynamic>?> getImageMetadata(String imagePath) async {
     try {
       final File imageFile = File(imagePath);
-      
+
       if (!await imageFile.exists()) {
         _logger.w('Image file does not exist: $imagePath');
         return null;

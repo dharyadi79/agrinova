@@ -53,7 +53,8 @@ class DatabaseService {
       await db.execute('PRAGMA foreign_keys = ON');
       
       // Set WAL mode for better concurrency
-      await db.execute('PRAGMA journal_mode = WAL');
+      // Note: Use rawQuery for PRAGMA statements that return data (like journal_mode)
+      await db.rawQuery('PRAGMA journal_mode = WAL');
       
       // Optimize cache size (in pages, 1 page = 1024 bytes by default)
       await db.execute('PRAGMA cache_size = -2000'); // 2MB cache
@@ -217,6 +218,8 @@ class DatabaseService {
         role TEXT NOT NULL,
         company_id TEXT,
         company_name TEXT,
+        manager_id TEXT,
+        manager_name TEXT,
         permissions TEXT,
         is_active INTEGER NOT NULL DEFAULT 1,
         must_change_password INTEGER NOT NULL DEFAULT 0,
@@ -250,30 +253,40 @@ class DatabaseService {
       )
     ''');
 
-    // Access Logs table (Gate Check Access Audit Trail)
+    // Employee Logs table - Based on EMPLOYEE_ACCESS QR Code format
+    // Input hanya melalui scan QR karyawan dengan format HRIS
     await db.execute('''
-      CREATE TABLE access_logs (
+      CREATE TABLE employee_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         log_id TEXT UNIQUE NOT NULL,
-        user_id TEXT,
-        user_type TEXT NOT NULL CHECK (user_type IN ('REGISTERED', 'GUEST', 'EMPLOYEE', 'VISITOR', 'CONTRACTOR')),
-        name TEXT NOT NULL,
-        vehicle_plate TEXT,
-        gate_id TEXT NOT NULL,
-        action TEXT NOT NULL CHECK (action IN ('entry', 'exit', 'denied', 'override')),
-        status TEXT NOT NULL CHECK (status IN ('SUCCESS', 'FAILED', 'PENDING', 'CANCELLED')),
-        timestamp INTEGER NOT NULL,
+        
+        -- Fields dari QR Code EMPLOYEE_ACCESS
+        iddata TEXT NOT NULL,
+        nik TEXT NOT NULL,
+        nama TEXT NOT NULL,
+        departement TEXT,
+        
+        -- Gate Check Info
+        action TEXT NOT NULL CHECK (action IN ('ENTRY', 'EXIT')),
+        gate_position TEXT NOT NULL,
+        
+        -- Timestamps
+        scanned_at INTEGER NOT NULL,
+        qr_timestamp INTEGER NOT NULL,
+        
+        -- Scan Info
+        scanned_by_id TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        
+        -- Optional
         photo_path TEXT,
-        validation_notes TEXT,
-        coordinates TEXT,
-        validation_method TEXT DEFAULT 'MANUAL' CHECK (validation_method IN ('MANUAL', 'QR_CODE', 'RFID', 'BIOMETRIC')),
-        approval_required INTEGER NOT NULL DEFAULT 0,
-        approved_by TEXT,
-        approval_timestamp INTEGER,
-        created_by TEXT NOT NULL,
-        device_id TEXT,
-        session_id TEXT,
-        ip_address TEXT,
+        notes TEXT,
+        latitude REAL,
+        longitude REAL,
+        
+        -- Sync
+        server_record_id TEXT,
+        local_version INTEGER NOT NULL DEFAULT 1,
         created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
         updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
         synced_at INTEGER,
@@ -282,65 +295,8 @@ class DatabaseService {
     ''');
   }
 
-  // Master Data Tables
+  // Master Data Tables (Updated: Removed companies, estates, divisions as per new requirements)
   Future<void> _createMasterDataTables(Database db) async {
-    // Companies table
-    await db.execute('''
-      CREATE TABLE companies (
-        id TEXT PRIMARY KEY,
-        code TEXT NOT NULL UNIQUE,
-        name TEXT NOT NULL,
-        description TEXT,
-        is_active INTEGER NOT NULL DEFAULT 1,
-        created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
-        updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
-        sync_status TEXT NOT NULL DEFAULT 'SYNCED',
-        synced_at INTEGER,
-        version INTEGER NOT NULL DEFAULT 1
-      )
-    ''');
-
-    // Estates table
-    await db.execute('''
-      CREATE TABLE estates (
-        id TEXT PRIMARY KEY,
-        company_id TEXT NOT NULL,
-        code TEXT NOT NULL,
-        name TEXT NOT NULL,
-        description TEXT,
-        location TEXT,
-        area REAL,
-        is_active INTEGER NOT NULL DEFAULT 1,
-        created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
-        updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
-        sync_status TEXT NOT NULL DEFAULT 'SYNCED',
-        synced_at INTEGER,
-        version INTEGER NOT NULL DEFAULT 1,
-        FOREIGN KEY (company_id) REFERENCES companies (id),
-        UNIQUE(company_id, code)
-      )
-    ''');
-
-    // Divisions table
-    await db.execute('''
-      CREATE TABLE divisions (
-        id TEXT PRIMARY KEY,
-        estate_id TEXT NOT NULL,
-        code TEXT NOT NULL,
-        name TEXT NOT NULL,
-        description TEXT,
-        area REAL,
-        is_active INTEGER NOT NULL DEFAULT 1,
-        created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
-        updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
-        sync_status TEXT NOT NULL DEFAULT 'SYNCED',
-        synced_at INTEGER,
-        version INTEGER NOT NULL DEFAULT 1,
-        FOREIGN KEY (estate_id) REFERENCES estates (id),
-        UNIQUE(estate_id, code)
-      )
-    ''');
-
     // Blocks table
     await db.execute('''
       CREATE TABLE blocks (
@@ -362,7 +318,6 @@ class DatabaseService {
         sync_status TEXT NOT NULL DEFAULT 'SYNCED',
         synced_at INTEGER,
         version INTEGER NOT NULL DEFAULT 1,
-        FOREIGN KEY (division_id) REFERENCES divisions (id),
         UNIQUE(division_id, code)
       )
     ''');
@@ -386,8 +341,7 @@ class DatabaseService {
         updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
         sync_status TEXT NOT NULL DEFAULT 'SYNCED',
         synced_at INTEGER,
-        version INTEGER NOT NULL DEFAULT 1,
-        FOREIGN KEY (company_id) REFERENCES companies (id)
+        version INTEGER NOT NULL DEFAULT 1
       )
     ''');
   }
@@ -400,9 +354,11 @@ class DatabaseService {
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
         estate_id TEXT NOT NULL,
+        estate_name TEXT,
+        estate_code TEXT,
+        location TEXT,
         assigned_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
         is_active INTEGER NOT NULL DEFAULT 1,
-        FOREIGN KEY (estate_id) REFERENCES estates (id),
         UNIQUE(user_id, estate_id)
       )
     ''');
@@ -413,9 +369,10 @@ class DatabaseService {
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
         division_id TEXT NOT NULL,
+        division_name TEXT,
+        division_code TEXT,
         assigned_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
         is_active INTEGER NOT NULL DEFAULT 1,
-        FOREIGN KEY (division_id) REFERENCES divisions (id),
         UNIQUE(user_id, division_id)
       )
     ''');
@@ -426,13 +383,13 @@ class DatabaseService {
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
         company_id TEXT NOT NULL,
+        company_name TEXT,
         can_view_reports INTEGER NOT NULL DEFAULT 1,
         can_manage_users INTEGER NOT NULL DEFAULT 1,
         can_access_system_logs INTEGER NOT NULL DEFAULT 0,
         can_export_data INTEGER NOT NULL DEFAULT 1,
         assigned_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
         is_active INTEGER NOT NULL DEFAULT 1,
-        FOREIGN KEY (company_id) REFERENCES companies (id),
         UNIQUE(user_id, company_id)
       )
     ''');
@@ -469,6 +426,9 @@ class DatabaseService {
         sync_status TEXT NOT NULL DEFAULT 'PENDING',
         synced_at INTEGER,
         version INTEGER NOT NULL DEFAULT 1,
+        company_id TEXT,
+        manager_id TEXT,
+        asisten_id TEXT,
         FOREIGN KEY (block_id) REFERENCES blocks (id)
       )
     ''');
@@ -585,7 +545,7 @@ class DatabaseService {
         synced_at INTEGER,
         sync_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING', 'SYNCING', 'SYNCED', 'FAILED')),
         FOREIGN KEY (gate_check_id) REFERENCES gate_check_records (id),
-        FOREIGN KEY (guest_id) REFERENCES guest_logs (guest_id)
+        FOREIGN KEY (guest_id) REFERENCES gate_guest_logs (guest_id)
       )
     ''');
 
@@ -626,8 +586,7 @@ class DatabaseService {
         compliance_rate REAL NOT NULL DEFAULT 0.0,
         date INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
         created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
-        updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
-        FOREIGN KEY (company_id) REFERENCES companies (id)
+        updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
       )
     ''');
 
@@ -651,40 +610,51 @@ class DatabaseService {
 
     // Guest Logs table (for Intent-Based QR System)
     await db.execute('''
-      CREATE TABLE guest_logs (
+      CREATE TABLE gate_guest_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         guest_id TEXT UNIQUE NOT NULL,
-        guest_name TEXT NOT NULL,
-        guest_company TEXT,
-        guest_purpose TEXT NOT NULL,
+        driver_name TEXT NOT NULL,
         contact_person TEXT,
-        driver_name TEXT,
         destination TEXT,
         entry_time INTEGER,
         exit_time INTEGER,
-        status TEXT NOT NULL DEFAULT 'INSIDE',
-        generation_intent TEXT NOT NULL CHECK (generation_intent IN ('ENTRY', 'EXIT')),
-        used_intent TEXT CHECK (used_intent IN ('ENTRY', 'EXIT')),
-        qr_token TEXT,
-        jti TEXT,
         vehicle_plate TEXT,
-        vehicle_type TEXT,
-        load_type TEXT,
-        load_volume REAL,
+        vehicle_type TEXT DEFAULT 'OTHER',
+        gate_position TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        company_id TEXT,
+        status TEXT DEFAULT 'ENTRY' CHECK (status IN ('ENTRY', 'EXIT')),
+        generation_intent TEXT CHECK (generation_intent IN ('ENTRY', 'EXIT')),
         notes TEXT,
-        photos TEXT,
-        generated_by TEXT NOT NULL,
-        scanned_by TEXT,
-        gate_position TEXT,
-        generated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
-        scanned_at INTEGER,
-        device_id TEXT,
-        ip_address TEXT,
-        coordinates TEXT,
-        created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
-        updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
+        photo_path TEXT,
+        qr_code_data TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
         synced_at INTEGER,
-        sync_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING', 'SYNCING', 'SYNCED', 'FAILED'))
+        sync_status TEXT DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING', 'SYNCING', 'SYNCED', 'FAILED', 'CONFLICT')),
+        
+        -- New server columns
+        entry_gate TEXT,
+        exit_gate TEXT,
+        authorized_user_id TEXT,
+        created_user_id TEXT,
+        device_id TEXT,
+        checkpoints TEXT,
+        journey_status TEXT,
+        local_id TEXT,
+        deleted_at INTEGER,
+        id_card_number TEXT,
+        latitude REAL,
+        longitude REAL,
+        cargo_volume TEXT,
+        cargo_owner TEXT,
+        estimated_weight REAL,
+        delivery_order_number TEXT,
+        load_type TEXT,
+        second_cargo TEXT,
+        server_record_id TEXT,
+        sync_transaction_id TEXT,
+        registration_source TEXT
       )
     ''');
   }
@@ -850,20 +820,7 @@ class DatabaseService {
     await db.execute('CREATE INDEX idx_user_devices_device_id ON user_devices (device_id)');
     await db.execute('CREATE INDEX idx_user_devices_is_authorized ON user_devices (is_authorized)');
 
-    // Companies indexes
-    await db.execute('CREATE INDEX idx_companies_code ON companies (code)');
-    await db.execute('CREATE INDEX idx_companies_is_active ON companies (is_active)');
-    await db.execute('CREATE INDEX idx_companies_sync_status ON companies (sync_status)');
 
-    // Estates indexes
-    await db.execute('CREATE INDEX idx_estates_company_id ON estates (company_id)');
-    await db.execute('CREATE INDEX idx_estates_code ON estates (code)');
-    await db.execute('CREATE INDEX idx_estates_is_active ON estates (is_active)');
-
-    // Divisions indexes
-    await db.execute('CREATE INDEX idx_divisions_estate_id ON divisions (estate_id)');
-    await db.execute('CREATE INDEX idx_divisions_code ON divisions (code)');
-    await db.execute('CREATE INDEX idx_divisions_is_active ON divisions (is_active)');
 
     // Blocks indexes
     await db.execute('CREATE INDEX idx_blocks_division_id ON blocks (division_id)');
@@ -912,13 +869,14 @@ class DatabaseService {
     await db.execute('CREATE INDEX idx_user_activity_logs_timestamp ON user_activity_logs (timestamp)');
 
     // Guest Logs indexes
-    await db.execute('CREATE INDEX idx_guest_logs_guest_id ON guest_logs (guest_id)');
-    await db.execute('CREATE INDEX idx_guest_logs_status ON guest_logs (status)');
-    await db.execute('CREATE INDEX idx_guest_logs_generation_intent ON guest_logs (generation_intent)');
-    await db.execute('CREATE INDEX idx_guest_logs_sync_status ON guest_logs (sync_status)');
-    await db.execute('CREATE INDEX idx_guest_logs_created_at ON guest_logs (created_at)');
-    await db.execute('CREATE INDEX idx_guest_logs_entry_time ON guest_logs (entry_time)');
-    await db.execute('CREATE INDEX idx_guest_logs_exit_time ON guest_logs (exit_time)');
+    // Gate Guest Logs indexes
+    await db.execute('CREATE INDEX idx_gate_guest_logs_guest_id ON gate_guest_logs (guest_id)');
+    await db.execute('CREATE INDEX idx_gate_guest_logs_status ON gate_guest_logs (status)');
+    await db.execute('CREATE INDEX idx_gate_guest_logs_generation_intent ON gate_guest_logs (generation_intent)');
+    await db.execute('CREATE INDEX idx_gate_guest_logs_sync_status ON gate_guest_logs (sync_status)');
+    await db.execute('CREATE INDEX idx_gate_guest_logs_created_at ON gate_guest_logs (created_at)');
+    await db.execute('CREATE INDEX idx_gate_guest_logs_entry_time ON gate_guest_logs (entry_time)');
+    await db.execute('CREATE INDEX idx_gate_guest_logs_exit_time ON gate_guest_logs (exit_time)');
 
     // Used Tokens indexes
     await db.execute('CREATE INDEX idx_used_tokens_jti ON used_tokens (jti)');
@@ -926,12 +884,7 @@ class DatabaseService {
     await db.execute('CREATE INDEX idx_used_tokens_expires_at ON used_tokens (expires_at)');
     await db.execute('CREATE INDEX idx_used_tokens_sync_status ON used_tokens (sync_status)');
 
-    // Access Logs indexes
-    await db.execute('CREATE INDEX idx_access_logs_log_id ON access_logs (log_id)');
-    await db.execute('CREATE INDEX idx_access_logs_user_id ON access_logs (user_id)');
-    await db.execute('CREATE INDEX idx_access_logs_timestamp ON access_logs (timestamp)');
-    await db.execute('CREATE INDEX idx_access_logs_action ON access_logs (action)');
-    await db.execute('CREATE INDEX idx_access_logs_sync_status ON access_logs (sync_status)');
+
 
     // Gate Check Photos indexes
     await db.execute('CREATE INDEX idx_gate_check_photos_gate_check_id ON gate_check_photos (gate_check_id)');
@@ -970,14 +923,33 @@ class DatabaseService {
   Future<void> _upgradeDatabase(Database db, int oldVersion, int newVersion) async {
     _logger.d('Upgrading database from version $oldVersion to $newVersion');
     
-    // Add upgrade logic here when needed
-    // For now, we'll just recreate the database
-    // This is not recommended for production - implement proper migrations
+    // Version-specific migrations
+    if (oldVersion < 5) {
+      // Migration v4 -> v5: Add registration_source column to gate_guest_logs
+      await _migrateV4ToV5(db);
+    }
     
-    if (oldVersion < newVersion) {
-      // Drop all tables and recreate
-      await _dropAllTables(db);
-      await _createDatabase(db, newVersion);
+    // If there are larger schema changes that can't be migrated, recreate
+    // For now, we only add columns for minor upgrades
+  }
+
+  // Migration v4 -> v5: Add registration_source column
+  Future<void> _migrateV4ToV5(Database db) async {
+    _logger.d('Running migration v4 -> v5: Adding registration_source column');
+    try {
+      // Check if column already exists
+      final columns = await db.rawQuery("PRAGMA table_info(gate_guest_logs)");
+      final columnNames = columns.map((c) => c['name'] as String).toList();
+      
+      if (!columnNames.contains('registration_source')) {
+        await db.execute('ALTER TABLE gate_guest_logs ADD COLUMN registration_source TEXT');
+        _logger.d('Added registration_source column to gate_guest_logs');
+      } else {
+        _logger.d('registration_source column already exists');
+      }
+    } catch (e) {
+      _logger.e('Error in migration v4 -> v5: $e');
+      // Don't rethrow - allow app to continue even if migration fails
     }
   }
 
@@ -1135,10 +1107,12 @@ class DatabaseService {
             'id': user.id,
             'username': user.username,
             'email': user.email,
-            'full_name': user.nama,
+            'full_name': user.name,
             'role': user.role,
             'company_id': user.companyId,
             'company_name': user.companyName,
+            'manager_id': user.managerId,
+            'manager_name': user.managerName,
             'permissions': user.permissions?.join(','),
             'is_active': 1,
             'created_at': DateTime.now().millisecondsSinceEpoch,
@@ -1157,24 +1131,9 @@ class DatabaseService {
                 'id': '${user.id}_${company.id}',
                 'user_id': user.id,
                 'company_id': company.id,
+                'company_name': company.name,
                 'assigned_at': DateTime.now().millisecondsSinceEpoch,
                 'is_active': 1,
-              },
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
-            
-            // Store company master data
-            await txn.insert(
-              'companies',
-              {
-                'id': company.id,
-                'code': company.id, // Use ID as code for now
-                'name': company.nama,
-                'is_active': 1,
-                'created_at': DateTime.now().millisecondsSinceEpoch,
-                'updated_at': DateTime.now().millisecondsSinceEpoch,
-                'sync_status': 'SYNCED',
-                'synced_at': DateTime.now().millisecondsSinceEpoch,
               },
               conflictAlgorithm: ConflictAlgorithm.replace,
             );
@@ -1188,28 +1147,11 @@ class DatabaseService {
                 'id': '${user.id}_${estate.id}',
                 'user_id': user.id,
                 'estate_id': estate.id,
+                'estate_name': estate.name,
+                'estate_code': estate.kode ?? estate.id,
+                'location': estate.alamat,
                 'assigned_at': DateTime.now().millisecondsSinceEpoch,
                 'is_active': 1,
-              },
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
-            
-            // Store estate master data
-            await txn.insert(
-              'estates',
-              {
-                'id': estate.id,
-                'company_id': estate.companyId ?? 'unknown',
-                'code': estate.kode ?? estate.id,
-                'name': estate.nama,
-                'description': 'Estate: ${estate.nama}',
-                'location': estate.alamat,
-                'area': estate.luasTotal,
-                'is_active': 1,
-                'created_at': DateTime.now().millisecondsSinceEpoch,
-                'updated_at': DateTime.now().millisecondsSinceEpoch,
-                'sync_status': 'SYNCED',
-                'synced_at': DateTime.now().millisecondsSinceEpoch,
               },
               conflictAlgorithm: ConflictAlgorithm.replace,
             );
@@ -1223,27 +1165,10 @@ class DatabaseService {
                 'id': '${user.id}_${division.id}',
                 'user_id': user.id,
                 'division_id': division.id,
+                'division_name': division.name,
+                'division_code': division.kode ?? division.id,
                 'assigned_at': DateTime.now().millisecondsSinceEpoch,
                 'is_active': 1,
-              },
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
-            
-            // Store division master data
-            await txn.insert(
-              'divisions',
-              {
-                'id': division.id,
-                'estate_id': division.estateId ?? 'unknown',
-                'code': division.kode ?? division.id,
-                'name': division.nama,
-                'description': 'Division: ${division.nama}',
-                'area': division.luasDivisi,
-                'is_active': 1,
-                'created_at': DateTime.now().millisecondsSinceEpoch,
-                'updated_at': DateTime.now().millisecondsSinceEpoch,
-                'sync_status': 'SYNCED',
-                'synced_at': DateTime.now().millisecondsSinceEpoch,
               },
               conflictAlgorithm: ConflictAlgorithm.replace,
             );
@@ -1275,10 +1200,12 @@ class DatabaseService {
         id: userData['id'] as String,
         username: userData['username'] as String,
         email: userData['email'] as String?,
-        nama: userData['full_name'] as String?,
+        name: userData['full_name'] as String?,
         role: userData['role'] as String,
         companyId: userData['company_id'] as String?,
         companyName: userData['company_name'] as String?,
+        managerId: userData['manager_id'] as String?,
+        managerName: userData['manager_name'] as String?,
         permissions: (userData['permissions'] as String?)?.split(','),
       );
     } catch (e) {
@@ -1314,11 +1241,11 @@ class DatabaseService {
       return UserAssignments(
         companies: companies.map((c) => AuthCompany(
           id: c['id'] as String,
-          nama: c['name'] as String,
+          name: c['name'] as String,
         )).toList(),
         estates: estates.map((e) => AuthEstate(
           id: e['id'] as String,
-          nama: e['name'] as String,
+          name: e['name'] as String,
           companyId: e['company_id'] as String?,
           kode: e['code'] as String?,
           alamat: e['location'] as String?,
@@ -1326,7 +1253,7 @@ class DatabaseService {
         )).toList(),
         divisions: divisions.map((d) => AuthDivision(
           id: d['id'] as String,
-          nama: d['name'] as String,
+          name: d['name'] as String,
           estateId: d['estate_id'] as String?,
           kode: d['code'] as String?,
           luasDivisi: d['area'] as double?,

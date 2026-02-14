@@ -11,8 +11,7 @@ import '../../../auth/presentation/blocs/auth_bloc.dart';
 import '../../data/models/gate_check_models.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../../core/services/cross_device_gate_service.dart';
-import 'qr_scan_result_page.dart';  // Import result page
-
+import 'qr_scan_result_page.dart'; // Import result page
 
 // Import Biometric Settings
 import '../../../../core/di/dependency_injection.dart';
@@ -32,14 +31,15 @@ import 'satpam_dashboard/organisms/genz_validation_tab.dart'; // For RecentScanD
 import 'satpam_dashboard/genz_sync_tab.dart'; // Import Sync Tab
 
 /// Enhanced Satpam Dashboard with Gen Z Modern Design
-/// 
+///
 /// 100% Database-Driven with Offline-First functionality.
 /// Uses Atomic Design pattern for modular components.
 class EnhancedSatpamDashboard extends StatefulWidget {
   const EnhancedSatpamDashboard({Key? key}) : super(key: key);
 
   @override
-  State<EnhancedSatpamDashboard> createState() => _EnhancedSatpamDashboardState();
+  State<EnhancedSatpamDashboard> createState() =>
+      _EnhancedSatpamDashboardState();
 }
 
 class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
@@ -53,42 +53,43 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
   StreamSubscription? _autoRefreshSubscription;
   SatpamDashboardServiceState? _serviceState;
   final Completer<void> _serviceInitCompleter = Completer<void>();
-  
+
   // Controllers
   late TabController _mainTabController;
   late PageController _dashboardPageController;
-  
+
   // State variables
   bool _isLoading = true;
   bool _isLoadingAction = false;
   String? _errorMessage;
   int _currentTabIndex = 0;
-  
+
   // User data
   String _userName = 'Loading...';
   String _userRole = 'Satpam';
   String? _companyName;
-  
+
   // POS Settings
   String _shiftInfoText = SatpamDashboardConstants.defaultShiftInfo;
-  
+
   // Dashboard data
   GateCheckStats? _todayStats;
   List<GuestLog> _recentLogs = [];
   List<AccessLog> _recentAccessLogs = [];
   Map<String, dynamic> _repositoryStats = {};
   List<Map<String, dynamic>> _historyData = []; // Full history data
-  
+
   // Scanner state
   MobileScannerController? _scannerController;
   bool _isScanning = false;
   bool _isFlashOn = false;
   bool _isProcessingQR = false;
-  final CrossDeviceGateService _crossDeviceService = CrossDeviceGateService(); // Add CrossDeviceGateService
-  
+  final CrossDeviceGateService _crossDeviceService =
+      CrossDeviceGateService(); // Add CrossDeviceGateService
+
   // Recent scans for validation tab
   List<RecentScanData> _recentScans = [];
-  
+
   // Form data
   final GateCheckFormData _registrationFormData = GateCheckFormData();
   Map<String, dynamic>? _currentFormData;
@@ -103,14 +104,15 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
   @override
   void initState() {
     super.initState();
-    
+
     _mainTabController = TabController(
-      length: 5,  // Dashboard, Daftar, Validasi, Riwayat, Profil
+      length: 5, // Dashboard, Daftar, Validasi, Riwayat, Profil
       vsync: this,
     );
     _dashboardPageController = PageController();
-    _scannerController = MobileScannerController(); // Initialize scanner controller
-    
+    _scannerController =
+        MobileScannerController(); // Initialize scanner controller
+
     // Initialize services and load data asynchronously
     _initializeAndLoadData();
     _setupAutoRefresh();
@@ -121,7 +123,7 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
     try {
       // Initialize services first
       await _initializeServices();
-      
+
       // Then load data and settings in parallel
       await Future.wait([
         _loadDashboardData(),
@@ -169,7 +171,9 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
 
   /// Set up periodic refresh for real-time updates
   void _setupAutoRefresh() {
-    _autoRefreshSubscription = Stream.periodic(SatpamDashboardConstants.autoRefreshInterval).listen((_) {
+    _autoRefreshSubscription =
+        Stream.periodic(SatpamDashboardConstants.autoRefreshInterval)
+            .listen((_) {
       if (mounted) {
         _loadDashboardData(showLoading: false);
       }
@@ -185,7 +189,8 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
 
       // Wait for service initialization if not ready
       if (_serviceState == null) {
-        _logger.w('Service state not initialized, waiting for init to complete...');
+        _logger.w(
+            'Service state not initialized, waiting for init to complete...');
         await _serviceInitCompleter.future;
       }
 
@@ -252,21 +257,82 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
   Future<void> _loadUserData() async {
     try {
       _logger.d('Loading user data from JWT storage...');
-      
+
       final userData = await _jwtStorage.getUserInfo();
-      
-      if (mounted && userData != null) {
-        setState(() {
-          _userName = userData.fullName ?? userData.username;
-          _userRole = userData.role;
-          _companyName = userData.companyName;
-        });
-        
-        _logger.i('User data loaded: $_userName ($_userRole) - Company: $_companyName');
-      }
+
+      if (!mounted) return;
+
+      final authState = context.read<AuthBloc>().state;
+      final authUser = authState is AuthAuthenticated ? authState.user : null;
+
+      final resolvedName = _firstNonBlank(
+        [
+          userData?.fullName,
+          userData?.username,
+          authUser?.fullName,
+          authUser?.username,
+        ],
+        fallback: 'Pengguna',
+      );
+
+      final resolvedRole = _firstNonBlank(
+        [
+          userData?.role,
+          authUser?.role,
+        ],
+        fallback: _userRole,
+      );
+
+      final resolvedCompany = _firstNonBlankOrNull(
+        [
+          userData?.companyName,
+          authUser?.companyName,
+        ],
+      );
+
+      setState(() {
+        _userName = resolvedName;
+        _userRole = resolvedRole;
+        _companyName = resolvedCompany;
+      });
+
+      _logger.i(
+          'User data loaded: $_userName ($_userRole) - Company: $_companyName');
     } catch (e) {
       _logger.e('Error loading user data', error: e);
+
+      if (mounted && _isBlank(_userName)) {
+        setState(() {
+          _userName = 'Pengguna';
+        });
+      }
     }
+  }
+
+  bool _isBlank(String? value) => value == null || value.trim().isEmpty;
+
+  String _firstNonBlank(Iterable<String?> values, {required String fallback}) {
+    for (final value in values) {
+      if (!_isBlank(value)) {
+        return value!.trim();
+      }
+    }
+    return fallback;
+  }
+
+  String? _firstNonBlankOrNull(Iterable<String?> values) {
+    for (final value in values) {
+      if (!_isBlank(value)) {
+        return value!.trim();
+      }
+    }
+    return null;
+  }
+
+  String? _normalizeOptionalText(String? value) {
+    if (value == null) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
   }
 
   @override
@@ -319,17 +385,17 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
                 _switchToTab(4); // Switch to Sync tab
                 break;
               case 'validate':
-                 // Push Profile Page
+                // Push Profile Page
                 Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (context) => Scaffold(
-                       backgroundColor: const Color(0xFF111827),
-                       appBar: AppBar(
-                         title: const Text('Profil User'),
-                         backgroundColor: const Color(0xFF1F2937),
-                         elevation: 0,
-                       ),
-                       body: _buildProfileTab(),
+                      backgroundColor: const Color(0xFF111827),
+                      appBar: AppBar(
+                        title: const Text('Profil User'),
+                        backgroundColor: const Color(0xFF1F2937),
+                        elevation: 0,
+                      ),
+                      body: _buildProfileTab(),
                     ),
                   ),
                 );
@@ -354,9 +420,11 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
               value: 'pos_settings',
               child: Row(
                 children: [
-                  Icon(Icons.door_front_door, color: Colors.white.withOpacity(0.7), size: 20),
+                  Icon(Icons.door_front_door,
+                      color: Colors.white.withOpacity(0.7), size: 20),
                   const SizedBox(width: 12),
-                  const Text('Pengaturan POS', style: TextStyle(color: Colors.white)),
+                  const Text('Pengaturan POS',
+                      style: TextStyle(color: Colors.white)),
                 ],
               ),
             ),
@@ -364,9 +432,11 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
               value: 'biometric',
               child: Row(
                 children: [
-                  Icon(Icons.fingerprint_rounded, color: Colors.white.withOpacity(0.7), size: 20),
+                  Icon(Icons.fingerprint_rounded,
+                      color: Colors.white.withOpacity(0.7), size: 20),
                   const SizedBox(width: 12),
-                  const Text('Keamanan Biometrik', style: TextStyle(color: Colors.white)),
+                  const Text('Keamanan Biometrik',
+                      style: TextStyle(color: Colors.white)),
                 ],
               ),
             ),
@@ -374,7 +444,8 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
               value: 'sync',
               child: Row(
                 children: [
-                  Icon(Icons.sync_rounded, color: Colors.white.withOpacity(0.7), size: 20),
+                  Icon(Icons.sync_rounded,
+                      color: Colors.white.withOpacity(0.7), size: 20),
                   const SizedBox(width: 12),
                   const Text('Sync', style: TextStyle(color: Colors.white)),
                 ],
@@ -384,7 +455,8 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
               value: 'validate',
               child: Row(
                 children: [
-                  Icon(Icons.person_rounded, color: Colors.white.withOpacity(0.7), size: 20),
+                  Icon(Icons.person_rounded,
+                      color: Colors.white.withOpacity(0.7), size: 20),
                   const SizedBox(width: 12),
                   const Text('Profil', style: TextStyle(color: Colors.white)),
                 ],
@@ -395,9 +467,11 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
               value: 'logout',
               child: Row(
                 children: [
-                  Icon(Icons.logout_rounded, color: Colors.red.withOpacity(0.8), size: 20),
+                  Icon(Icons.logout_rounded,
+                      color: Colors.red.withOpacity(0.8), size: 20),
                   const SizedBox(width: 12),
-                  Text('Keluar', style: TextStyle(color: Colors.red.withOpacity(0.8))),
+                  Text('Keluar',
+                      style: TextStyle(color: Colors.red.withOpacity(0.8))),
                 ],
               ),
             ),
@@ -407,7 +481,6 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
       ],
     );
   }
-
 
   /// Build main body with tab view
   Widget _buildMainBody() {
@@ -441,14 +514,16 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
     }
 
     // Convert logs to activity data
-    final activities = _convertLogsToActivityData(_recentLogs, _recentAccessLogs);
+    final activities =
+        _convertLogsToActivityData(_recentLogs, _recentAccessLogs);
 
     // Calculate sync stats from repository stats
-    final totalRecords = ((_repositoryStats['total_gate_guest_logs'] as int?) ?? 0) + 
-                         ((_repositoryStats['total_employee_logs'] as int?) ?? 0);
+    final totalRecords =
+        ((_repositoryStats['total_gate_guest_logs'] as int?) ?? 0) +
+            ((_repositoryStats['total_employee_logs'] as int?) ?? 0);
     final pendingRecords = (_repositoryStats['pending_sync'] as int?) ?? 0;
     final syncedRecords = totalRecords - pendingRecords;
-    
+
     return GenZDashboardTab(
       userName: _userName,
       userRole: _userRole,
@@ -553,7 +628,8 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
       _registrationFormData.driverName = formData.driverName;
       _registrationFormData.vehiclePlate = formData.vehiclePlate;
       _registrationFormData.vehicleType = formData.vehicleType;
-      _registrationFormData.vehicleCharacteristics = formData.vehicleCharacteristics;
+      _registrationFormData.vehicleCharacteristics =
+          formData.vehicleCharacteristics;
       _registrationFormData.destination = formData.destination;
       _registrationFormData.loadType = formData.loadType;
       _registrationFormData.loadVolume = formData.loadVolume;
@@ -563,7 +639,7 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
       _registrationFormData.doNumber = formData.doNumber;
       _registrationFormData.notes = formData.notes;
       _registrationFormData.photos = formData.photos;
-      
+
       _currentFormData = {
         'posNumber': formData.posNumber,
         'driverName': formData.driverName,
@@ -591,7 +667,7 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
   void _handleRegistrationPhoto(String type) async {
     try {
       final vehiclePlate = _registrationFormData.vehiclePlate.trim();
-      
+
       if (vehiclePlate.isEmpty) {
         SatpamDashboardHelpers.showSnackBar(
           context,
@@ -608,7 +684,7 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
           serviceState: _serviceState!,
           note: type == 'FRONT' ? 'Foto Tampak Depan' : 'Foto Tampak Belakang',
         );
-        
+
         if (photoPath != null && mounted) {
           setState(() {
             // Ensure photos list has at least 2 slots
@@ -619,16 +695,16 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
                 currentPhotos.add('');
               }
             }
-            
+
             // Update specific slot
             if (type == 'FRONT') {
               currentPhotos[0] = photoPath;
             } else {
               currentPhotos[1] = photoPath;
             }
-            
+
             _registrationFormData.photos = currentPhotos;
-            
+
             // Also update map for sync checks
             if (_currentFormData != null) {
               _currentFormData!['photos'] = currentPhotos;
@@ -651,13 +727,18 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
   void _handleQRGeneration() async {
     try {
       // === REPRINT PATH: Jika form sudah ter-register, tampilkan QR yang tersimpan ===
-      if (_isFormRegistered && _lastGeneratedQRData != null && _lastGeneratedQRData!.isNotEmpty) {
-        _logger.i('Reprint mode: reusing existing QR data (no new token/DB record created)');
+      if (_isFormRegistered &&
+          _lastGeneratedQRData != null &&
+          _lastGeneratedQRData!.isNotEmpty) {
+        _logger.i(
+            'Reprint mode: reusing existing QR data (no new token/DB record created)');
 
         final driverName = _currentFormData?['driverName'] as String? ?? '';
         final vehiclePlate = _currentFormData?['vehiclePlate'] as String? ?? '';
-        final destination = _currentFormData?['purpose'] as String? ?? 'Tujuan umum';
-        final cargoType = _currentFormData?['cargoType'] as String? ?? 'Muatan umum';
+        final destination =
+            _currentFormData?['purpose'] as String? ?? 'Tujuan umum';
+        final cargoType =
+            _currentFormData?['cargoType'] as String? ?? 'Muatan umum';
 
         await SatpamDashboardDialogs.showQRGenerationDialog(
           context,
@@ -670,7 +751,8 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
           metadata: {
             'guest_id': _currentGuestLogId,
             'is_reprint': true,
-            'expires_at': DateTime.now().add(const Duration(hours: 24)).toIso8601String(),
+            'expires_at':
+                DateTime.now().add(const Duration(hours: 24)).toIso8601String(),
           },
         );
 
@@ -696,7 +778,8 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
         _logger.w('Service state not initialized, waiting...');
         await Future.delayed(const Duration(milliseconds: 500));
         if (_serviceState == null) {
-          throw Exception('Service tidak tersedia, mohon tunggu inisialisasi selesai');
+          throw Exception(
+              'Service tidak tersedia, mohon tunggu inisialisasi selesai');
         }
       }
 
@@ -706,13 +789,16 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
       final formData = GateCheckFormData();
       formData.posNumber = _registrationFormData.posNumber;
       formData.driverName = _currentFormData!['driverName'] as String? ?? '';
-      formData.vehiclePlate = _currentFormData!['vehiclePlate'] as String? ?? '';
-      formData.destination = _currentFormData!['purpose'] as String? ?? 'Tujuan umum';
+      formData.vehiclePlate =
+          _currentFormData!['vehiclePlate'] as String? ?? '';
+      formData.destination =
+          _currentFormData!['purpose'] as String? ?? 'Tujuan umum';
       formData.loadOwner = _currentFormData!['cargoOwner'] as String? ?? '';
       formData.loadType = _currentFormData!['cargoType'] as String? ?? '';
       formData.loadVolume = _currentFormData!['cargoVolume'] as String? ?? '';
       formData.vehicleType = _currentFormData!['vehicleType'] as String? ?? '';
-      formData.estimatedWeight = _currentFormData!['estimatedWeight'] as double?;
+      formData.estimatedWeight =
+          _currentFormData!['estimatedWeight'] as double?;
       formData.doNumber = _currentFormData!['doNumber'] as String?;
       formData.notes = _currentFormData!['notes'] as String?;
       formData.photos = _registrationFormData.photos;
@@ -736,14 +822,18 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
           qrData: qrData,
           guestName: driverName,
           vehiclePlate: vehiclePlate,
-          purpose: formData.destination.isNotEmpty ? formData.destination : 'Tujuan umum',
-          cargoType: formData.loadType.isNotEmpty ? formData.loadType : 'Muatan umum',
+          purpose: formData.destination.isNotEmpty
+              ? formData.destination
+              : 'Tujuan umum',
+          cargoType:
+              formData.loadType.isNotEmpty ? formData.loadType : 'Muatan umum',
           generationIntent: _generationIntent,
           metadata: {
             'guest_id': result['guestId'],
             'vehicle_type': formData.vehicleType,
             'estimated_weight': formData.estimatedWeight,
-            'expires_at': DateTime.now().add(const Duration(hours: 24)).toIso8601String(),
+            'expires_at':
+                DateTime.now().add(const Duration(hours: 24)).toIso8601String(),
           },
         );
 
@@ -751,7 +841,8 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
         setState(() {
           _currentGuestLogId = result['guestId'] as String?;
           _lastGeneratedQRData = qrData;
-          _registeredIntent = _generationIntent; // Simpan intent pilihan user saat registrasi
+          _registeredIntent =
+              _generationIntent; // Simpan intent pilihan user saat registrasi
           _isFormRegistered = true;
         });
 
@@ -788,7 +879,7 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
         _scannerController?.toggleTorch();
       }
     });
-    
+
     if (_isScanning) {
       _logger.i('Scanner started inline');
       _scannerController?.start();
@@ -830,7 +921,7 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
       );
       return;
     }
-    
+
     final qrService = _serviceState!.qrService!;
 
     // Set processing state
@@ -882,25 +973,29 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
         }
         return;
       }
-      
+
       // Handle GUEST_ACCESS (Existing Logic)
-      
+
       // Extract data
       final guestData = parseResult.data!;
       final allowedScan = guestData['allowed_scan'] as String?;
-      
+
       if (allowedScan == null) {
-        _showValidationError('QR Code tidak memiliki informasi scan yang valid');
+        _showValidationError(
+            'QR Code tidak memiliki informasi scan yang valid');
         return;
       }
-      
+
       // Auto-determine direction
       final scanDirection = allowedScan.toUpperCase();
-      final detectedDirection = scanDirection == 'ENTRY' ? GateCheckDirection.entry : GateCheckDirection.exit;
-      
+      final detectedDirection = scanDirection == 'ENTRY'
+          ? GateCheckDirection.entry
+          : GateCheckDirection.exit;
+
       // Validate
-      final validation = await qrService.validateScanDirection(parseResult.token!, scanDirection);
-      
+      final validation = await qrService.validateScanDirection(
+          parseResult.token!, scanDirection);
+
       if (!validation.isValid) {
         _showValidationError(validation.error ?? 'Validasi QR Code gagal');
         _addRecentScan(
@@ -911,7 +1006,7 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
         );
         return;
       }
-      
+
       // Success - navigate to result page
       // Requires QRScanResultPage to handle confirmation
       final result = await Navigator.of(context).push<Map<String, dynamic>>(
@@ -923,11 +1018,11 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
           ),
         ),
       );
-      
+
       // Handle the result from the result page
       if (result != null && result['confirmed'] == true) {
         await _handleConfirmedGateCheck(result);
-        
+
         // Add to recent scans
         _addRecentScan(
           vehiclePlate: guestData['vehicle_plate'] ?? 'Unknown',
@@ -936,7 +1031,6 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
           isSuccess: true,
         );
       }
-      
     } catch (e) {
       _showValidationError('Error memproses QR: ${e.toString()}');
     } finally {
@@ -984,19 +1078,19 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
 
       final guestData = result['guestData'] as Map<String, dynamic>?;
       if (guestData == null) throw Exception('Guest data is missing');
-      
+
       final scannedToken = result['scannedToken'] as String?;
       if (scannedToken == null || scannedToken.isEmpty) {
         throw Exception('Scanned token is missing');
       }
-      
+
       // Safe cast/extraction for detectedDirection
       final directionRaw = result['detectedDirection'];
       if (directionRaw == null || directionRaw is! GateCheckDirection) {
         throw Exception('Invalid GateCheckDirection: $directionRaw');
       }
       final detectedDirection = directionRaw;
-      
+
       final notes = result['notes'] as String? ?? '';
 
       // Use POS number from POS settings
@@ -1005,35 +1099,39 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
           : 'MAIN_GATE';
 
       if (detectedDirection == GateCheckDirection.exit) {
-        await _processExitGateCheckInline(validPosNumber, scannedToken, guestData, result);
+        await _processExitGateCheckInline(
+            validPosNumber, scannedToken, guestData, result);
       } else {
-        await _processEntryGateCheckInline(validPosNumber, scannedToken, guestData, result);
+        await _processEntryGateCheckInline(
+            validPosNumber, scannedToken, guestData, result);
       }
-      
+
       // Refresh dashboard
       await _loadDashboardData(showLoading: false);
-
     } catch (e) {
       _logger.e('Error processing check confirmation', error: e);
-      SatpamDashboardHelpers.showSnackBar(context, 'Error processing check: ${e.toString()}', isError: true);
+      SatpamDashboardHelpers.showSnackBar(
+          context, 'Error processing check: ${e.toString()}',
+          isError: true);
     }
   }
 
   Future<void> _processEntryGateCheckInline(
-    String posNumber, 
-    String scannedToken, 
+    String posNumber,
+    String scannedToken,
     Map<String, dynamic> guestData,
     Map<String, dynamic> resultData,
   ) async {
     final qrService = _serviceState!.qrService!;
     final dbService = _serviceState!.databaseService!;
-    
+
     // Mark QR phase as used
-    await qrService.markPhaseAsUsed(scannedToken, GateCheckDirection.entry.value);
+    await qrService.markPhaseAsUsed(
+        scannedToken, GateCheckDirection.entry.value);
 
     final currentUserId = await _jwtStorage.getCurrentUserId();
     final now = DateTime.now();
-    
+
     final guestLogData = {
       'driver_name': guestData['name'] ?? '',
       'vehicle_plate': guestData['vehicle_plate'] ?? '',
@@ -1042,7 +1140,8 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
       'gate_position': posNumber,
       'created_by': currentUserId ?? 'unknown_user',
       'notes': resultData['notes'] as String?,
-      'second_cargo': resultData['secondCargo'] as String?,
+      'second_cargo':
+          _normalizeOptionalText(resultData['secondCargo'] as String?),
       'entry_time': now.millisecondsSinceEpoch,
       'generation_intent': 'ENTRY',
       'registration_source': 'QR_SCAN',
@@ -1050,16 +1149,16 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
 
     // Save to database
     await dbService.createGuestLog(guestLogData);
-    
+
     SatpamDashboardHelpers.showSnackBar(
-      context, 
+      context,
       'Gate Check MASUK Berhasil! (${guestData['vehicle_plate']})',
     );
   }
 
   Future<void> _processExitGateCheckInline(
-    String posNumber, 
-    String scannedToken, 
+    String posNumber,
+    String scannedToken,
     Map<String, dynamic> guestData,
     Map<String, dynamic> resultData,
   ) async {
@@ -1069,7 +1168,8 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
 
     // Validate token again
     final qrValidation = await qrService.validateToken(scannedToken);
-    if (!qrValidation.isValid) throw Exception('QR Token invalid: ${qrValidation.error}');
+    if (!qrValidation.isValid)
+      throw Exception('QR Token invalid: ${qrValidation.error}');
 
     // Cross device validation
     final validationResult = await _crossDeviceService.validateExitProcessing(
@@ -1080,16 +1180,17 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
     if (!(validationResult['isValid'] as bool)) {
       throw Exception(validationResult['error']);
     }
-    
+
     if (validationResult['warning'] != null) {
       SatpamDashboardHelpers.showSnackBar(context, validationResult['warning']);
     }
 
     // Mark used
-    await qrService.markPhaseAsUsed(scannedToken, GateCheckDirection.exit.value);
-    
+    await qrService.markPhaseAsUsed(
+        scannedToken, GateCheckDirection.exit.value);
+
     final currentUserId = await _jwtStorage.getCurrentUserId();
-    
+
     // Create exit record
     await _crossDeviceService.createExitRecord(
       vehiclePlate: vehiclePlate,
@@ -1098,13 +1199,13 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
       entryReference: validationResult['entryReference'],
       qrGuestData: QRScanData.fromJson(qrValidation.data!),
       actualWeight: resultData['actualWeight'] as double?,
-      secondCargo: resultData['secondCargo'] as String?,
+      secondCargo: _normalizeOptionalText(resultData['secondCargo'] as String?),
       notes: resultData['notes'] as String?,
       createdBy: currentUserId ?? 'unknown_user',
     );
 
     SatpamDashboardHelpers.showSnackBar(
-      context, 
+      context,
       'Gate Check KELUAR Berhasil! ($vehiclePlate)',
     );
   }
@@ -1132,7 +1233,7 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
   }
 
   // Navigation
-  
+
   void _switchToTab(int index) {
     setState(() => _currentTabIndex = index);
     _mainTabController.animateTo(index);
@@ -1163,7 +1264,8 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
           children: [
             Icon(Icons.door_front_door, color: Color(0xFF8B5CF6)),
             SizedBox(width: 8),
-            Text('Pengaturan POS', style: TextStyle(color: Colors.black, fontSize: 18)),
+            Text('Pengaturan POS',
+                style: TextStyle(color: Colors.black, fontSize: 18)),
           ],
         ),
         content: Column(
@@ -1197,7 +1299,8 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
                 labelStyle: const TextStyle(color: Colors.black54),
                 hintText: 'cth: Gerbang Utama',
                 hintStyle: const TextStyle(color: Colors.black38),
-                prefixIcon: const Icon(Icons.label_outline, color: Color(0xFF8B5CF6)),
+                prefixIcon:
+                    const Icon(Icons.label_outline, color: Color(0xFF8B5CF6)),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
                   borderSide: BorderSide(color: Colors.grey[400]!),
@@ -1226,7 +1329,8 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF8B5CF6),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8)),
             ),
             onPressed: () async {
               final posNumber = posNumberController.text.trim();
@@ -1288,19 +1392,20 @@ class _EnhancedSatpamDashboardState extends State<EnhancedSatpamDashboard>
     List<AccessLog> accessLogs,
   ) {
     final activities = <ActivityData>[];
-    
+
     for (final log in guestLogs.take(5)) {
       final logTime = log.timestamp;
       activities.add(ActivityData(
         plate: log.vehiclePlate,
         driver: log.name.isNotEmpty ? log.name : 'Guest',
-        time: '${logTime.hour.toString().padLeft(2, '0')}:${logTime.minute.toString().padLeft(2, '0')}',
+        time:
+            '${logTime.hour.toString().padLeft(2, '0')}:${logTime.minute.toString().padLeft(2, '0')}',
         destination: log.destination ?? '',
         isEntry: log.action.toUpperCase() == 'ENTRY',
         registrationSource: log.registrationSource,
       ));
     }
-    
+
     return activities;
   }
 }

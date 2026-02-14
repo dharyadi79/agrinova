@@ -1,4 +1,4 @@
-import { gql } from '@apollo/client';
+import { gql } from 'graphql-tag';
 
 // Get assignments query
 export const GET_ASSIGNMENTS = gql`
@@ -16,28 +16,28 @@ export const GET_ASSIGNMENTS = gql`
         user {
           id
           username
-          nama
+          name
           email
           role
         }
         company {
           id
-          nama
+          name
           status
         }
         estates {
           id
-          nama
+          name
           lokasi
           luasHa
         }
         divisions {
           id
-          nama
-          kode
+          name
+          code
           estate {
             id
-            nama
+            name
           }
         }
       }
@@ -64,28 +64,28 @@ export const GET_USER_ASSIGNMENT = gql`
       user {
         id
         username
-        nama
+        name
         email
         role
       }
       company {
         id
-        nama
+        name
         status
       }
       estates {
         id
-        nama
+        name
         lokasi
         luasHa
       }
       divisions {
         id
-        nama
-        kode
+        name
+        code
         estate {
           id
-          nama
+          name
         }
       }
     }
@@ -105,28 +105,28 @@ export const UPDATE_ASSIGNMENT = gql`
       user {
         id
         username
-        nama
+        name
         email
         role
       }
       company {
         id
-        nama
+        name
         status
       }
       estates {
         id
-        nama
+        name
         lokasi
         luasHa
       }
       divisions {
         id
-        nama
-        kode
+        name
+        code
         estate {
           id
-          nama
+          name
         }
       }
     }
@@ -166,7 +166,7 @@ export const GET_ASSIGNMENT_CONFLICTS = gql`
       affectedUsers {
         id
         username
-        nama
+        name
         role
       }
       conflictDetails
@@ -303,7 +303,7 @@ export const GET_ASSIGNMENT_HISTORY = gql`
       changedBy {
         id
         username
-        nama
+        name
       }
       reason
       createdAt
@@ -382,28 +382,28 @@ export interface Assignment {
   user: {
     id: string;
     username: string;
-    nama: string;
+    name: string;
     email: string;
     role: string;
   };
   company: {
     id: string;
-    nama: string;
+    name: string;
     status: string;
   };
   estates: Array<{
     id: string;
-    nama: string;
+    name: string;
     lokasi: string;
     luasHa: number;
   }>;
   divisions: Array<{
     id: string;
-    nama: string;
-    kode: string;
+    name: string;
+    code: string;
     estate: {
       id: string;
-      nama: string;
+      name: string;
     };
   }>;
 }
@@ -416,7 +416,7 @@ export interface AssignmentConflict {
   affectedUsers: Array<{
     id: string;
     username: string;
-    nama: string;
+    name: string;
     role: string;
   }>;
   conflictDetails: Record<string, any>;

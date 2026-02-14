@@ -40,6 +40,11 @@ func (l *Logger) Warn(msg string, data ...interface{}) {
 	l.Printf("[WARN] "+msg, data...)
 }
 
+func (l *Logger) Fatal(msg string, args ...interface{}) {
+	l.Printf("[FATAL] "+msg, args...)
+	os.Exit(1)
+}
+
 // Global logger instance
 var defaultLogger = New()
 

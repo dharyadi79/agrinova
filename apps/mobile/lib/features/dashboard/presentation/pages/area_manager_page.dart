@@ -2,391 +2,366 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/services/role_service.dart';
-import '../../../../core/config/app_config.dart';
 import '../../../auth/presentation/blocs/auth_bloc.dart';
-import '../../../../shared/widgets/logout_menu_widget.dart';
+import '../../../../shared/widgets/auth_listener_wrapper.dart';
 
-class AreaManagerPage extends StatelessWidget {
+// Area Manager Dashboard Components
+import 'area_manager_dashboard/area_manager_theme.dart';
+import 'area_manager_dashboard/organisms/area_manager_welcome_section.dart';
+import 'area_manager_dashboard/organisms/area_manager_actions_grid.dart';
+import 'area_manager_dashboard/organisms/area_manager_map_section.dart';
+import 'area_manager_dashboard/organisms/area_manager_stats_section.dart';
+import 'area_manager_dashboard/organisms/area_manager_performance_section.dart';
+import 'area_manager_dashboard/organisms/area_manager_capabilities_section.dart';
+import 'area_manager_dashboard/organisms/area_manager_monitor_tab.dart';
+import 'area_manager_dashboard/organisms/area_manager_managers_tab.dart';
+
+/// Enhanced Area Manager Page using Atomic Design Pattern
+///
+/// Features:
+/// - Welcome section with data access scope
+/// - Quick actions grid (2x2)
+/// - Interactive map with estate markers
+/// - Estate statistics cards
+/// - Performance ranking bars
+/// - Capabilities section
+class AreaManagerPage extends StatefulWidget {
   const AreaManagerPage({super.key});
 
   @override
+  State<AreaManagerPage> createState() => _AreaManagerPageState();
+}
+
+class _AreaManagerPageState extends State<AreaManagerPage> {
+  int _currentIndex = 0;
+
+  @override
   Widget build(BuildContext context) {
-    return BlocBuilder<AuthBloc, AuthState>(
-      builder: (context, state) {
-        if (state is AuthAuthenticated) {
-          const role = 'area_manager';
-          final features = RoleService.getDashboardFeatures(role);
-          final permissions = RoleService.getRolePermissions(role);
-          final dataScope = RoleService.getDataAccessScope(role);
-          
-          return Scaffold(
-            appBar: AppBar(
-              title: Text(RoleService.getRoleDisplayName(role)),
-              backgroundColor: Colors.teal[600],
-              foregroundColor: Colors.white,
-              actions: [
-                IconButton(
-                  icon: const Icon(Icons.notifications),
-                  onPressed: () {
-                    // Navigate to notifications
-                  },
-                  tooltip: 'Notifications',
-                ),
-                IconButton(
-                  icon: const Icon(Icons.analytics),
-                  onPressed: () {
-                    // Navigate to analytics
-                  },
-                  tooltip: 'Analytics',
-                ),
-                LogoutMenuWidget(
-                  username: state.user.username,
-                  role: RoleService.getRoleDisplayName(state.user.role),
-                ),
-              ],
-            ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Welcome Card
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Welcome, Area Manager',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Multi-Estate Oversight & Manager Coordination',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Data Access: ${dataScope.toUpperCase()}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).primaryColor,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            
-            const SizedBox(height: 16),
-            
-            // Quick Actions Grid
-            Text(
-              'Quick Actions',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 12),
-            GridView.count(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: 2,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              childAspectRatio: 1.2,
-              children: [
-                if (features.contains('monitoring'))
-                  _buildActionCard(
-                    context,
-                    'Multi-Estate\nMonitoring',
-                    Icons.dashboard,
-                    Colors.blue,
-                    () => _showFeatureDialog(context, 'Multi-Estate Monitoring'),
-                  ),
-                if (features.contains('reporting'))
-                  _buildActionCard(
-                    context,
-                    'Estate\nReporting',
-                    Icons.analytics,
-                    Colors.green,
-                    () => _showFeatureDialog(context, 'Estate Reporting'),
-                  ),
-                _buildActionCard(
-                  context,
-                  'Manager\nReports',
-                  Icons.people,
-                  Colors.orange,
-                  () => _showFeatureDialog(context, 'Manager Reports'),
-                ),
-                _buildActionCard(
-                  context,
-                  'Cross-Estate\nOversight',
-                  Icons.visibility,
-                  Colors.purple,
-                  () => _showFeatureDialog(context, 'Cross-Estate Oversight'),
-                ),
-              ],
-            ),
-            
-            const SizedBox(height: 24),
-            
-            // Statistics Cards
-            Text(
-              'Estate Statistics',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildStatCard(
-                    context,
-                    'Total Estates',
-                    '12',
-                    Icons.business,
-                    Colors.blue,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildStatCard(
-                    context,
-                    'Active Managers',
-                    '45',
-                    Icons.people,
-                    Colors.green,
-                  ),
-                ),
-              ],
-            ),
-            
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildStatCard(
-                    context,
-                    'Pending Approvals',
-                    '8',
-                    Icons.pending_actions,
-                    Colors.orange,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildStatCard(
-                    context,
-                    'Today\'s Harvest',
-                    '1,247 ton',
-                    Icons.agriculture,
-                    Colors.green.shade800,
-                  ),
-                ),
-              ],
-            ),
-            
-            const SizedBox(height: 24),
-            
-            // Permissions & Capabilities
-            Text(
-              'Your Capabilities',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 12),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Permissions:',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: permissions.map((permission) {
-                        return Chip(
-                          label: Text(
-                            permission.replaceAll('_', ' ').toUpperCase(),
-                            style: const TextStyle(fontSize: 10),
-                          ),
-                          backgroundColor: Theme.of(context).primaryColor.withOpacity(0.1),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Features:',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: features.map((feature) {
-                        return Chip(
-                          label: Text(
-                            feature.replaceAll('_', ' ').toUpperCase(),
-                            style: const TextStyle(fontSize: 10),
-                          ),
-                          backgroundColor: Theme.of(context).colorScheme.secondary.withOpacity(0.1),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-            bottomNavigationBar: _buildBottomNavigation(context, features),
-          );
-        }
-        
-        return Scaffold(
-          appBar: AppBar(title: Text('Area Manager Dashboard')),
-          body: Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(height: 16),
-                Text('Loading dashboard...'),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
+    return AuthListenerWrapper(
+      child: BlocBuilder<AuthBloc, AuthState>(
+        builder: (context, state) {
+          if (state is AuthAuthenticated) {
+            return _buildDashboard(context, state);
+          }
 
-  Widget _buildActionCard(
-    BuildContext context,
-    String title,
-    IconData icon,
-    Color color,
-    VoidCallback onTap,
-  ) {
-    return Card(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 32,
-                color: color,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-            ],
-          ),
-        ),
+          return _buildLoadingScreen();
+        },
       ),
     );
   }
 
-  Widget _buildStatCard(
-    BuildContext context,
-    String title,
-    String value,
-    IconData icon,
-    Color color,
-  ) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  title,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                Icon(
-                  icon,
-                  color: color,
-                  size: 20,
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                color: color,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-      ),
+  Widget _buildDashboard(BuildContext context, AuthAuthenticated state) {
+    const role = 'area_manager';
+    final features = RoleService.getDashboardFeatures(role);
+    final permissions = RoleService.getRolePermissions(role);
+    final dataScope = RoleService.getDataAccessScope(role);
+
+    return Scaffold(
+      backgroundColor: AreaManagerTheme.scaffoldBackground,
+      appBar: _buildAppBar(context, state),
+      body: _buildBody(context, state, dataScope, features, permissions),
+      bottomNavigationBar: _buildBottomNavigation(context),
     );
   }
 
-  Widget _buildBottomNavigation(BuildContext context, List<String> features) {
-    return BottomNavigationBar(
-      type: BottomNavigationBarType.fixed,
-      selectedItemColor: Theme.of(context).primaryColor,
-      unselectedItemColor: Colors.grey,
-      currentIndex: 0,
-      items: [
-        const BottomNavigationBarItem(
-          icon: Icon(Icons.dashboard),
-          label: 'Dashboard',
+  PreferredSizeWidget _buildAppBar(
+      BuildContext context, AuthAuthenticated state) {
+    return AppBar(
+      elevation: 0,
+      backgroundColor: AreaManagerTheme.primaryTeal,
+      foregroundColor: Colors.white,
+      leading: IconButton(
+        icon: const Icon(Icons.notifications_outlined),
+        onPressed: () => _showNotifications(context),
+      ),
+      title: const Text(
+        'Area Manager',
+        style: TextStyle(
+          fontWeight: FontWeight.bold,
+          fontSize: 20,
         ),
-        if (features.contains('monitoring'))
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.analytics),
-            label: 'Monitoring',
-          ),
-        if (features.contains('reporting'))
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.assessment),
-            label: 'Reports',
-          ),
-        const BottomNavigationBarItem(
-          icon: Icon(Icons.people),
-          label: 'Managers',
+      ),
+      centerTitle: true,
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.bar_chart),
+          onPressed: () => _showComingSoon(context, 'Analytics'),
         ),
-        const BottomNavigationBarItem(
-          icon: Icon(Icons.settings),
-          label: 'Settings',
+        IconButton(
+          icon: const Icon(Icons.menu),
+          onPressed: () => _showMenu(context, state),
         ),
       ],
-      onTap: (index) {
-        // Handle navigation
-      },
     );
   }
 
-  void _showFeatureDialog(BuildContext context, String feature) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(feature),
-        content: Text('$feature feature will be implemented here.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('OK'),
+  Widget _buildBody(
+    BuildContext context,
+    AuthAuthenticated state,
+    String dataScope,
+    List<String> features,
+    List<String> permissions,
+  ) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Welcome Section
+          AreaManagerWelcomeSection(
+            userName: 'Area Manager',
+            dataScope: dataScope.toUpperCase(),
+          ),
+
+          const SizedBox(height: 20),
+
+          // Quick Actions Grid
+          AreaManagerActionsGrid(
+            onMonitoring: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => const AreaManagerMonitorTab(),
+              ),
+            ),
+            onReporting: () => _showComingSoon(context, 'Estate Reporting'),
+            onManagerReports: () => _showComingSoon(context, 'Manager Reports'),
+            onOversight: () => _showComingSoon(context, 'Cross-Estate Oversight'),
+          ),
+
+          const SizedBox(height: 24),
+
+          // Map Section with real interactive map
+          const AreaManagerMapSection(),
+
+          const SizedBox(height: 24),
+
+          // Estate Statistics
+          const AreaManagerStatsSection(
+            totalEstates: 12,
+            activeManagers: 45,
+            pendingApprovals: 8,
+            todayHarvest: '1,247 ton',
+          ),
+
+          const SizedBox(height: 24),
+
+          // Performance Ranking
+          const AreaManagerPerformanceSection(),
+
+          const SizedBox(height: 24),
+
+          // Capabilities Section
+          AreaManagerCapabilitiesSection(
+            permissions: permissions
+                .map((p) => p.replaceAll('_', ' ').toUpperCase())
+                .toList(),
+            features: features
+                .map((f) => f.replaceAll('_', ' ').toUpperCase())
+                .toList(),
+          ),
+
+          const SizedBox(height: 32),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBottomNavigation(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 8,
+            offset: const Offset(0, -2),
           ),
         ],
+      ),
+      child: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
+        backgroundColor: Colors.white,
+        selectedItemColor: AreaManagerTheme.primaryTeal,
+        unselectedItemColor: AreaManagerTheme.textMuted,
+        currentIndex: _currentIndex,
+        selectedFontSize: 12,
+        unselectedFontSize: 12,
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.home_outlined),
+            activeIcon: Icon(Icons.home),
+            label: 'Dashboard',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.remove_red_eye_outlined),
+            activeIcon: Icon(Icons.remove_red_eye),
+            label: 'Monitoring',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.description_outlined),
+            activeIcon: Icon(Icons.description),
+            label: 'Reports',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.person_outline),
+            activeIcon: Icon(Icons.person),
+            label: 'Managers',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.settings_outlined),
+            activeIcon: Icon(Icons.settings),
+            label: 'Settings',
+          ),
+        ],
+        onTap: (index) => _handleBottomNavigation(context, index),
+      ),
+    );
+  }
+
+  Widget _buildLoadingScreen() {
+    return Scaffold(
+      backgroundColor: AreaManagerTheme.scaffoldBackground,
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            CircularProgressIndicator(
+              valueColor: AlwaysStoppedAnimation<Color>(
+                AreaManagerTheme.primaryTeal,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Loading dashboard...',
+              style: AreaManagerTheme.bodyMedium,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _handleBottomNavigation(BuildContext context, int index) {
+    if (index == _currentIndex) return;
+
+    setState(() {
+      _currentIndex = index;
+    });
+
+    switch (index) {
+      case 0:
+        // Already on Dashboard
+        break;
+      case 1:
+        // Navigate to Monitoring
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const AreaManagerMonitorTab(),
+          ),
+        );
+        break;
+      case 2:
+        // Reports - Coming soon
+        _showComingSoon(context, 'Reports');
+        break;
+      case 3:
+        // Navigate to Managers
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const AreaManagerManagersTab(),
+          ),
+        );
+        break;
+      case 4:
+        // Settings - Coming soon
+        _showComingSoon(context, 'Settings');
+        break;
+    }
+  }
+
+  void _showNotifications(BuildContext context) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Notifications coming soon'),
+        backgroundColor: AreaManagerTheme.primaryTeal,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+  }
+
+  void _showMenu(BuildContext context, AuthAuthenticated state) {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey[300],
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 20),
+            ListTile(
+              leading: CircleAvatar(
+                backgroundColor: AreaManagerTheme.primaryTeal,
+                child: Text(
+                  state.user.username[0].toUpperCase(),
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
+              title: Text(state.user.fullName ?? state.user.username),
+              subtitle: Text(RoleService.getRoleDisplayName(state.user.role)),
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: const Text('Profile'),
+              onTap: () {
+                Navigator.pop(context);
+                _showComingSoon(context, 'Profile');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.help_outline),
+              title: const Text('Help & Support'),
+              onTap: () {
+                Navigator.pop(context);
+                _showComingSoon(context, 'Help & Support');
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.logout, color: Colors.red[400]),
+              title: Text('Logout', style: TextStyle(color: Colors.red[400])),
+              onTap: () {
+                Navigator.pop(context);
+                context.read<AuthBloc>().add(const AuthLogoutRequested());
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showComingSoon(BuildContext context, String feature) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$feature coming soon'),
+        backgroundColor: AreaManagerTheme.primaryTeal,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        duration: const Duration(seconds: 2),
       ),
     );
   }

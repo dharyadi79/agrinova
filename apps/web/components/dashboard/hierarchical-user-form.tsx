@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { AlertCircle, Eye, EyeOff, Save, X, Building, MapPin, Grid3x3, Loader2 } from 'lucide-react';
+import { CircleAlert, Eye, EyeOff, Save, X, Building, MapPin, Grid3x3, Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { mockCompanyDataService } from '@/lib/data/mock-company-data';
 import { MultiSelect, MultiSelectOption } from '@/components/ui/multi-select';
@@ -60,13 +60,15 @@ const STATUS_OPTIONS = [
 
 // Role assignment rules based on current user role
 const ROLE_ASSIGNMENT_RULES: Record<UserRole, UserRole[]> = {
-  'super_admin': ['super_admin', 'company_admin', 'manager', 'area_manager', 'asisten', 'mandor', 'satpam'],
-  'company_admin': ['manager', 'area_manager', 'asisten', 'mandor', 'satpam'],
-  'area_manager': ['manager', 'asisten', 'mandor', 'satpam'],
-  'manager': ['asisten', 'mandor', 'satpam'],
-  'asisten': [],
-  'mandor': [],
-  'satpam': [],
+  'SUPER_ADMIN': ['SUPER_ADMIN', 'COMPANY_ADMIN', 'MANAGER', 'AREA_MANAGER', 'ASISTEN', 'MANDOR', 'SATPAM', 'TIMBANGAN', 'GRADING'],
+  'COMPANY_ADMIN': ['MANAGER', 'AREA_MANAGER', 'ASISTEN', 'MANDOR', 'SATPAM', 'TIMBANGAN', 'GRADING'],
+  'AREA_MANAGER': ['MANAGER', 'ASISTEN', 'MANDOR', 'SATPAM', 'TIMBANGAN', 'GRADING'],
+  'MANAGER': ['ASISTEN', 'MANDOR', 'SATPAM', 'TIMBANGAN', 'GRADING'],
+  'ASISTEN': [],
+  'MANDOR': [],
+  'SATPAM': [],
+  'TIMBANGAN': [],
+  'GRADING': [],
 };
 
 // Determine required fields based on role
@@ -83,40 +85,40 @@ const getRoleRequirements = (role: UserRole) => {
   };
 
   switch (role) {
-    case 'super_admin':
+    case 'SUPER_ADMIN':
       requirements.description = 'Akses penuh sistem - tidak terikat ke perusahaan tertentu';
       break;
-    case 'company_admin':
+    case 'COMPANY_ADMIN':
       requirements.needsCompany = true;
       requirements.description = 'Kelola seluruh estate dan divisi dalam perusahaan yang ditugaskan';
       break;
-    case 'area_manager':
+    case 'AREA_MANAGER':
       requirements.needsCompany = true;
       requirements.allowsMultiCompany = true;
       requirements.description = 'Kelola lintas perusahaan - dapat dipilih multiple perusahaan untuk area manager';
       break;
-    case 'manager':
+    case 'MANAGER':
       requirements.needsCompany = true;
       requirements.needsEstate = true;
       requirements.allowsMultiEstate = true;
       requirements.needsAreaManagerReporting = true;
       requirements.description = 'Kelola beberapa estate sekaligus - harus memilih Area Manager sebagai atasan langsung';
       break;
-    case 'asisten':
+    case 'ASISTEN':
       requirements.needsCompany = true;
       requirements.needsEstate = true;
       requirements.needsDivision = true;
       requirements.allowsMultiDivision = true;
       requirements.description = 'Mengelola beberapa divisi sekaligus - dapat dipilih multiple divisi dalam estate';
       break;
-    case 'mandor':
+    case 'MANDOR':
       requirements.needsCompany = true;
       requirements.needsEstate = true;
       requirements.needsDivision = true;
       requirements.allowsMultiDivision = true;
       requirements.description = 'Bertanggung jawab atas divisi - dapat dipilih multiple divisi dalam estate untuk mandor';
       break;
-    case 'satpam':
+    case 'SATPAM':
       requirements.needsCompany = true;
       requirements.needsEstate = true;
       requirements.description = 'Gate check estate tertentu - pilihan divisi opsional';
@@ -139,7 +141,7 @@ export function HierarchicalUserForm({
     name: user?.name || '',
     email: user?.email || '',
     password: '',
-    role: user?.role || 'mandor',
+    role: user?.role || 'MANDOR',
     companyId: user?.companyId || restrictedToCompany || '',
     estateId: user?.estate || '',
     divisiId: user?.divisi || '',
@@ -350,7 +352,7 @@ export function HierarchicalUserForm({
       // Fallback: load all active area managers
       try {
         const allUsers = await mockCompanyDataService.getUsers();
-        const areaManagers = allUsers.filter(u => u.role === 'area_manager' && u.status === 'active');
+        const areaManagers = allUsers.filter(u => u.role === 'AREA_MANAGER' && u.status === 'active');
         setHierarchyData(prev => ({ ...prev, areaManagers }));
       } catch (fallbackError) {
         console.error('Failed to load area managers fallback:', fallbackError);
@@ -373,7 +375,7 @@ export function HierarchicalUserForm({
     }
 
     const managerData = {
-      role: formData.role as 'manager',
+      role: formData.role as 'MANAGER',
       companyId: formData.companyId,
       assignedEstates: formData.assignedEstates
     };
@@ -461,7 +463,7 @@ export function HierarchicalUserForm({
       if (roleRequirements.allowsMultiDivision) {
         // For Asisten and Mandor roles: require at least one division
         if (formData.assignedDivisions.length === 0) {
-          const roleLabel = formData.role === 'asisten' ? 'Asisten' : formData.role === 'mandor' ? 'Mandor' : 'role ini';
+          const roleLabel = formData.role === 'ASISTEN' ? 'Asisten' : formData.role === 'MANDOR' ? 'Mandor' : 'role ini';
           newErrors.assignedDivisions = `Minimal satu divisi wajib dipilih untuk role ${roleLabel}`;
         }
       } else {
@@ -573,7 +575,7 @@ export function HierarchicalUserForm({
             />
             {errors.name && (
               <p className="text-sm text-red-600 flex items-center">
-                <AlertCircle className="h-4 w-4 mr-1" />
+                <CircleAlert className="h-4 w-4 mr-1" />
                 {errors.name}
               </p>
             )}
@@ -591,7 +593,7 @@ export function HierarchicalUserForm({
             />
             {errors.email && (
               <p className="text-sm text-red-600 flex items-center">
-                <AlertCircle className="h-4 w-4 mr-1" />
+                <CircleAlert className="h-4 w-4 mr-1" />
                 {errors.email}
               </p>
             )}
@@ -624,7 +626,7 @@ export function HierarchicalUserForm({
             </div>
             {errors.password && (
               <p className="text-sm text-red-600 flex items-center">
-                <AlertCircle className="h-4 w-4 mr-1" />
+                <CircleAlert className="h-4 w-4 mr-1" />
                 {errors.password}
               </p>
             )}
@@ -641,7 +643,7 @@ export function HierarchicalUserForm({
             />
             {errors.employeeId && (
               <p className="text-sm text-red-600 flex items-center">
-                <AlertCircle className="h-4 w-4 mr-1" />
+                <CircleAlert className="h-4 w-4 mr-1" />
                 {errors.employeeId}
               </p>
             )}
@@ -730,7 +732,7 @@ export function HierarchicalUserForm({
                   />
                   {errors.assignedCompanies && (
                     <p className="text-sm text-red-600 flex items-center mt-1">
-                      <AlertCircle className="h-4 w-4 mr-1" />
+                      <CircleAlert className="h-4 w-4 mr-1" />
                       {errors.assignedCompanies}
                     </p>
                   )}
@@ -756,7 +758,7 @@ export function HierarchicalUserForm({
                   </Select>
                   {errors.companyId && (
                     <p className="text-sm text-red-600 flex items-center mt-1">
-                      <AlertCircle className="h-4 w-4 mr-1" />
+                      <CircleAlert className="h-4 w-4 mr-1" />
                       {errors.companyId}
                     </p>
                   )}
@@ -806,7 +808,7 @@ export function HierarchicalUserForm({
                   />
                   {errors.assignedEstates && (
                     <p className="text-sm text-red-600 flex items-center mt-1">
-                      <AlertCircle className="h-4 w-4 mr-1" />
+                      <CircleAlert className="h-4 w-4 mr-1" />
                       {errors.assignedEstates}
                     </p>
                   )}
@@ -832,7 +834,7 @@ export function HierarchicalUserForm({
                   </Select>
                   {errors.estateId && (
                     <p className="text-sm text-red-600 flex items-center mt-1">
-                      <AlertCircle className="h-4 w-4 mr-1" />
+                      <CircleAlert className="h-4 w-4 mr-1" />
                       {errors.estateId}
                     </p>
                   )}
@@ -882,7 +884,7 @@ export function HierarchicalUserForm({
                   />
                   {errors.assignedDivisions && (
                     <p className="text-sm text-red-600 flex items-center mt-1">
-                      <AlertCircle className="h-4 w-4 mr-1" />
+                      <CircleAlert className="h-4 w-4 mr-1" />
                       {errors.assignedDivisions}
                     </p>
                   )}
@@ -908,7 +910,7 @@ export function HierarchicalUserForm({
                   </Select>
                   {errors.divisiId && (
                     <p className="text-sm text-red-600 flex items-center mt-1">
-                      <AlertCircle className="h-4 w-4 mr-1" />
+                      <CircleAlert className="h-4 w-4 mr-1" />
                       {errors.divisiId}
                     </p>
                   )}
@@ -962,7 +964,7 @@ export function HierarchicalUserForm({
               )}
               {errors.reportingToAreaManagerId && (
                 <p className="text-sm text-red-600 flex items-center">
-                  <AlertCircle className="h-4 w-4 mr-1" />
+                  <CircleAlert className="h-4 w-4 mr-1" />
                   {errors.reportingToAreaManagerId}
                 </p>
               )}
@@ -975,7 +977,7 @@ export function HierarchicalUserForm({
                 <div className="space-y-1">
                   {validationWarnings.map((warning, index) => (
                     <div key={index} className="text-sm text-yellow-600 bg-yellow-50 p-2 rounded flex items-start">
-                      <AlertCircle className="h-4 w-4 mr-1 mt-0.5 flex-shrink-0" />
+                      <CircleAlert className="h-4 w-4 mr-1 mt-0.5 flex-shrink-0" />
                       <span>{warning}</span>
                     </div>
                   ))}

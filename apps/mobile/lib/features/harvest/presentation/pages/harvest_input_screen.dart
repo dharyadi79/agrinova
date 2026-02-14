@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:geolocator/geolocator.dart';
 
-import '../../../../core/services/role_service.dart';
+import '../../../auth/presentation/blocs/auth_bloc.dart';
 import '../../domain/entities/harvest_entity.dart';
 import '../blocs/harvest_bloc.dart';
-import '../widgets/employee_selector.dart';
 import '../widgets/block_selector.dart';
-import '../widgets/harvest_form.dart';
+import '../widgets/employee_selector.dart';
+import '../widgets/harvest_date_picker.dart';
 import '../widgets/harvest_photo_widget.dart';
+import '../widgets/harvest_quantity_input.dart';
 
 class HarvestInputScreen extends StatefulWidget {
   const HarvestInputScreen({Key? key}) : super(key: key);
@@ -19,29 +20,37 @@ class HarvestInputScreen extends StatefulWidget {
 
 class _HarvestInputScreenState extends State<HarvestInputScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _tbsQuantityController = TextEditingController();
-  final _tbsQualityController = TextEditingController();
   final _notesController = TextEditingController();
+
+  // Hidden fields for compatibility/validity
+  final _tbsQualityController = TextEditingController(text: '90'); // Default good quality
+  final String _qualityGrade = 'A';
 
   Employee? _selectedEmployee;
   Block? _selectedBlock;
-  String _qualityGrade = 'A';
   Position? _currentLocation;
   String? _capturedImagePath;
   bool _isLoading = false;
   bool _isCapturingLocation = false;
+  
+  // New state for quantity
+  int _quantity = 0;
+  DateTime _selectedDate = DateTime.now();
+
+  // Local data lists
+  List<Employee> _employees = [];
+  List<Block> _blocks = [];
 
   @override
   void initState() {
     super.initState();
     _getCurrentLocation();
-    context.read<HarvestBloc>().add(HarvestEmployeesRequested());
-    context.read<HarvestBloc>().add(HarvestBlocksRequested());
+    context.read<HarvestBloc>().add(const HarvestEmployeesLoadRequested());
+    context.read<HarvestBloc>().add(const HarvestBlocksLoadRequested());
   }
 
   @override
   void dispose() {
-    _tbsQuantityController.dispose();
     _tbsQualityController.dispose();
     _notesController.dispose();
     super.dispose();
@@ -50,240 +59,220 @@ class _HarvestInputScreenState extends State<HarvestInputScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Input Panen'),
-        backgroundColor: Theme.of(context).colorScheme.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.location_on),
-            onPressed: _isCapturingLocation ? null : _getCurrentLocation,
-            tooltip: 'Update Lokasi',
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFFE0F7FA), // Light Cyan
+              Color(0xFFF3E5F5), // Light Purple
+            ],
           ),
-        ],
-      ),
-      body: BlocConsumer<HarvestBloc, HarvestState>(
-        listener: (context, state) {
-          if (state is HarvestCreateSuccess) {
-            _showSuccessDialog(state.harvestId);
-          } else if (state is HarvestError) {
-            _showErrorDialog(state.message);
-          }
-        },
-        builder: (context, state) {
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16.0),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildLocationCard(),
-                  const SizedBox(height: 16),
-                  _buildEmployeeSection(state),
-                  const SizedBox(height: 16),
-                  _buildBlockSection(state),
-                  const SizedBox(height: 16),
-                  _buildHarvestDetailsSection(),
-                  const SizedBox(height: 16),
-                  _buildPhotoSection(),
-                  const SizedBox(height: 24),
-                  _buildSubmitButton(state),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildLocationCard() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.location_on,
-                  color: _currentLocation != null 
-                      ? Colors.green 
-                      : Colors.orange,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'Lokasi Saat Ini',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const Spacer(),
-                if (_isCapturingLocation)
-                  const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _currentLocation != null
-                  ? 'Lat: ${_currentLocation!.latitude.toStringAsFixed(6)}, '
-                    'Long: ${_currentLocation!.longitude.toStringAsFixed(6)}'
-                  : 'Lokasi belum dideteksi',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            if (_currentLocation != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Akurasi: ${_currentLocation!.accuracy.toStringAsFixed(1)}m',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Colors.grey,
+        ),
+        child: SafeArea(
+          child: Column(
+            children: [
+              _buildHeader(context),
+              Expanded(
+                child: BlocConsumer<HarvestBloc, HarvestState>(
+                  listener: (context, state) {
+                    if (state is HarvestOperationSuccess) {
+                      _showSuccessDialog(state.message);
+                    } else if (state is HarvestError) {
+                      _showErrorDialog(state.message);
+                    } else if (state is HarvestEmployeesLoaded) {
+                      setState(() {
+                        _employees = state.employees;
+                      });
+                    } else if (state is HarvestBlocksLoaded) {
+                      setState(() {
+                        _blocks = state.blocks;
+                      });
+                    }
+                  },
+                  builder: (context, state) {
+                    return SingleChildScrollView(
+                      padding: const EdgeInsets.all(24.0),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            HarvestDatePicker(
+                              selectedDate: _selectedDate,
+                              onDateSelected: (date) {
+                                setState(() {
+                                  _selectedDate = date;
+                                });
+                              },
+                            ),
+                            const SizedBox(height: 20),
+                            _buildBlockSection(),
+                            const SizedBox(height: 20),
+                            _buildEmployeeSection(),
+                            const SizedBox(height: 20),
+                            HarvestQuantityInput(
+                              quantity: _quantity,
+                              onChanged: (value) {
+                                setState(() {
+                                  _quantity = value;
+                                });
+                              },
+                            ),
+                            const SizedBox(height: 32),
+                            _buildSubmitButton(state),
+                            
+                            // Hidden/Optional Section could go here
+                            const SizedBox(height: 20),
+                            _buildOptionalSection(),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildEmployeeSection(HarvestState state) {
-    final employees = state is HarvestLoaded ? state.employees : <Employee>[];
-    
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Pilih Karyawan',
-              style: Theme.of(context).textTheme.titleMedium,
+  Widget _buildHeader(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.arrow_back, color: Colors.black87),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            'Input Data Panen',
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.bold,
+              color: Colors.black87,
             ),
-            const SizedBox(height: 12),
-            EmployeeSelector(
-              employees: employees,
-              selectedEmployee: _selectedEmployee,
-              onEmployeeSelected: (employee) {
-                setState(() {
-                  _selectedEmployee = employee;
-                });
-              },
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildBlockSection(HarvestState state) {
-    final blocks = state is HarvestLoaded ? state.blocks : <Block>[];
-    
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Pilih Blok',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 12),
-            BlockSelector(
-              blocks: blocks,
-              selectedBlock: _selectedBlock,
-              onBlockSelected: (block) {
-                setState(() {
-                  _selectedBlock = block;
-                });
-              },
-            ),
-          ],
-        ),
-      ),
+  Widget _buildBlockSection() {
+    return BlockSelector(
+      blocks: _blocks,
+      selectedBlock: _selectedBlock,
+      onBlockSelected: (block) {
+        setState(() {
+          _selectedBlock = block;
+        });
+      },
     );
   }
 
-  Widget _buildHarvestDetailsSection() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Detail Panen',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 16),
-            HarvestForm(
-              tbsQuantityController: _tbsQuantityController,
-              tbsQualityController: _tbsQualityController,
-              notesController: _notesController,
-              selectedQualityGrade: _qualityGrade,
-              onQualityGradeChanged: (grade) {
-                setState(() {
-                  _qualityGrade = grade;
-                });
-              },
-            ),
-          ],
-        ),
-      ),
+  Widget _buildEmployeeSection() {
+    return EmployeeSelector(
+      employees: _employees,
+      selectedEmployee: _selectedEmployee,
+      onEmployeeSelected: (employee) {
+        setState(() {
+          _selectedEmployee = employee;
+        });
+      },
     );
   }
 
-  Widget _buildPhotoSection() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Foto Panen (Opsional)',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 12),
-            HarvestPhotoWidget(
-              imagePath: _capturedImagePath,
-              onPhotoTaken: (imagePath) {
-                setState(() {
-                  _capturedImagePath = imagePath;
-                });
-              },
-            ),
-          ],
+  Widget _buildOptionalSection() {
+    return ExpansionTile(
+      title: const Text('Opsi Tambahan (Foto & Catatan)'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Column(
+            children: [
+              HarvestPhotoWidget(
+                imagePath: _capturedImagePath,
+                onPhotoTaken: (imagePath) {
+                  setState(() {
+                    _capturedImagePath = imagePath;
+                  });
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _notesController,
+                decoration: const InputDecoration(
+                  labelText: 'Catatan',
+                  border: OutlineInputBorder(),
+                ),
+                maxLines: 2,
+              ),
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
   Widget _buildSubmitButton(HarvestState state) {
-    final isLoading = state is HarvestLoading || _isLoading;
+    final isLoading = state is HarvestOperationLoading || _isLoading;
     
-    return ElevatedButton.icon(
-      onPressed: isLoading ? null : _submitHarvest,
-      icon: isLoading
-          ? const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(30),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF00E676), Color(0xFF1DE9B6)], // Green to Teal
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1DE9B6).withValues(alpha: 0.4),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ElevatedButton(
+        onPressed: isLoading ? null : _submitHarvest,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.transparent,
+          shadowColor: Colors.transparent,
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(30),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (isLoading)
+              const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                ),
+              )
+            else ...[
+              const Text(
+                'Simpan Data Panen',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
               ),
-            )
-          : const Icon(Icons.save),
-      label: Text(isLoading ? 'Menyimpan...' : 'Simpan Panen'),
-      style: ElevatedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        backgroundColor: Theme.of(context).colorScheme.primary,
-        foregroundColor: Colors.white,
+              const SizedBox(width: 8),
+              const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.white),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -296,7 +285,6 @@ class _HarvestInputScreenState extends State<HarvestInputScreen> {
     });
 
     try {
-      // Check permissions
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
@@ -309,33 +297,25 @@ class _HarvestInputScreenState extends State<HarvestInputScreen> {
         throw Exception('Izin lokasi ditolak secara permanen');
       }
 
-      // Get current position
       final position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
       );
 
       setState(() {
         _currentLocation = position;
       });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Lokasi berhasil diperbarui'),
-          backgroundColor: Colors.green,
-          duration: Duration(seconds: 2),
-        ),
-      );
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal mendapatkan lokasi: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal mendapatkan lokasi: $e')),
+        );
+      }
     } finally {
-      setState(() {
-        _isCapturingLocation = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isCapturingLocation = false;
+        });
+      }
     }
   }
 
@@ -346,11 +326,11 @@ class _HarvestInputScreenState extends State<HarvestInputScreen> {
       _isLoading = true;
     });
 
-    // Get user info from secure storage or context
-    final user = context.read<HarvestBloc>().getCurrentUser();
+    final authState = context.read<AuthBloc>().state;
+    final user = authState is AuthAuthenticated ? authState.user : null;
     
     final harvest = Harvest(
-      id: '', // Will be generated by repository
+      id: '',
       employeeId: _selectedEmployee!.id,
       employeeName: _selectedEmployee!.name,
       blockId: _selectedBlock!.id,
@@ -359,15 +339,13 @@ class _HarvestInputScreenState extends State<HarvestInputScreen> {
       divisionName: _selectedBlock!.divisionName,
       estateId: _selectedBlock!.estateId,
       estateName: _selectedBlock!.estateName,
-      tbsQuantity: double.parse(_tbsQuantityController.text),
-      tbsQuality: double.parse(_tbsQualityController.text),
+      tbsQuantity: _quantity.toDouble(), // Mapping Janjang to tbsQuantity
+      tbsQuality: double.tryParse(_tbsQualityController.text) ?? 90.0,
       qualityGrade: _qualityGrade,
-      harvestDate: DateTime.now(),
+      harvestDate: _selectedDate,
       createdAt: DateTime.now(),
       status: 'PENDING',
-      notes: _notesController.text.trim().isEmpty 
-          ? null 
-          : _notesController.text.trim(),
+      notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
       latitude: _currentLocation?.latitude,
       longitude: _currentLocation?.longitude,
       imageUrl: _capturedImagePath,
@@ -379,10 +357,6 @@ class _HarvestInputScreenState extends State<HarvestInputScreen> {
   }
 
   bool _validateForm() {
-    if (!_formKey.currentState!.validate()) {
-      return false;
-    }
-
     if (_selectedEmployee == null) {
       _showErrorDialog('Silakan pilih karyawan');
       return false;
@@ -393,15 +367,20 @@ class _HarvestInputScreenState extends State<HarvestInputScreen> {
       return false;
     }
 
-    if (_currentLocation == null) {
-      _showErrorDialog('Lokasi diperlukan untuk input panen');
+    if (_quantity <= 0) {
+      _showErrorDialog('Jumlah janjang harus lebih dari 0');
       return false;
+    }
+
+    if (_currentLocation == null) {
+       _showErrorDialog('Lokasi belum dideteksi. Pastikan GPS aktif.');
+       return false;
     }
 
     return true;
   }
 
-  void _showSuccessDialog(String harvestId) {
+  void _showSuccessDialog(String message) {
     setState(() {
       _isLoading = false;
     });
@@ -410,36 +389,20 @@ class _HarvestInputScreenState extends State<HarvestInputScreen> {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        icon: const Icon(
-          Icons.check_circle,
-          color: Colors.green,
-          size: 64,
-        ),
+        icon: const Icon(Icons.check_circle, color: Colors.green, size: 64),
         title: const Text('Berhasil!'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Data panen berhasil disimpan.'),
-            const SizedBox(height: 8),
-            Text(
-              'ID: $harvestId',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Colors.grey,
-              ),
-            ),
-          ],
-        ),
+        content: Text(message),
         actions: [
           TextButton(
             onPressed: () {
-              Navigator.of(context).pop(); // Close dialog
-              Navigator.of(context).pop(); // Go back to previous screen
+              Navigator.of(context).pop();
+              Navigator.of(context).pop();
             },
             child: const Text('OK'),
           ),
           TextButton(
             onPressed: () {
-              Navigator.of(context).pop(); // Close dialog
+              Navigator.of(context).pop();
               _resetForm();
             },
             child: const Text('Input Lagi'),
@@ -457,11 +420,7 @@ class _HarvestInputScreenState extends State<HarvestInputScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        icon: const Icon(
-          Icons.error,
-          color: Colors.red,
-          size: 64,
-        ),
+        icon: const Icon(Icons.error, color: Colors.red, size: 64),
         title: const Text('Error'),
         content: Text(message),
         actions: [
@@ -475,26 +434,15 @@ class _HarvestInputScreenState extends State<HarvestInputScreen> {
   }
 
   void _resetForm() {
-    _formKey.currentState?.reset();
-    _tbsQuantityController.clear();
-    _tbsQualityController.clear();
-    _notesController.clear();
     setState(() {
       _selectedEmployee = null;
       _selectedBlock = null;
-      _qualityGrade = 'A';
+      _quantity = 0;
       _capturedImagePath = null;
+      _notesController.clear();
+      _selectedDate = DateTime.now();
       _isLoading = false;
     });
     _getCurrentLocation();
-  }
-}
-
-// Extension to add getCurrentUser method to HarvestBloc if needed
-extension HarvestBlocExtension on HarvestBloc {
-  dynamic getCurrentUser() {
-    // This would typically get the current user from secure storage
-    // For now, returning null - should be implemented based on your auth system
-    return null;
   }
 }

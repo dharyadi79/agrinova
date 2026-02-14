@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../core/di/dependency_injection.dart';
 import '../../features/auth/presentation/blocs/auth_bloc.dart';
+import '../../features/auth/presentation/blocs/biometric_auth_bloc.dart';
 import '../../features/auth/presentation/pages/biometric_settings_page.dart';
 
 class LogoutMenuWidget extends StatelessWidget {
@@ -115,7 +117,10 @@ class LogoutMenuWidget extends StatelessWidget {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => const BiometricSettingsPage(),
+        builder: (context) => BlocProvider(
+          create: (context) => sl<BiometricAuthBloc>(),
+          child: const BiometricSettingsPage(),
+        ),
       ),
     );
   }
@@ -139,15 +144,18 @@ class LogoutMenuWidget extends StatelessWidget {
             SizedBox(height: 8),
             Text('Version: 1.0.0'),
             SizedBox(height: 8),
-            Text('Palm oil management system with offline-first capabilities and JWT authentication.'),
+            Text(
+                'Palm oil management system with offline-first capabilities and JWT authentication.'),
             SizedBox(height: 16),
             if (username != null || role != null) ...[
               Divider(),
               SizedBox(height: 8),
               if (username != null)
-                Text('User: $username', style: TextStyle(fontWeight: FontWeight.w500)),
+                Text('User: $username',
+                    style: TextStyle(fontWeight: FontWeight.w500)),
               if (role != null)
-                Text('Role: $role', style: TextStyle(fontWeight: FontWeight.w500)),
+                Text('Role: $role',
+                    style: TextStyle(fontWeight: FontWeight.w500)),
             ],
           ],
         ),
@@ -233,7 +241,7 @@ class LogoutMenuWidget extends StatelessWidget {
 
   void _performLogout(BuildContext context) {
     Navigator.pop(context); // Close dialog
-    
+
     // Show logout progress
     showDialog(
       context: context,
@@ -260,7 +268,7 @@ class LogoutMenuWidget extends StatelessWidget {
 
     // Perform logout via AuthBloc
     BlocProvider.of<AuthBloc>(context).add(AuthLogoutRequested());
-    
+
     // The dialog will be closed automatically when AuthBloc transitions to unauthenticated state
     // and the app navigates to login screen
   }

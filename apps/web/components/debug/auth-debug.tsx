@@ -59,10 +59,10 @@ export function AuthDebugPanel() {
               <div className="mt-4">
                 <h4 className="font-medium">Role Comparison Test:</h4>
                 <div className="space-y-1 text-sm">
-                  <div>user.role === 'mandor': <Badge variant={user.role === 'mandor' ? 'default' : 'destructive'}>{user.role === 'mandor' ? 'True' : 'False'}</Badge></div>
-                  <div>['mandor'].includes(user.role): <Badge variant={['mandor'].includes(user.role) ? 'default' : 'destructive'}>{['mandor'].includes(user.role) ? 'True' : 'False'}</Badge></div>
-                  <div>user.role.toLowerCase() === 'mandor': <Badge variant={user.role?.toLowerCase() === 'mandor' ? 'default' : 'destructive'}>{user.role?.toLowerCase() === 'mandor' ? 'True' : 'False'}</Badge></div>
-                  <div>user.role.trim() === 'mandor': <Badge variant={user.role?.trim() === 'mandor' ? 'default' : 'destructive'}>{user.role?.trim() === 'mandor' ? 'True' : 'False'}</Badge></div>
+                  <div>user.role === 'MANDOR': <Badge variant={user.role === 'MANDOR' ? 'default' : 'destructive'}>{user.role === 'MANDOR' ? 'True' : 'False'}</Badge></div>
+                  <div>['MANDOR'].includes(user.role): <Badge variant={['MANDOR'].includes(user.role) ? 'default' : 'destructive'}>{['MANDOR'].includes(user.role) ? 'True' : 'False'}</Badge></div>
+                  <div>user.role.toLowerCase() === 'MANDOR': <Badge variant={user.role?.toLowerCase() === 'MANDOR' ? 'default' : 'destructive'}>{user.role?.toLowerCase() === 'MANDOR' ? 'True' : 'False'}</Badge></div>
+                  <div>user.role.trim() === 'MANDOR': <Badge variant={user.role?.trim() === 'MANDOR' ? 'default' : 'destructive'}>{user.role?.trim() === 'MANDOR' ? 'True' : 'False'}</Badge></div>
                 </div>
               </div>
             </div>

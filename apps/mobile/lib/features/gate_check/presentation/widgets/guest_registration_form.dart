@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:logger/logger.dart';
 
 import '../../data/models/gate_check_models.dart';
-import '../../../../core/services/pos_settings_service.dart';
 
 /// Guest Registration Form for Gate Check Entry Point
 /// 
@@ -15,31 +14,46 @@ import '../../../../core/services/pos_settings_service.dart';
 /// - QR code generation for guest access
 class GuestRegistrationForm extends StatefulWidget {
   final Function(String)? onVehiclePlateChanged;
-  final Function(GateCheckFormData)? onFormDataChanged; // NEW: Complete form data callback
-  final Function()? onCameraPressed;
+  final Function(GateCheckFormData)? onFormDataChanged;
+  final Function(String type)? onCameraPressed;
   final Function()? onQRGeneratePressed;
   final bool isLoading;
-  final bool isLoadingAction; // NEW: Loading state for QR generation
+  final bool isLoadingAction;
   final String? errorMessage;
   final GateCheckFormData? initialData;
+  final bool showHeader;
+
+  /// Apakah data form sudah pernah di-register (untuk mode cetak ulang QR)
+  final bool isRegistered;
+
+  /// Callback ketika user menekan tombol "Daftar Tamu Baru"
+  final VoidCallback? onRegisterNewPressed;
 
   const GuestRegistrationForm({
-    Key? key,
+    super.key,
     this.onVehiclePlateChanged,
-    this.onFormDataChanged, // NEW: Complete form data callback
+    this.onFormDataChanged,
     this.onCameraPressed,
     this.onQRGeneratePressed,
     this.isLoading = false,
-    this.isLoadingAction = false, // NEW: Loading state for QR generation
+    this.isLoadingAction = false,
     this.errorMessage,
     this.initialData,
-  }) : super(key: key);
+    this.showHeader = true,
+    this.isRegistered = false,
+    this.onRegisterNewPressed,
+  });
+
+  // Helper for opacity colors to avoid deprecation warnings
+  static Color withAlpha(Color color, double opacity) {
+    return color.withValues(alpha: opacity);
+  }
 
   @override
   State<GuestRegistrationForm> createState() => _GuestRegistrationFormState();
 }
 
-class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
+class _GuestRegistrationFormState extends State<GuestRegistrationForm> with AutomaticKeepAliveClientMixin {
   static final Logger _logger = Logger();
   
   final _formKey = GlobalKey<FormState>();
@@ -50,7 +64,6 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
   late final TextEditingController _vehiclePlateController;
   late final TextEditingController _vehicleCharacteristicsController;
   late final TextEditingController _destinationController;
-  late final TextEditingController _loadVolumeController;
   late final TextEditingController _loadOwnerController;
   late final TextEditingController _estimatedWeightController;
   late final TextEditingController _doNumberController;
@@ -59,15 +72,17 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
   // Form state
   String? _selectedVehicleType;
   String? _selectedLoadType;
-  String? _selectedUnit;
+  String? _selectedLoadVolume; // "Seperempat", "Setengah", "Penuh"
   bool _isFormValid = false;
   
   // Focus nodes for keyboard navigation
   late final FocusNode _driverNameFocus;
   late final FocusNode _vehiclePlateFocus;
   late final FocusNode _destinationFocus;
-  late final FocusNode _loadVolumeFocus;
   late final FocusNode _loadOwnerFocus;
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
@@ -80,21 +95,19 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
     _vehiclePlateController = TextEditingController(text: _formData.vehiclePlate);
     _vehicleCharacteristicsController = TextEditingController(text: _formData.vehicleCharacteristics);
     _destinationController = TextEditingController(text: _formData.destination);
-    // Fix load volume initialization - don't show 0.0 as default
-    _loadVolumeController = TextEditingController(text: _formData.loadVolume > 0 ? _formData.loadVolume.toString() : '');
     _loadOwnerController = TextEditingController(text: _formData.loadOwner);
     _estimatedWeightController = TextEditingController(text: _formData.estimatedWeight?.toString() ?? '');
     _doNumberController = TextEditingController(text: _formData.doNumber ?? '');
     _notesController = TextEditingController(text: _formData.notes ?? '');
-    
+
     _selectedVehicleType = _formData.vehicleType.isNotEmpty ? _formData.vehicleType : null;
     _selectedLoadType = _formData.loadType.isNotEmpty ? _formData.loadType : null;
-    
+    _selectedLoadVolume = _formData.loadVolume.isNotEmpty ? _formData.loadVolume : null;
+
     // Initialize focus nodes
     _driverNameFocus = FocusNode();
     _vehiclePlateFocus = FocusNode();
     _destinationFocus = FocusNode();
-    _loadVolumeFocus = FocusNode();
     _loadOwnerFocus = FocusNode();
     
     // Add listeners for real-time validation
@@ -112,19 +125,17 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
     _vehiclePlateController.dispose();
     _vehicleCharacteristicsController.dispose();
     _destinationController.dispose();
-    _loadVolumeController.dispose();
     _loadOwnerController.dispose();
     _estimatedWeightController.dispose();
     _doNumberController.dispose();
     _notesController.dispose();
-    
+
     // Dispose focus nodes
     _driverNameFocus.dispose();
     _vehiclePlateFocus.dispose();
     _destinationFocus.dispose();
-    _loadVolumeFocus.dispose();
     _loadOwnerFocus.dispose();
-    
+
     super.dispose();
   }
 
@@ -133,7 +144,6 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
       _driverNameController,
       _vehiclePlateController,
       _destinationController,
-      _loadVolumeController,
       _loadOwnerController,
     ];
 
@@ -147,31 +157,41 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
   }
 
   void _validateForm() {
+    final posNumberValid = _formData.posNumber.isNotEmpty;
     final driverNameValid = _isValidDriverName(_driverNameController.text);
     final vehiclePlateValid = _isValidVehiclePlate(_vehiclePlateController.text);
     final vehicleTypeValid = _selectedVehicleType != null;
     final destinationValid = _isValidDestination(_destinationController.text);
     final loadTypeValid = _selectedLoadType != null;
-    
+
     // Special validation for "Kosong" load type - volume is not required
     final isEmptyLoad = _selectedLoadType == 'Kosong';
-    final loadVolumeValid = isEmptyLoad || _isValidLoadVolume(_loadVolumeController.text);
-    
+    final loadVolumeValid = isEmptyLoad || _selectedLoadVolume != null;
+
     final loadOwnerValid = _isValidLoadOwner(_loadOwnerController.text);
     
-    final isValid = driverNameValid && vehiclePlateValid && vehicleTypeValid && 
-                    destinationValid && loadTypeValid && loadVolumeValid && loadOwnerValid;
+    // NEW: Photo Validation (Mandatory 2 photos: Front and Back)
+    // _formData.photos is expected to be [front, back]
+    // We check if we have at least 2 photos and they are not empty
+    final photosValid = _formData.photos.length >= 2 && 
+                        _formData.photos[0].isNotEmpty && 
+                        _formData.photos[1].isNotEmpty;
+    
+    final isValid = posNumberValid && driverNameValid && vehiclePlateValid && vehicleTypeValid && 
+                    destinationValid && loadTypeValid && loadVolumeValid && loadOwnerValid && photosValid;
 
     // Debug logging for validation details
     _logger.d('=== Form Validation Debug ===');
+    _logger.d('POS Number: "${_formData.posNumber}" -> $posNumberValid');
     _logger.d('Driver Name: "${_driverNameController.text}" -> $driverNameValid');
     _logger.d('Vehicle Plate: "${_vehiclePlateController.text}" -> $vehiclePlateValid');
     _logger.d('Vehicle Type: "$_selectedVehicleType" -> $vehicleTypeValid');
     _logger.d('Destination: "${_destinationController.text}" -> $destinationValid');
     _logger.d('Load Type: "$_selectedLoadType" -> $loadTypeValid');
     _logger.d('Is Empty Load: $isEmptyLoad');
-    _logger.d('Load Volume: "${_loadVolumeController.text}" -> $loadVolumeValid ${isEmptyLoad ? '(not required for Kosong)' : ''}');
+    _logger.d('Load Volume: "$_selectedLoadVolume" -> $loadVolumeValid ${isEmptyLoad ? '(not required for Kosong)' : ''}');
     _logger.d('Load Owner: "${_loadOwnerController.text}" -> $loadOwnerValid');
+    _logger.d('Photos Valid: $photosValid (${_formData.photos.length} photos)');
     _logger.d('Overall Form Valid: $isValid');
     _logger.d('============================');
 
@@ -198,10 +218,10 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
 
   bool _isValidVehiclePlate(String plate) {
     final trimmed = plate.trim().toUpperCase();
-    if (trimmed.isEmpty || trimmed.length < 3) return false;
-    if (trimmed.length > 15) return false;
-    // Indonesian vehicle plate format (letters, numbers, spaces only)
-    return RegExp(r'^[A-Z0-9\s]+$').hasMatch(trimmed);
+    if (trimmed.isEmpty || trimmed.length < 5) return false;
+    if (trimmed.length > 8) return false;
+    // Indonesian vehicle plate format (letters and numbers only, no spaces)
+    return RegExp(r'^[A-Z0-9]+$').hasMatch(trimmed);
   }
 
   bool _isValidDestination(String destination) {
@@ -210,14 +230,6 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
     if (trimmed.length > 100) return false;
     // Allow letters, numbers, spaces, common punctuation
     return RegExp(r"^[a-zA-Z0-9\s'\-\.,/()]+$").hasMatch(trimmed);
-  }
-
-  bool _isValidLoadVolume(String volume) {
-    if (volume.trim().isEmpty) return false;
-    final parsed = double.tryParse(volume);
-    if (parsed == null) return false;
-    // Reasonable volume limits (0.1 to 50,000 units)
-    return parsed >= 0.1 && parsed <= 50000;
   }
 
   bool _isValidLoadOwner(String owner) {
@@ -243,11 +255,11 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
     _formData.vehicleCharacteristics = _sanitizeInput(_vehicleCharacteristicsController.text);
     _formData.destination = _sanitizeInput(_destinationController.text);
     _formData.loadType = _selectedLoadType ?? '';
-    
+
     // Special handling for "Kosong" load type
     final isEmptyLoad = _selectedLoadType == 'Kosong';
-    _formData.loadVolume = isEmptyLoad ? 0.0 : (double.tryParse(_loadVolumeController.text) ?? 0.0);
-    
+    _formData.loadVolume = isEmptyLoad ? '' : (_selectedLoadVolume ?? '');
+
     _formData.loadOwner = _sanitizeInput(_loadOwnerController.text);
     _formData.estimatedWeight = double.tryParse(_estimatedWeightController.text);
     _formData.doNumber = _sanitizeInput(_doNumberController.text);
@@ -278,14 +290,17 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // Required for AutomaticKeepAliveClientMixin
     return Form(
       key: _formKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header
-          _buildFormHeader(),
-          const SizedBox(height: 20),
+          // Header - conditionally shown
+          if (widget.showHeader) ...[
+            _buildFormHeader(),
+            const SizedBox(height: 20),
+          ],
 
           // Error message
           if (widget.errorMessage != null) ...[
@@ -344,7 +359,7 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
                 Text(
                   'Daftarkan tamu dan kendaraan baru',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Colors.white.withOpacity(0.9),
+                    color: GuestRegistrationForm.withAlpha(Colors.white, 0.9),
                   ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -358,21 +373,43 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
   }
 
   Widget _buildErrorMessage() {
+    // Adaptive styling for both light and dark themes
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.red[50],
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.red[200]!),
+        color: isDark 
+            ? GuestRegistrationForm.withAlpha(const Color(0xFFEF4444), 0.15)
+            : Colors.red[50],
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark 
+              ? GuestRegistrationForm.withAlpha(const Color(0xFFEF4444), 0.4)
+              : Colors.red[200]!,
+        ),
+        boxShadow: isDark ? [
+          BoxShadow(
+            color: GuestRegistrationForm.withAlpha(const Color(0xFFEF4444), 0.2),
+            blurRadius: 10,
+            spreadRadius: -5,
+          ),
+        ] : null,
       ),
       child: Row(
         children: [
-          Icon(Icons.error, color: Colors.red[700]),
-          const SizedBox(width: 8),
+          Icon(
+            Icons.error_rounded,
+            color: isDark ? const Color(0xFFEF4444) : Colors.red[700],
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
               widget.errorMessage!,
-              style: TextStyle(color: Colors.red[700]),
+              style: TextStyle(
+                color: isDark ? GuestRegistrationForm.withAlpha(Colors.white, 0.9) : Colors.red[700],
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],
@@ -416,100 +453,50 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
         ),
         const SizedBox(height: 16),
 
-        // Vehicle Plate with responsive design
-        LayoutBuilder(
-          builder: (context, constraints) {
-            if (constraints.maxWidth < 400) {
-              // Small screen - stack vertically
-              return Column(
-                children: [
-                  TextFormField(
-                    controller: _vehiclePlateController,
-                    decoration: InputDecoration(
-                      labelText: 'Plat Kendaraan *',
-                      hintText: 'B 1234 ABC',
-                      prefixIcon: Icon(Icons.directions_car),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                    validator: (value) {
-                      if (value?.isEmpty == true) return 'Plat kendaraan diperlukan';
-                      if (!_isValidVehiclePlate(value!)) {
-                        if (value.trim().length < 3) return 'Plat kendaraan terlalu pendek (minimal 3 karakter)';
-                        if (value.trim().length > 15) return 'Plat kendaraan terlalu panjang (maksimal 15 karakter)';
-                        return 'Format plat tidak valid (hanya huruf, angka, dan spasi)';
-                      }
-                      return null;
-                    },
-                    textCapitalization: TextCapitalization.characters,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[A-Z0-9 ]')),
-                      LengthLimitingTextInputFormatter(15),
-                    ],
-                    onChanged: widget.onVehiclePlateChanged,
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: widget.onCameraPressed,
-                      icon: Icon(Icons.camera_alt, size: 18),
-                      label: Text('Ambil Foto Kendaraan'),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            } else {
-              // Large screen - side by side
-              return Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextFormField(
-                      controller: _vehiclePlateController,
-                      decoration: InputDecoration(
-                        labelText: 'Plat Kendaraan *',
-                        hintText: 'B 1234 ABC',
-                        prefixIcon: Icon(Icons.directions_car),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      ),
-                      validator: (value) {
-                        if (value?.isEmpty == true) return 'Plat kendaraan diperlukan';
-                        if (!_isValidVehiclePlate(value!)) {
-                          if (value.trim().length < 3) return 'Plat kendaraan terlalu pendek (minimal 3 karakter)';
-                          if (value.trim().length > 15) return 'Plat kendaraan terlalu panjang (maksimal 15 karakter)';
-                          return 'Format plat tidak valid (hanya huruf, angka, dan spasi)';
-                        }
-                        return null;
-                      },
-                      textCapitalization: TextCapitalization.characters,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(RegExp(r'[A-Z0-9 ]')),
-                        LengthLimitingTextInputFormatter(15),
-                      ],
-                      onChanged: widget.onVehiclePlateChanged,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: ElevatedButton.icon(
-                      onPressed: widget.onCameraPressed,
-                      icon: Icon(Icons.camera_alt, size: 18),
-                      label: Text('Foto'),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      ),
-                    ),
-                  ),
-                ],
-              );
+        // Vehicle Plate
+        TextFormField(
+          controller: _vehiclePlateController,
+          decoration: InputDecoration(
+            labelText: 'Plat Kendaraan *',
+            hintText: 'KB1234XL',
+            prefixIcon: Icon(Icons.directions_car),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+          validator: (value) {
+            if (value?.isEmpty == true) return 'Plat kendaraan diperlukan';
+            if (!_isValidVehiclePlate(value!)) {
+              if (value.trim().length < 5) return 'Plat kendaraan minimal 5 karakter';
+              if (value.trim().length > 8) return 'Plat kendaraan maksimal 8 karakter';
+              return 'Format plat tidak valid (hanya huruf dan angka)';
             }
+            return null;
           },
+          textCapitalization: TextCapitalization.characters,
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[A-Z0-9]')),
+            LengthLimitingTextInputFormatter(8),
+          ],
+          onChanged: widget.onVehiclePlateChanged,
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _buildPhotoButton(
+                label: 'Foto Depan *',
+                type: 'FRONT',
+                isTaken: _formData.photos.isNotEmpty && _formData.photos[0].isNotEmpty,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _buildPhotoButton(
+                label: 'Foto Belakang *',
+                type: 'BACK',
+                isTaken: _formData.photos.length > 1 && _formData.photos[1].isNotEmpty,
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 16),
 
@@ -518,7 +505,7 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
           label: 'Jenis kendaraan, field wajib',
           hint: 'Pilih salah satu jenis kendaraan dari daftar',
           child: DropdownButtonFormField<String>(
-            value: _selectedVehicleType,
+            initialValue: _selectedVehicleType,
             decoration: InputDecoration(
               labelText: 'Jenis Kendaraan *',
               helperText: 'Pilih salah satu dari daftar',
@@ -584,7 +571,7 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
 
         // Load Type
         DropdownButtonFormField<String>(
-          value: _selectedLoadType,
+          initialValue: _selectedLoadType,
           decoration: InputDecoration(
             labelText: 'Jenis Muatan *',
             prefixIcon: Icon(Icons.category),
@@ -596,72 +583,46 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
           onChanged: (value) {
             setState(() {
               _selectedLoadType = value;
-              // Clear volume and unit when "Kosong" is selected
+              // Clear volume when "Kosong" is selected
               if (value == 'Kosong') {
-                _loadVolumeController.clear();
-                _selectedUnit = null;
+                _selectedLoadVolume = null;
               }
             });
+            _validateForm();
           },
           validator: (value) => value == null ? 'Harap pilih jenis muatan' : null,
         ),
         const SizedBox(height: 16),
 
-        // Load Volume and Unit
-        Row(
-          children: [
-            Expanded(
-              flex: 2,
-              child: TextFormField(
-                controller: _loadVolumeController,
-                enabled: _selectedLoadType != 'Kosong', // Disable for empty load
-                decoration: InputDecoration(
-                  labelText: _selectedLoadType == 'Kosong' ? 'Volume Muatan (Opsional)' : 'Volume Muatan *',
-                  helperText: _selectedLoadType == 'Kosong' ? 'Tidak diperlukan untuk muatan kosong' : null,
-                  prefixIcon: Icon(Icons.scale),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                keyboardType: TextInputType.numberWithOptions(decimal: true),
-                validator: (value) {
-                  // Skip validation for empty load type
-                  if (_selectedLoadType == 'Kosong') return null;
-                  
-                  if (value?.isEmpty == true) return 'Volume muatan diperlukan';
-                  if (!_isValidLoadVolume(value!)) {
-                    final parsed = double.tryParse(value);
-                    if (parsed == null) return 'Format angka tidak valid';
-                    if (parsed <= 0) return 'Volume harus lebih dari 0';
-                    if (parsed > 50000) return 'Volume terlalu besar (maksimal 50.000)';
-                    return 'Volume tidak valid';
-                  }
-                  return null;
-                },
+        // Load Volume (Dropdown: Seperempat, Setengah, Penuh)
+        IgnorePointer(
+          ignoring: _selectedLoadType == 'Kosong',
+          child: Opacity(
+            opacity: _selectedLoadType == 'Kosong' ? 0.5 : 1.0,
+            child: DropdownButtonFormField<String>(
+              value: _selectedLoadVolume,
+              decoration: InputDecoration(
+                labelText: _selectedLoadType == 'Kosong' ? 'Volume Muatan (Opsional)' : 'Volume Muatan *',
+                helperText: _selectedLoadType == 'Kosong' ? 'Tidak diperlukan untuk muatan kosong' : null,
+                prefixIcon: Icon(Icons.scale),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                filled: _selectedLoadType == 'Kosong',
+                fillColor: _selectedLoadType == 'Kosong' ? Colors.grey[100] : null,
               ),
+              items: GateCheckConstants.volumeOptions.map((volume) {
+                return DropdownMenuItem(value: volume, child: Text(volume));
+              }).toList(),
+              onChanged: _selectedLoadType == 'Kosong' ? null : (value) {
+                setState(() => _selectedLoadVolume = value);
+                _validateForm();
+              },
+              validator: (value) {
+                if (_selectedLoadType == 'Kosong') return null;
+                if (value == null) return 'Harap pilih volume muatan';
+                return null;
+              },
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 1,
-              child: IgnorePointer(
-                ignoring: _selectedLoadType == 'Kosong', // Disable interaction for empty load
-                child: Opacity(
-                  opacity: _selectedLoadType == 'Kosong' ? 0.5 : 1.0, // Visual feedback
-                  child: DropdownButtonFormField<String>(
-                    value: _selectedUnit,
-                    decoration: InputDecoration(
-                      labelText: 'Satuan',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      filled: _selectedLoadType == 'Kosong',
-                      fillColor: _selectedLoadType == 'Kosong' ? Colors.grey[100] : null,
-                    ),
-                    items: GateCheckConstants.units.map((unit) {
-                      return DropdownMenuItem(value: unit, child: Text(unit));
-                    }).toList(),
-                    onChanged: _selectedLoadType == 'Kosong' ? null : (value) => setState(() => _selectedUnit = value),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
         const SizedBox(height: 16),
 
@@ -742,42 +703,65 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
     required IconData icon,
     required List<Widget> children,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.grey[50],
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey[200]!),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: Colors.indigo[600]),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: Colors.indigo[700],
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 2,
-                ),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    
+    // Neon purple color for dark theme
+    const neonPurple = Color(0xFF8B5CF6);
+    
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: isDark 
+                    ? GuestRegistrationForm.withAlpha(neonPurple, 0.15)
+                    : Colors.indigo[50],
+                borderRadius: BorderRadius.circular(12),
+                border: isDark 
+                    ? Border.all(color: GuestRegistrationForm.withAlpha(neonPurple, 0.3))
+                    : null,
               ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          ...children,
-        ],
-      ),
+              child: Icon(
+                icon, 
+                color: isDark ? neonPurple : Colors.indigo[600],
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                title,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: isDark ? Colors.white : Colors.indigo[700],
+                  letterSpacing: 0.3,
+                ),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        ...children,
+      ],
     );
   }
 
   Widget _buildActionButtons() {
     final isDisabled = !_isFormValid || widget.isLoadingAction;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    
+    // Neon colors
+    const neonGreen = Color(0xFF10B981);
+    const neonPurple = Color(0xFF8B5CF6);
+    const neonBlue = Color(0xFF3B82F6);  // Untuk mode cetak ulang
+
+    // Check if form is already registered (for regenerate mode)
+    final isRegistered = widget.isRegistered;
     
     // Debug logging for button state
     _logger.d('=== QR Button State Debug ===');
@@ -791,14 +775,27 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
     
     return Column(
       children: [
-        // Generate QR Button
-        SizedBox(
+        // Generate QR Button with neon glow
+        Container(
           width: double.infinity,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: !isDisabled && isDark ? [
+              BoxShadow(
+                color: GuestRegistrationForm.withAlpha(neonGreen, 0.4),
+                blurRadius: 20,
+                spreadRadius: -5,
+                offset: const Offset(0, 8),
+              ),
+            ] : null,
+          ),
           child: Semantics(
-            label: 'Tombol buat kode QR tamu',
-            hint: isDisabled 
+            label: isRegistered ? 'Tombol cetak ulang kode QR' : 'Tombol buat kode QR tamu',
+            hint: isDisabled
                 ? 'Tombol tidak aktif. Lengkapi semua field yang diperlukan terlebih dahulu'
-                : 'Tekan untuk membuat kode QR berdasarkan data yang telah diisi',
+                : (isRegistered
+                    ? 'Tekan untuk mencetak ulang kode QR dengan data yang sama'
+                    : 'Tekan untuk membuat kode QR berdasarkan data yang telah diisi'),
             button: true,
             enabled: !isDisabled,
             child: GestureDetector(
@@ -847,12 +844,30 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
                   if (widget.isLoadingAction) _logger.w('- Widget is loading action');
                   if (widget.onQRGeneratePressed == null) _logger.w('- Callback is null');
                   
-                  // Show feedback
+                  // Show detailed feedback about which fields are missing
+                  final missingFields = <String>[];
+                  if (!_isValidDriverName(_driverNameController.text)) missingFields.add('Nama Supir');
+                  if (!_isValidVehiclePlate(_vehiclePlateController.text)) missingFields.add('Plat Kendaraan');
+                  if (_selectedVehicleType == null) missingFields.add('Jenis Kendaraan');
+                  if (!_isValidDestination(_destinationController.text)) missingFields.add('Tujuan');
+                  if (_selectedLoadType == null) missingFields.add('Jenis Muatan');
+                  if (_selectedLoadType != 'Kosong' && _selectedLoadVolume == null) {
+                    missingFields.add('Volume Muatan');
+                  }
+                  if (!_isValidLoadOwner(_loadOwnerController.text)) missingFields.add('Pemilik Muatan');
+                  
+                  final message = missingFields.isEmpty 
+                      ? 'Lengkapi semua field yang diperlukan'
+                      : 'Field yang perlu dilengkapi:\n• ${missingFields.join('\n• ')}';
+                  
+                  // Show feedback with themed snackbar
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Lengkapi semua field yang diperlukan terlebih dahulu'),
-                      backgroundColor: Colors.orange,
-                      duration: Duration(seconds: 2),
+                      content: Text(message),
+                      backgroundColor: isDark ? const Color(0xFFF59E0B) : Colors.orange,
+                      behavior: SnackBarBehavior.floating,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      duration: Duration(seconds: 4),
                     ),
                   );
                 }
@@ -864,26 +879,49 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
                           _logger.e('ElevatedButton onPressed - THIS SHOULD NOT HAPPEN WHEN GESTUREDETECTOR IS USED');
                         }
                       : null,
-                  icon: widget.isLoadingAction 
+                  icon: widget.isLoadingAction
                       ? SizedBox(
-                          width: 16,
-                          height: 16,
+                          width: 18,
+                          height: 18,
                           child: CircularProgressIndicator(
-                            strokeWidth: 2,
+                            strokeWidth: 2.5,
                             valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                           ),
                         )
-                      : Icon(Icons.qr_code),
+                      : Icon(
+                          isRegistered ? Icons.refresh_rounded : Icons.qr_code_rounded,
+                          size: 22,
+                        ),
                   label: Text(
-                    widget.isLoadingAction ? 'Membuat QR...' : 'Buat Kode QR Tamu',
+                    widget.isLoadingAction
+                        ? 'Membuat QR...'
+                        : (isRegistered ? 'Cetak Ulang QR' : 'Buat Kode QR Tamu'),
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                      letterSpacing: 0.5,
+                    ),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: isDisabled ? Colors.grey : Colors.green[600],
+                    backgroundColor: isDisabled
+                        ? (isDark ? Colors.grey[700] : Colors.grey)
+                        : (isRegistered
+                            ? (isDark ? neonBlue : Colors.blue[600])
+                            : (isDark ? neonGreen : Colors.green[600])),
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    disabledBackgroundColor: isDark 
+                        ? Colors.grey[800] 
+                        : Colors.grey[300],
+                    disabledForegroundColor: isDark 
+                        ? Colors.grey[500] 
+                        : Colors.grey[600],
+                    padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    elevation: isDark ? 0 : 2,
                   ),
                 ),
               ),
@@ -892,47 +930,107 @@ class _GuestRegistrationFormState extends State<GuestRegistrationForm> {
         ),
         const SizedBox(height: 16),
 
-        // Clear Form Button
-        Semantics(
-          label: 'Tombol bersihkan form',
-          hint: 'Tekan untuk menghapus semua data yang telah diisi dalam form',
-          button: true,
-          enabled: !widget.isLoading,
-          child: TextButton.icon(
-            onPressed: widget.isLoading ? null : _clearForm,
-            icon: Icon(Icons.clear),
-            label: Text('Bersihkan Form'),
-            style: TextButton.styleFrom(
-              foregroundColor: Colors.grey[600],
+        // Tombol "Daftar Tamu Baru" - hanya muncul saat form sudah ter-register
+        if (isRegistered) ...[
+          Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isDark
+                    ? neonGreen.withValues(alpha: 0.5)
+                    : Colors.green.shade300,
+                width: 1.5,
+              ),
+            ),
+            child: Semantics(
+              label: 'Tombol daftar tamu baru',
+              hint: 'Tekan untuk mengosongkan form dan mendaftarkan tamu baru',
+              button: true,
+              enabled: !widget.isLoading,
+              child: TextButton.icon(
+                onPressed: widget.isLoading ? null : _handleRegisterNew,
+                icon: Icon(
+                  Icons.person_add_rounded,
+                  color: isDark ? neonGreen : Colors.green.shade600,
+                  size: 20,
+                ),
+                label: Text(
+                  'Daftar Tamu Baru',
+                  style: TextStyle(
+                    color: isDark ? neonGreen : Colors.green.shade600,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
+                  ),
+                ),
+                style: TextButton.styleFrom(
+                  foregroundColor: isDark ? neonGreen : Colors.green.shade600,
+                  backgroundColor: isDark
+                      ? neonGreen.withValues(alpha: 0.1)
+                      : Colors.green.withValues(alpha: 0.05),
+                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
+          const SizedBox(height: 12),
+        ],
+
       ],
     );
   }
 
 
-  void _clearForm() {
+  void _handleRegisterNew() {
+    // Clear semua field form lokal
     _formKey.currentState?.reset();
     _formData.clear();
-    
     _driverNameController.clear();
     _vehiclePlateController.clear();
     _vehicleCharacteristicsController.clear();
     _destinationController.clear();
-    _loadVolumeController.clear();
     _loadOwnerController.clear();
     _estimatedWeightController.clear();
     _doNumberController.clear();
     _notesController.clear();
-
     setState(() {
       _selectedVehicleType = null;
       _selectedLoadType = null;
-      _selectedUnit = null;
+      _selectedLoadVolume = null;
       _isFormValid = false;
     });
+    // Notify parent untuk reset reprint state
+    widget.onRegisterNewPressed?.call();
+  }
 
-    _logger.d('Guest registration form cleared');
+  Widget _buildPhotoButton({
+    required String label,
+    required String type,
+    required bool isTaken,
+  }) {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton.icon(
+        onPressed: () => widget.onCameraPressed?.call(type),
+        icon: Icon(isTaken ? Icons.check_circle : Icons.camera_alt, size: 18),
+        label: Text(
+          isTaken ? '$label (Sudah)' : label,
+          style: TextStyle(fontSize: 13),
+        ),
+        style: ElevatedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          backgroundColor: isTaken ? Colors.green[50] : null,
+          foregroundColor: isTaken ? Colors.green[700] : null,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: isTaken ? BorderSide(color: Colors.green) : BorderSide.none,
+          ),
+          elevation: isTaken ? 0 : 2,
+        ),
+      ),
+    );
   }
 }

@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:camera/camera.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
@@ -11,7 +10,7 @@ import 'permission_service.dart';
 import 'location_service.dart';
 
 /// Enhanced Camera Service for Gate Check Photo Documentation
-/// 
+///
 /// Features:
 /// - High-quality photo capture with metadata
 /// - Automatic photo organization by date and session
@@ -24,25 +23,26 @@ class GateCheckCameraService {
   final PermissionService _permissionService;
   final LocationService _locationService;
   final Uuid _uuid = const Uuid();
-  
+
   CameraController? _controller;
   bool _isInitialized = false;
+  bool _isTakingPicture = false;
   List<CameraDescription> _availableCameras = [];
-  
+
   // Photo storage paths
   late Directory _photoDirectory;
   late Directory _tempDirectory;
-  
+
   // Configuration
   static const ResolutionPreset _defaultResolution = ResolutionPreset.high;
   static const int _defaultQuality = 90;
   static const int _maxPhotosPerSession = 50;
-  
+
   GateCheckCameraService({
     required PermissionService permissionService,
     required LocationService locationService,
-  }) : _permissionService = permissionService,
-       _locationService = locationService;
+  })  : _permissionService = permissionService,
+        _locationService = locationService;
 
   /// Initialize camera service with photo storage setup
   Future<bool> initialize() async {
@@ -67,10 +67,10 @@ class GateCheckCameraService {
 
       // Setup photo storage directories
       await _setupPhotoDirectories();
-      
+
       // Initialize with back camera by default
       await _initializeCamera(CameraLensDirection.back);
-      
+
       _isInitialized = true;
       _logger.i('Gate check camera service initialized successfully');
       return true;
@@ -84,20 +84,17 @@ class GateCheckCameraService {
   Future<bool> _initializeCamera(CameraLensDirection direction) async {
     try {
       await _disposeCurrentCamera();
-      
+
       final camera = _availableCameras.firstWhere(
         (camera) => camera.lensDirection == direction,
         orElse: () => _availableCameras.first,
       );
 
-      _controller = CameraController(
-        camera,
-        _defaultResolution,
-        enableAudio: false,
-        imageFormatGroup: ImageFormatGroup.jpeg,
-      );
-
-      await _controller!.initialize();
+      _controller = await _initializeControllerWithFallback(camera);
+      if (_controller == null) {
+        _logger.e('Failed to initialize camera for all supported resolutions');
+        return false;
+      }
       _logger.d('Camera initialized: ${camera.name}');
       return true;
     } catch (e) {
@@ -106,21 +103,58 @@ class GateCheckCameraService {
     }
   }
 
+  Future<CameraController?> _initializeControllerWithFallback(
+    CameraDescription camera,
+  ) async {
+    final triedResolutions = <ResolutionPreset>{};
+    final resolutionOrder = <ResolutionPreset>[
+      _defaultResolution,
+      ResolutionPreset.medium,
+      ResolutionPreset.low,
+    ];
+
+    for (final resolution in resolutionOrder) {
+      if (!triedResolutions.add(resolution)) continue;
+
+      CameraController? trialController;
+      try {
+        trialController = CameraController(
+          camera,
+          resolution,
+          enableAudio: false,
+        );
+        await trialController.initialize();
+
+        if (resolution != _defaultResolution) {
+          _logger.w('Camera initialized with fallback resolution: $resolution');
+        }
+        return trialController;
+      } catch (e) {
+        _logger.w('Camera init failed at $resolution', error: e);
+        try {
+          await trialController?.dispose();
+        } catch (_) {}
+      }
+    }
+
+    return null;
+  }
+
   /// Setup photo storage directories
   Future<void> _setupPhotoDirectories() async {
     final appDir = await getApplicationDocumentsDirectory();
-    
+
     _photoDirectory = Directory(path.join(appDir.path, 'gate_check_photos'));
     _tempDirectory = Directory(path.join(appDir.path, 'temp_photos'));
-    
+
     if (!await _photoDirectory.exists()) {
       await _photoDirectory.create(recursive: true);
     }
-    
+
     if (!await _tempDirectory.exists()) {
       await _tempDirectory.create(recursive: true);
     }
-    
+
     _logger.d('Photo directories created: ${_photoDirectory.path}');
   }
 
@@ -181,33 +215,44 @@ class GateCheckCameraService {
       return null;
     }
 
+    if (_isTakingPicture || (_controller?.value.isTakingPicture ?? false)) {
+      _logger.w('Photo capture already in progress');
+      return null;
+    }
+
     try {
+      _isTakingPicture = true;
+
       // Take the picture
       final XFile picture = await _controller!.takePicture();
-      
+
       // Get location if available
       final position = await _locationService.getCurrentPosition();
-      final location = position != null ? LocationData(
-        latitude: position.latitude,
-        longitude: position.longitude,
-        altitude: position.altitude,
-        accuracy: position.accuracy,
-      ) : null;
-      
+      final location = position != null
+          ? LocationData(
+              latitude: position.latitude,
+              longitude: position.longitude,
+              altitude: position.altitude,
+              accuracy: position.accuracy,
+            )
+          : null;
+
       // Generate unique photo ID and filename
       final photoId = _uuid.v4();
       final timestamp = DateTime.now();
-      final dateStr = '${timestamp.year}${timestamp.month.toString().padLeft(2, '0')}${timestamp.day.toString().padLeft(2, '0')}';
-      final filename = '${type.name}_${vehiclePlate.replaceAll(' ', '_')}_${timestamp.millisecondsSinceEpoch}.jpg';
-      
+      final dateStr =
+          '${timestamp.year}${timestamp.month.toString().padLeft(2, '0')}${timestamp.day.toString().padLeft(2, '0')}';
+      final filename =
+          '${type.name}_${vehiclePlate.replaceAll(' ', '_')}_${timestamp.millisecondsSinceEpoch}.jpg';
+
       // Create daily directory
       final dailyDir = Directory(path.join(_photoDirectory.path, dateStr));
       if (!await dailyDir.exists()) {
         await dailyDir.create();
       }
-      
+
       final finalPath = path.join(dailyDir.path, filename);
-      
+
       // Compress and save the image with metadata
       final compressedPhoto = await _processAndSaveImage(
         picture.path,
@@ -241,19 +286,19 @@ class GateCheckCameraService {
     } catch (e) {
       _logger.e('Error capturing photo', error: e);
       return null;
+    } finally {
+      _isTakingPicture = false;
     }
   }
 
   /// Process and save image with compression and metadata
   Future<GateCheckPhoto?> _processAndSaveImage(
-    String sourcePath,
-    String targetPath,
-    {required GateCheckPhotoMetadata metadata}
-  ) async {
+      String sourcePath, String targetPath,
+      {required GateCheckPhotoMetadata metadata}) async {
     try {
       final sourceFile = File(sourcePath);
       final sourceBytes = await sourceFile.readAsBytes();
-      
+
       // Decode image
       img.Image? image = img.decodeImage(sourceBytes);
       if (image == null) {
@@ -263,24 +308,27 @@ class GateCheckCameraService {
 
       // Add timestamp watermark
       image = _addTimestampWatermark(image, metadata.timestamp);
-      
+
       // Add location watermark if available
       if (metadata.location != null) {
         image = _addLocationWatermark(image, metadata.location!);
       }
-      
+
       // Compress image
       final compressedBytes = img.encodeJpg(image, quality: _defaultQuality);
-      
+
       // Save to final location
       final targetFile = File(targetPath);
       await targetFile.writeAsBytes(compressedBytes);
-      
+
       final compressedSize = compressedBytes.length;
-      final compressionRatio = ((metadata.originalSize - compressedSize) / metadata.originalSize * 100);
-      
-      _logger.d('Image processed: ${metadata.originalSize} -> $compressedSize bytes (${compressionRatio.toStringAsFixed(1)}% compression)');
-      
+      final compressionRatio = ((metadata.originalSize - compressedSize) /
+          metadata.originalSize *
+          100);
+
+      _logger.d(
+          'Image processed: ${metadata.originalSize} -> $compressedSize bytes (${compressionRatio.toStringAsFixed(1)}% compression)');
+
       return GateCheckPhoto(
         photoId: metadata.photoId,
         gateCheckId: metadata.gateCheckId,
@@ -304,8 +352,9 @@ class GateCheckCameraService {
 
   /// Add timestamp watermark to image
   img.Image _addTimestampWatermark(img.Image image, DateTime timestamp) {
-    final timestampText = '${timestamp.day.toString().padLeft(2, '0')}/${timestamp.month.toString().padLeft(2, '0')}/${timestamp.year} ${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}:${timestamp.second.toString().padLeft(2, '0')}';
-    
+    final timestampText =
+        '${timestamp.day.toString().padLeft(2, '0')}/${timestamp.month.toString().padLeft(2, '0')}/${timestamp.year} ${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}:${timestamp.second.toString().padLeft(2, '0')}';
+
     return img.drawString(
       image,
       timestampText,
@@ -318,8 +367,9 @@ class GateCheckCameraService {
 
   /// Add location watermark to image
   img.Image _addLocationWatermark(img.Image image, LocationData location) {
-    final locationText = 'Lat: ${location.latitude?.toStringAsFixed(6)} Lng: ${location.longitude?.toStringAsFixed(6)}';
-    
+    final locationText =
+        'Lat: ${location.latitude?.toStringAsFixed(6)} Lng: ${location.longitude?.toStringAsFixed(6)}';
+
     return img.drawString(
       image,
       locationText,
@@ -337,11 +387,12 @@ class GateCheckCameraService {
     }
 
     try {
-      final currentDirection = _controller?.description.lensDirection ?? CameraLensDirection.back;
-      final newDirection = currentDirection == CameraLensDirection.back 
-          ? CameraLensDirection.front 
+      final currentDirection =
+          _controller?.description.lensDirection ?? CameraLensDirection.back;
+      final newDirection = currentDirection == CameraLensDirection.back
+          ? CameraLensDirection.front
           : CameraLensDirection.back;
-      
+
       return await _initializeCamera(newDirection);
     } catch (e) {
       _logger.e('Error switching camera', error: e);
@@ -373,7 +424,7 @@ class GateCheckCameraService {
     try {
       final currentMode = _controller!.value.flashMode;
       FlashMode newMode;
-      
+
       switch (currentMode) {
         case FlashMode.off:
           newMode = FlashMode.auto;
@@ -386,7 +437,7 @@ class GateCheckCameraService {
           newMode = FlashMode.off;
           break;
       }
-      
+
       await setFlashMode(newMode);
       return newMode;
     } catch (e) {
@@ -421,7 +472,7 @@ class GateCheckCameraService {
           }
         }
       }
-      
+
       photos.sort((a, b) => a.timestamp.compareTo(b.timestamp));
       return photos;
     } catch (e) {
@@ -431,7 +482,8 @@ class GateCheckCameraService {
   }
 
   /// Get photos by date range
-  Future<List<GateCheckPhoto>> getPhotosByDateRange(DateTime start, DateTime end) async {
+  Future<List<GateCheckPhoto>> getPhotosByDateRange(
+      DateTime start, DateTime end) async {
     // Implementation would query photos from database by date range
     // This is a placeholder
     return [];
@@ -441,8 +493,9 @@ class GateCheckCameraService {
   Future<void> cleanupOldPhotos({int daysToKeep = 30}) async {
     try {
       final cutoffDate = DateTime.now().subtract(Duration(days: daysToKeep));
-      final cutoffDateStr = '${cutoffDate.year}${cutoffDate.month.toString().padLeft(2, '0')}${cutoffDate.day.toString().padLeft(2, '0')}';
-      
+      final cutoffDateStr =
+          '${cutoffDate.year}${cutoffDate.month.toString().padLeft(2, '0')}${cutoffDate.day.toString().padLeft(2, '0')}';
+
       await for (final entity in _photoDirectory.list()) {
         if (entity is Directory) {
           final dirname = path.basename(entity.path);
@@ -465,7 +518,7 @@ class GateCheckCameraService {
       int totalFiles = 0;
       int totalSize = 0;
       int pendingSync = 0;
-      
+
       await for (final entity in _photoDirectory.list(recursive: true)) {
         if (entity is File && entity.path.endsWith('.jpg')) {
           final stat = await entity.stat();
@@ -475,7 +528,7 @@ class GateCheckCameraService {
           pendingSync++; // Placeholder
         }
       }
-      
+
       return {
         'total_files': totalFiles,
         'total_size_mb': (totalSize / (1024 * 1024)).toStringAsFixed(2),
@@ -509,6 +562,7 @@ class GateCheckCameraService {
       }
       _controller = null;
     }
+    _isTakingPicture = false;
   }
 
   /// Dispose camera service
@@ -521,7 +575,8 @@ class GateCheckCameraService {
   // Getters
   bool get isInitialized => _isInitialized;
   CameraController? get controller => _controller;
-  bool get isCameraReady => _isInitialized && (_controller?.value.isInitialized ?? false);
+  bool get isCameraReady =>
+      _isInitialized && (_controller?.value.isInitialized ?? false);
   String get photoStoragePath => _photoDirectory.path;
 }
 
@@ -533,7 +588,7 @@ enum PhotoType {
   violation('Violation Evidence'),
   damage('Damage Assessment'),
   cargo('Cargo Documentation');
-  
+
   const PhotoType(this.displayName);
   final String displayName;
 }

@@ -1,5 +1,10 @@
 import cookieApiClient from './cookie-client';
-import { User, Company, Estate, Divisi, Block } from '@/types/auth';
+import { User, Company } from '@/types/auth';
+import { apolloClient } from '@/lib/apollo/client';
+import { GET_COMPANIES } from '@/lib/apollo/queries/company';
+import { GET_USERS } from '@/lib/apollo/queries/users';
+import { GET_ALL_ESTATES, GET_ALL_DIVISIONS } from '@/lib/apollo/queries/hierarchy-data';
+import { GET_BLOCKS_FOR_HARVEST } from '@/lib/apollo/queries/harvest';
 
 // Super Admin Statistics interfaces
 export interface SystemStatistics {
@@ -98,6 +103,7 @@ export interface MultiAssignmentAnalytics {
     title: string;
     description: string;
     affectedUsers: number;
+    affectedUserNames?: string[];
     recommendations: string[];
   }>;
 }
@@ -138,6 +144,258 @@ export interface DashboardFilters {
   status?: 'all' | 'active' | 'inactive' | 'suspended';
 }
 
+const normalizeRole = (role: unknown): string => {
+  if (typeof role !== 'string') return '';
+  return role.toUpperCase().trim();
+};
+
+const VALID_ROLES: User['role'][] = [
+  'SUPER_ADMIN',
+  'COMPANY_ADMIN',
+  'AREA_MANAGER',
+  'MANAGER',
+  'ASISTEN',
+  'MANDOR',
+  'SATPAM',
+  'TIMBANGAN',
+  'GRADING'
+];
+
+const toSafeRole = (role: unknown): User['role'] => {
+  const normalized = normalizeRole(role);
+  if (VALID_ROLES.includes(normalized as User['role'])) {
+    return normalized as User['role'];
+  }
+  return 'MANDOR';
+};
+
+const toDate = (value: unknown): Date => {
+  if (value instanceof Date) return value;
+  if (typeof value === 'string' || typeof value === 'number') {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed;
+    }
+  }
+  return new Date();
+};
+
+const normalizeUptimeLabel = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim();
+  if (!normalized) return null;
+
+  const invalidLabels = new Set(['N/A', 'NA', '-', 'UNKNOWN', 'NULL']);
+  if (invalidLabels.has(normalized.toUpperCase())) {
+    return null;
+  }
+
+  return normalized;
+};
+
+const normalizeUserStatus = (input: unknown, isActive?: unknown): 'active' | 'inactive' | 'suspended' => {
+  if (typeof input === 'string') {
+    const status = input.toLowerCase();
+    if (status === 'active' || status === 'inactive' || status === 'suspended') {
+      return status;
+    }
+  }
+  return isActive === false ? 'inactive' : 'active';
+};
+
+type RoleScopingAnalysis = {
+  violationCount: number;
+  violationsByRole: Record<string, number>;
+};
+
+const ROLE_SCOPE_GUIDANCE: Record<string, string> = {
+  SUPER_ADMIN: 'SUPER_ADMIN tidak boleh memiliki assignment',
+  COMPANY_ADMIN: 'COMPANY_ADMIN wajib memiliki company scope',
+  AREA_MANAGER: 'AREA_MANAGER wajib memiliki minimal 1 company',
+  MANAGER: 'MANAGER wajib tepat 1 company dan minimal 1 estate',
+  ASISTEN: 'ASISTEN wajib memiliki company, estate, dan minimal 1 divisi',
+  MANDOR: 'MANDOR wajib memiliki company, estate, dan minimal 1 divisi',
+  SATPAM: 'SATPAM wajib memiliki company',
+  TIMBANGAN: 'TIMBANGAN wajib memiliki company',
+  GRADING: 'GRADING wajib memiliki company'
+};
+
+const getArrayLength = (value: unknown): number => (Array.isArray(value) ? value.length : 0);
+
+const hasCompanyScope = (user: User): boolean =>
+  Boolean(user.companyId) ||
+  (typeof user.company === 'string' && user.company.trim().length > 0) ||
+  getArrayLength(user.assignedCompanies) > 0;
+
+const getCompanyScopeCount = (user: User): number => {
+  const companyIds = new Set<string>();
+  if (typeof user.companyId === 'string' && user.companyId.trim().length > 0) {
+    companyIds.add(user.companyId.trim());
+  }
+  if (typeof user.company === 'string' && user.company.trim().length > 0) {
+    companyIds.add(user.company.trim());
+  }
+  if (Array.isArray(user.assignedCompanies)) {
+    user.assignedCompanies.forEach((companyId) => {
+      if (typeof companyId === 'string' && companyId.trim().length > 0) {
+        companyIds.add(companyId.trim());
+      }
+    });
+  }
+  return companyIds.size;
+};
+
+const hasEstateScope = (user: User): boolean =>
+  getArrayLength(user.assignedEstates) > 0 ||
+  (typeof user.estate === 'string' && user.estate.trim().length > 0);
+const hasDivisionScope = (user: User): boolean =>
+  getArrayLength(user.assignedDivisions) > 0 ||
+  (typeof (user as any).division === 'string' && (user as any).division.trim().length > 0);
+
+const hasAnyAssignments = (user: User): boolean =>
+  getArrayLength(user.assignedCompanies) + getArrayLength(user.assignedEstates) + getArrayLength(user.assignedDivisions) > 0;
+
+const getRoleScopingIssues = (user: User): string[] => {
+  const role = normalizeRole(user.role);
+  const companyScopeCount = getCompanyScopeCount(user);
+  const issues: string[] = [];
+
+  switch (role) {
+    case 'SUPER_ADMIN':
+      if (hasAnyAssignments(user)) {
+        issues.push('SUPER_ADMIN must not have assignment');
+      }
+      break;
+    case 'COMPANY_ADMIN':
+      if (!hasCompanyScope(user)) {
+        issues.push('COMPANY_ADMIN must have company scope');
+      }
+      break;
+    case 'AREA_MANAGER':
+      if (companyScopeCount < 1) {
+        issues.push('AREA_MANAGER must have at least one company');
+      }
+      break;
+    case 'MANAGER':
+      if (companyScopeCount !== 1) {
+        issues.push('MANAGER must have exactly one company');
+      }
+      if (!hasEstateScope(user)) {
+        issues.push('MANAGER must have at least one estate');
+      }
+      break;
+    case 'ASISTEN':
+    case 'MANDOR':
+      if (!hasCompanyScope(user)) {
+        issues.push(`${role} must have company scope`);
+      }
+      if (!hasEstateScope(user)) {
+        issues.push(`${role} must have estate scope`);
+      }
+      if (!hasDivisionScope(user)) {
+        issues.push(`${role} must have at least one division`);
+      }
+      break;
+    case 'SATPAM':
+    case 'TIMBANGAN':
+    case 'GRADING':
+      if (!hasCompanyScope(user)) {
+        issues.push(`${role} must have company scope`);
+      }
+      break;
+    default:
+      break;
+  }
+
+  return issues;
+};
+
+const analyzeRoleScoping = (users: User[]): RoleScopingAnalysis => {
+  const violationsByRole = users.reduce<Record<string, number>>((acc, user) => {
+    const role = normalizeRole(user.role);
+    const issues = getRoleScopingIssues(user);
+    if (issues.length > 0) {
+      acc[role] = (acc[role] || 0) + 1;
+    }
+    return acc;
+  }, {});
+
+  return {
+    violationCount: Object.values(violationsByRole).reduce((sum, count) => sum + count, 0),
+    violationsByRole
+  };
+};
+
+const formatRoleViolationSummary = (violationsByRole: Record<string, number>): string =>
+  Object.entries(violationsByRole)
+    .sort((a, b) => b[1] - a[1])
+    .map(([role, count]) => `${role}: ${count}`)
+    .join(', ');
+
+const buildRoleScopingRecommendations = (violationsByRole: Record<string, number>): string[] => {
+  const roleBased = Object.keys(violationsByRole)
+    .map((role) => ROLE_SCOPE_GUIDANCE[role])
+    .filter((value): value is string => Boolean(value));
+  const fallback = ['Review role scope assignments and normalize hierarchy coverage'];
+  return roleBased.length > 0 ? roleBased : fallback;
+};
+
+const getRoleMinimumRequiredAssignments = (role: string): number => {
+  switch (role) {
+    case 'COMPANY_ADMIN':
+      return 1; // wajib company
+    case 'AREA_MANAGER':
+      return 1; // minimal 1 company
+    case 'MANAGER':
+      return 2; // company + estate
+    case 'ASISTEN':
+      return 3; // company + estate + minimal 1 divisi
+    case 'MANDOR':
+      return 3; // company + estate + minimal 1 divisi
+    case 'SATPAM':
+    case 'TIMBANGAN':
+    case 'GRADING':
+      return 1; // wajib company
+    default:
+      return 0;
+  }
+};
+
+type AssignmentItem = { type: 'company' | 'estate' | 'division'; id: string; name: string };
+
+const getEffectiveAssignments = (role: string, assignments: AssignmentItem[]): number => {
+  if (role === 'AREA_MANAGER') {
+    // Multi-company assignment is normal for AREA_MANAGER.
+    return assignments.filter((assignment) => assignment.type !== 'company').length;
+  }
+
+  if (role === 'MANAGER') {
+    // 1 company + multi-estate is normal for MANAGER.
+    return assignments.filter((assignment) => assignment.type === 'division').length;
+  }
+
+  const requiredAssignments = getRoleMinimumRequiredAssignments(role);
+  return Math.max(0, assignments.length - requiredAssignments);
+};
+
+const hasSystemStatisticsPayload = (input: any): input is Partial<SystemStatistics> => {
+  return Boolean(
+    input &&
+      typeof input === 'object' &&
+      typeof input.totalCompanies === 'number' &&
+      typeof input.totalUsers === 'number'
+  );
+};
+
+const hasMultiAssignmentPayload = (input: any): input is Partial<MultiAssignmentAnalytics> => {
+  return Boolean(
+    input &&
+      typeof input === 'object' &&
+      input.summary &&
+      typeof input.summary.totalMultiAssignedUsers === 'number'
+  );
+};
+
 export class SuperAdminAPI {
   /**
    * Get comprehensive system statistics
@@ -162,67 +420,97 @@ export class SuperAdminAPI {
 
       // Try admin endpoint first, fall back to manual calculation
       try {
-        const response = await cookieApiClient.get(`/admin/system-statistics?${params.toString()}`);
-        return {
-          ...response.data,
-          lastUpdated: new Date(response.data.lastUpdated)
+        const response = await cookieApiClient.get<SystemStatistics>(`/admin/system-statistics?${params.toString()}`);
+        const data = (response.data || response) as any;
+        if (!hasSystemStatisticsPayload(data)) {
+          throw new Error('System statistics endpoint returned invalid payload');
+        }
+        const parsed: SystemStatistics = {
+          ...(data as SystemStatistics),
+          systemUptime: normalizeUptimeLabel(data.systemUptime) || 'Tidak tersedia',
+          lastUpdated: toDate(data.lastUpdated)
         };
+        return parsed;
       } catch (adminError) {
         // Fallback: Calculate statistics from existing endpoints
-        const [companies, users] = await Promise.all([
+        const [companies, users, estatesResult, divisionsResult, blocksResult, healthSnapshot] = await Promise.all([
           this.getAllCompanies(),
-          this.getAllUsers({ limit: 100 })
+          this.getAllUsers({ limit: 100 }),
+          apolloClient.query({
+            query: GET_ALL_ESTATES,
+            fetchPolicy: 'network-only'
+          }),
+          apolloClient.query({
+            query: GET_ALL_DIVISIONS,
+            fetchPolicy: 'network-only'
+          }),
+          apolloClient.query({
+            query: GET_BLOCKS_FOR_HARVEST,
+            fetchPolicy: 'network-only'
+          }),
+          this.getSystemHealth().catch(() => null)
         ]);
+
+        const totalEstates = Array.isArray((estatesResult.data as any)?.estates)
+          ? (estatesResult.data as any).estates.length
+          : 0;
+        const totalDivisions = Array.isArray((divisionsResult.data as any)?.divisions)
+          ? (divisionsResult.data as any).divisions.length
+          : 0;
+        const totalBlocks = Array.isArray((blocksResult.data as any)?.blocks)
+          ? (blocksResult.data as any).blocks.length
+          : 0;
+
+        const usersData = Array.isArray(users.data) ? users.data : [];
+        const roleScopingAnalysis = analyzeRoleScoping(usersData);
 
         // Generate statistics based on actual data
         return {
           totalCompanies: Array.isArray(companies) ? companies.length : 0,
           activeCompanies: Array.isArray(companies) ? companies.filter((c: any) => c.isActive).length : 0,
-          totalEstates: 15, // Mock data
-          totalDivisions: 45, // Mock data
-          totalBlocks: 120, // Mock data
-          totalUsers: users.pagination?.total || (Array.isArray(users.data) ? users.data.length : 0),
-          activeUsers: Array.isArray(users.data) ? users.data.filter((u: any) => u.status === 'active').length : 0,
-          inactiveUsers: Array.isArray(users.data) ? users.data.filter((u: any) => u.status === 'inactive').length : 0,
-          suspendedUsers: Array.isArray(users.data) ? users.data.filter((u: any) => u.status === 'suspended').length : 0,
-          superAdmins: Array.isArray(users.data) ? users.data.filter((u: any) => u.role === 'super_admin').length : 0,
-          companyAdmins: Array.isArray(users.data) ? users.data.filter((u: any) => u.role === 'company_admin').length : 0,
-          areaManagers: Array.isArray(users.data) ? users.data.filter((u: any) => u.role === 'area_manager').length : 0,
-          managers: Array.isArray(users.data) ? users.data.filter((u: any) => u.role === 'manager').length : 0,
-          asistens: Array.isArray(users.data) ? users.data.filter((u: any) => u.role === 'asisten').length : 0,
-          mandors: Array.isArray(users.data) ? users.data.filter((u: any) => u.role === 'mandor').length : 0,
-          satpams: Array.isArray(users.data) ? users.data.filter((u: any) => u.role === 'satpam').length : 0,
-          multiCompanyAreaManagers: Array.isArray(users.data) ? users.data.filter((u: any) => 
-            u.role === 'area_manager' && u.assignedCompanies && Array.isArray(u.assignedCompanies) && u.assignedCompanies.length > 1
-          ).length : 0,
-          multiEstateManagers: Array.isArray(users.data) ? users.data.filter((u: any) => 
-            u.role === 'manager' && u.assignedEstates && Array.isArray(u.assignedEstates) && u.assignedEstates.length > 1
-          ).length : 0,
-          multiDivisionAsistens: Array.isArray(users.data) ? users.data.filter((u: any) => 
-            u.role === 'asisten' && u.assignedDivisions && Array.isArray(u.assignedDivisions) && u.assignedDivisions.length > 1
-          ).length : 0,
-          orphanedUsers: Array.isArray(users.data) ? users.data.filter((u: any) => 
-            !u.company && (!u.assignedCompanies || !Array.isArray(u.assignedCompanies) || u.assignedCompanies.length === 0)
-          ).length : 0,
-          systemHealth: 'healthy' as const,
-          systemUptime: '99.97%',
-          databaseStatus: 'connected' as const,
-          redisStatus: 'connected' as const,
-          wsConnectionStatus: 'connected' as const,
-          totalAPIRequests: 145720,
-          avgResponseTime: 245,
-          errorRate: 0.12,
-          dailyActiveUsers: Array.isArray(users.data) ? Math.floor(users.data.length * 0.85) : 0,
-          weeklyActiveUsers: Array.isArray(users.data) ? Math.floor(users.data.length * 0.95) : 0,
-          monthlyActiveUsers: Array.isArray(users.data) ? users.data.length : 0,
-          pendingApprovals: 12,
-          gateChecksToday: 48,
-          harvestRecordsToday: 156,
+          totalEstates,
+          totalDivisions,
+          totalBlocks,
+          totalUsers: users.pagination?.total || usersData.length,
+          activeUsers: usersData.filter((u: any) => u.status === 'active').length,
+          inactiveUsers: usersData.filter((u: any) => u.status === 'inactive').length,
+          suspendedUsers: usersData.filter((u: any) => u.status === 'suspended').length,
+          superAdmins: usersData.filter((u: any) => normalizeRole(u.role) === 'SUPER_ADMIN').length,
+          companyAdmins: usersData.filter((u: any) => normalizeRole(u.role) === 'COMPANY_ADMIN').length,
+          areaManagers: usersData.filter((u: any) => normalizeRole(u.role) === 'AREA_MANAGER').length,
+          managers: usersData.filter((u: any) => normalizeRole(u.role) === 'MANAGER').length,
+          asistens: usersData.filter((u: any) => normalizeRole(u.role) === 'ASISTEN').length,
+          mandors: usersData.filter((u: any) => normalizeRole(u.role) === 'MANDOR').length,
+          satpams: usersData.filter((u: any) => normalizeRole(u.role) === 'SATPAM').length,
+          multiCompanyAreaManagers: usersData.filter((u: any) => 
+            normalizeRole(u.role) === 'AREA_MANAGER' && u.assignedCompanies && Array.isArray(u.assignedCompanies) && u.assignedCompanies.length > 1
+          ).length,
+          multiEstateManagers: usersData.filter((u: any) => 
+            normalizeRole(u.role) === 'MANAGER' && u.assignedEstates && Array.isArray(u.assignedEstates) && u.assignedEstates.length > 1
+          ).length,
+          multiDivisionAsistens: usersData.filter((u: any) => 
+            normalizeRole(u.role) === 'ASISTEN' && u.assignedDivisions && Array.isArray(u.assignedDivisions) && u.assignedDivisions.length > 1
+          ).length,
+          orphanedUsers: roleScopingAnalysis.violationCount,
+          systemHealth: healthSnapshot?.overall || 'warning',
+          systemUptime: normalizeUptimeLabel(healthSnapshot?.uptime) || 'Tidak tersedia',
+          databaseStatus: healthSnapshot?.services?.database?.status || 'error',
+          redisStatus: healthSnapshot?.services?.redis?.status || 'error',
+          wsConnectionStatus: healthSnapshot?.services?.websocket?.status || 'error',
+          totalAPIRequests: 0,
+          avgResponseTime: healthSnapshot?.services?.api?.avgResponseTime || 0,
+          errorRate: healthSnapshot?.services?.api?.errorRate || 0,
+          dailyActiveUsers: Math.floor(usersData.length * 0.85),
+          weeklyActiveUsers: Math.floor(usersData.length * 0.95),
+          monthlyActiveUsers: usersData.length,
+          pendingApprovals: 0,
+          gateChecksToday: 0,
+          harvestRecordsToday: 0,
           trends: {
-            users: 3.2,
-            companies: 1.1,
-            activities: 12.5,
-            performance: -2.1
+            users: 0,
+            companies: 0,
+            activities: 0,
+            performance: 0
           },
           lastUpdated: new Date()
         };
@@ -248,8 +536,12 @@ export class SuperAdminAPI {
       }
 
       try {
-        const response = await cookieApiClient.get(`/admin/multi-assignment-analytics?${params.toString()}`);
-        return response.data;
+        const response = await cookieApiClient.get<MultiAssignmentAnalytics>(`/admin/multi-assignment-analytics?${params.toString()}`);
+        const data = (response.data || response) as any;
+        if (!hasMultiAssignmentPayload(data)) {
+          throw new Error('Multi-assignment endpoint returned invalid payload');
+        }
+        return data as MultiAssignmentAnalytics;
       } catch (adminError) {
         // Fallback: Generate analytics from existing data
         const [companies, users] = await Promise.all([
@@ -259,96 +551,200 @@ export class SuperAdminAPI {
 
         const usersData = Array.isArray(users.data) ? users.data : [];
         const companiesData = Array.isArray(companies) ? companies : [];
+        const trackedRoles = ['AREA_MANAGER', 'MANAGER', 'ASISTEN', 'MANDOR'];
+        const roleScopingAnalysis = analyzeRoleScoping(usersData);
+
+        const getAssignments = (user: User) => [
+          ...(Array.isArray(user.assignedCompanies)
+            ? user.assignedCompanies.map((id: string) => ({
+                type: 'company' as const,
+                id,
+                name: companiesData.find((c: any) => c.id === id)?.name || id
+              }))
+            : []),
+          ...(Array.isArray(user.assignedEstates)
+            ? user.assignedEstates.map((id: string) => ({ type: 'estate' as const, id, name: `Estate ${id}` }))
+            : []),
+          ...(Array.isArray(user.assignedDivisions)
+            ? user.assignedDivisions.map((id: string) => ({ type: 'division' as const, id, name: `Division ${id}` }))
+            : [])
+        ];
+        const getAssignmentCount = (user: User) => getAssignments(user).length;
+
+        const multiAssignedUsers = usersData.filter((user: User) => getAssignmentCount(user) > 1);
+        const multiCompanyAreaManagers = usersData.filter(
+          (user: User) =>
+            normalizeRole(user.role) === 'AREA_MANAGER' &&
+            Array.isArray(user.assignedCompanies) &&
+            user.assignedCompanies.length > 1
+        ).length;
+        const multiEstateManagers = usersData.filter(
+          (user: User) =>
+            normalizeRole(user.role) === 'MANAGER' &&
+            Array.isArray(user.assignedEstates) &&
+            user.assignedEstates.length > 1
+        ).length;
+        const multiDivisionAsistens = usersData.filter(
+          (user: User) =>
+            normalizeRole(user.role) === 'ASISTEN' &&
+            Array.isArray(user.assignedDivisions) &&
+            user.assignedDivisions.length > 1
+        ).length;
+        const orphanedUsers = roleScopingAnalysis.violationCount;
+
+        const roleBreakdown = trackedRoles.map((role) => {
+          const roleUsers = usersData.filter((user: User) => normalizeRole(user.role) === role);
+          const counts = roleUsers.map((user: User) => getAssignmentCount(user));
+          const totalAssignments = counts.reduce((sum, value) => sum + value, 0);
+          const multiAssigned = counts.filter((value) => value > 1).length;
+          const averageAssignments = roleUsers.length > 0 ? Number((totalAssignments / roleUsers.length).toFixed(1)) : 0;
+          const maxAssignments = counts.length > 0 ? Math.max(...counts) : 0;
+          const efficiency =
+            roleUsers.length > 0
+              ? Math.max(0, Math.round(100 - (multiAssigned / roleUsers.length) * 25))
+              : 100;
+
+          return {
+            role,
+            total: roleUsers.length,
+            multiAssigned,
+            averageAssignments,
+            maxAssignments,
+            efficiency
+          };
+        });
+
+        const companyAnalysis = companiesData.map((company: Company) => {
+          const companyUsers = usersData.filter((user: User) => user.companyId === company.id);
+          const areaManagersAssigned = companyUsers.filter((user: User) => normalizeRole(user.role) === 'AREA_MANAGER').length;
+          const managersAssigned = companyUsers.filter((user: User) => normalizeRole(user.role) === 'MANAGER').length;
+          const assistensAssigned = companyUsers.filter((user: User) => normalizeRole(user.role) === 'ASISTEN').length;
+          const totalUsers = companyUsers.length;
+          const multiAssignedInCompany = companyUsers.filter((user: User) => getAssignmentCount(user) > 1).length;
+          const multiAssignmentRatio = totalUsers > 0 ? Number((multiAssignedInCompany / totalUsers).toFixed(2)) : 0;
+          const coverage = totalUsers > 0
+            ? Number((Math.min(1, (areaManagersAssigned + managersAssigned + assistensAssigned) / totalUsers)).toFixed(2))
+            : 0;
+
+          return {
+            companyId: company.id,
+            companyName: company.name,
+            areaManagersAssigned,
+            managersAssigned,
+            assistensAssigned,
+            totalUsers,
+            multiAssignmentRatio,
+            coverage
+          };
+        });
+
+        const assignmentMatrix = usersData
+          .filter((user: User) => trackedRoles.includes(normalizeRole(user.role)))
+          .map((user: User) => {
+            const assignments = getAssignments(user);
+            const normalizedRole = normalizeRole(user.role);
+            const effectiveAssignments = getEffectiveAssignments(normalizedRole, assignments);
+            const workload = Math.min(100, effectiveAssignments * 30);
+            const performance = Math.max(50, 100 - Math.round(workload * 0.4));
+            const roleScopingIssues = getRoleScopingIssues(user);
+            const recommendations = roleScopingIssues.length > 0
+              ? roleScopingIssues
+              : effectiveAssignments === 0
+              ? ['Assignment level is within normal role scope']
+              : effectiveAssignments > 2
+              ? ['Redistribute workload', 'Review assignment overlap']
+              : effectiveAssignments === 1
+              ? ['Capacity available for additional assignment']
+              : ['Assignment distribution is balanced'];
+
+            return {
+              userId: user.id,
+              userName: user.username || user.name,
+              role: normalizedRole,
+              assignments,
+              workload,
+              performance,
+              recommendations
+            };
+          });
+
+        const overloadedUsers = assignmentMatrix.filter((item) => item.workload >= 80).length;
+        const underutilizedUsers = assignmentMatrix.filter((item) => item.workload > 0 && item.workload <= 30).length;
+        const overloadedUserNames = assignmentMatrix
+          .filter((item) => item.workload >= 80)
+          .map((item) => item.userName);
+        const underutilizedUserNames = assignmentMatrix
+          .filter((item) => item.workload > 0 && item.workload <= 30)
+          .map((item) => item.userName);
+        const orphanedUserNames = usersData
+          .filter((user: User) => getRoleScopingIssues(user).length > 0)
+          .map((user: User) => user.username || user.name);
+        const hotspots: MultiAssignmentAnalytics['hotspots'] = [];
+        if (overloadedUsers > 0) {
+          hotspots.push({
+            type: 'overloaded',
+            severity: overloadedUsers >= 3 ? 'high' : 'medium',
+            title: 'Assignment overload detected',
+            description: 'Some users currently carry too many assignments',
+            affectedUsers: overloadedUsers,
+            affectedUserNames: overloadedUserNames,
+            recommendations: ['Redistribute assignments', 'Add backup assignees']
+          });
+        }
+        if (underutilizedUsers > 0) {
+          hotspots.push({
+            type: 'underutilized',
+            severity: 'low',
+            title: 'Unused assignment capacity',
+            description: 'Some users can still take more assignments',
+            affectedUsers: underutilizedUsers,
+            affectedUserNames: underutilizedUserNames,
+            recommendations: ['Rebalance assignment distribution']
+          });
+        }
+        if (orphanedUsers > 0) {
+          const violationSummary = formatRoleViolationSummary(roleScopingAnalysis.violationsByRole);
+          hotspots.push({
+            type: 'orphaned',
+            severity: 'high',
+            title: 'Unscoped users detected',
+            description: violationSummary
+              ? `Users violating role scope rules found (${violationSummary})`
+              : 'Users violating role scope rules found',
+            affectedUsers: orphanedUsers,
+            affectedUserNames: orphanedUserNames,
+            recommendations: buildRoleScopingRecommendations(roleScopingAnalysis.violationsByRole)
+          });
+        }
+
+        const efficiencyScore =
+          roleBreakdown.length > 0
+            ? Number((roleBreakdown.reduce((sum, row) => sum + row.efficiency, 0) / roleBreakdown.length).toFixed(1))
+            : 0;
+        const coverageScore =
+          companyAnalysis.length > 0
+            ? Number((companyAnalysis.reduce((sum, row) => sum + row.coverage, 0) / companyAnalysis.length * 100).toFixed(1))
+            : 0;
 
         return {
           summary: {
-            totalMultiAssignedUsers: usersData.filter((u: any) => 
-              (u.assignedCompanies && Array.isArray(u.assignedCompanies) && u.assignedCompanies.length > 1) ||
-              (u.assignedEstates && Array.isArray(u.assignedEstates) && u.assignedEstates.length > 1) ||
-              (u.assignedDivisions && Array.isArray(u.assignedDivisions) && u.assignedDivisions.length > 1)
-            ).length,
-            multiCompanyAreaManagers: usersData.filter((u: any) => 
-              u.role === 'area_manager' && u.assignedCompanies && Array.isArray(u.assignedCompanies) && u.assignedCompanies.length > 1
-            ).length,
-            multiEstateManagers: usersData.filter((u: any) => 
-              u.role === 'manager' && u.assignedEstates && Array.isArray(u.assignedEstates) && u.assignedEstates.length > 1
-            ).length,
-            multiDivisionAsistens: usersData.filter((u: any) => 
-              u.role === 'asisten' && u.assignedDivisions && Array.isArray(u.assignedDivisions) && u.assignedDivisions.length > 1
-            ).length,
-            orphanedUsers: 3,
-            efficiencyScore: 87.2,
-            coverageScore: 92.8
+            totalMultiAssignedUsers: multiAssignedUsers.length,
+            multiCompanyAreaManagers,
+            multiEstateManagers,
+            multiDivisionAsistens,
+            orphanedUsers,
+            efficiencyScore,
+            coverageScore
           },
           trends: {
-            multiAssignments: { current: 15, previous: 12, change: 25.0 },
-            efficiency: { current: 87.2, previous: 84.1, change: 3.7 },
-            coverage: { current: 92.8, previous: 91.2, change: 1.8 }
+            multiAssignments: { current: multiAssignedUsers.length, previous: multiAssignedUsers.length, change: 0 },
+            efficiency: { current: efficiencyScore, previous: efficiencyScore, change: 0 },
+            coverage: { current: coverageScore, previous: coverageScore, change: 0 }
           },
-          roleBreakdown: [
-            {
-              role: 'area_manager',
-              total: usersData.filter((u: any) => u.role === 'area_manager').length,
-              multiAssigned: 2,
-              averageAssignments: 2.1,
-              maxAssignments: 3,
-              efficiency: 92
-            },
-            {
-              role: 'manager',
-              total: usersData.filter((u: any) => u.role === 'manager').length,
-              multiAssigned: 1,
-              averageAssignments: 1.8,
-              maxAssignments: 2,
-              efficiency: 85
-            }
-          ],
-          companyAnalysis: companiesData.map((company: any) => ({
-            companyId: company.id,
-            companyName: company.name,
-            areaManagersAssigned: 1,
-            managersAssigned: 2,
-            assistensAssigned: 3,
-            totalUsers: usersData.filter((u: any) => u.companyId === company.id).length,
-            multiAssignmentRatio: 0.25,
-            coverage: 0.92
-          })),
-          assignmentMatrix: usersData
-            .filter((u: any) => ['area_manager', 'manager', 'asisten'].includes(u.role))
-            .map((user: any) => ({
-              userId: user.id,
-              userName: user.name,
-              role: user.role,
-              assignments: [
-                ...(user.assignedCompanies && Array.isArray(user.assignedCompanies) ? user.assignedCompanies.map((id: string) => ({ type: 'company' as const, id, name: companies.find((c: any) => c.id === id)?.name || id })) : []),
-                ...(user.assignedEstates && Array.isArray(user.assignedEstates) ? user.assignedEstates.map((id: string) => ({ type: 'estate' as const, id, name: `Estate ${id}` })) : []),
-                ...(user.assignedDivisions && Array.isArray(user.assignedDivisions) ? user.assignedDivisions.map((id: string) => ({ type: 'division' as const, id, name: `Division ${id}` })) : [])
-              ],
-              workload: Math.floor(Math.random() * 40) + 50,
-              performance: Math.floor(Math.random() * 30) + 70,
-              recommendations: [
-                'Consider redistributing some assignments',
-                'Schedule workload review meeting'
-              ]
-            })),
-          hotspots: [
-            {
-              type: 'overloaded',
-              severity: 'high',
-              title: 'High Workload Alert',
-              description: 'Some users are handling excessive assignments',
-              affectedUsers: 3,
-              recommendations: ['Redistribute assignments', 'Add more personnel']
-            },
-            {
-              type: 'underutilized',
-              severity: 'medium',
-              title: 'Capacity Available',
-              description: 'Some users have spare capacity for additional assignments',
-              affectedUsers: 2,
-              recommendations: ['Increase assignments', 'Cross-train for flexibility']
-            }
-          ]
+          roleBreakdown,
+          companyAnalysis,
+          assignmentMatrix,
+          hotspots
         };
       }
     } catch (error) {
@@ -385,13 +781,18 @@ export class SuperAdminAPI {
       }
 
       try {
-        const response = await cookieApiClient.get(`/admin/system-activities?${params.toString()}`);
+        type ActivitiesResponse = { data: SystemActivity[]; pagination: { page: number; limit: number; total: number; pages: number } };
+        const response = await cookieApiClient.get<ActivitiesResponse>(`/admin/system-activities?${params.toString()}`);
+        const data = (response.data || response) as any;
+        if (!Array.isArray(data?.data)) {
+          throw new Error('System activities endpoint returned invalid payload');
+        }
         return {
-          data: response.data.data.map((activity: any) => ({
+          data: data.data.map((activity: any) => ({
             ...activity,
             timestamp: new Date(activity.timestamp)
           })),
-          pagination: response.data.pagination
+          pagination: data.pagination
         };
       } catch (adminError) {
         // Fallback: Generate mock activities
@@ -399,8 +800,8 @@ export class SuperAdminAPI {
           {
             id: '1',
             type: 'user_created',
-            title: 'New user registered: John Doe (Manager)',
-            description: 'User successfully onboarded to Estate Operations',
+            title: 'Pengguna baru terdaftar: John Doe (Manager)',
+            description: 'Pengguna berhasil didaftarkan ke Operasi Estate',
             severity: 'success',
             timestamp: new Date(Date.now() - 2 * 60 * 1000), // 2 minutes ago
             metadata: { userId: 'user_123', role: 'manager' }
@@ -408,8 +809,8 @@ export class SuperAdminAPI {
           {
             id: '2',
             type: 'assignment_updated',
-            title: 'Multi-assignment updated: Area Manager assigned to 3 companies',
-            description: 'Assignment optimization completed',
+            title: 'Multi-penugasan diperbarui: Area Manager ditugaskan ke 3 perusahaan',
+            description: 'Optimasi penugasan selesai',
             severity: 'info',
             timestamp: new Date(Date.now() - 15 * 60 * 1000), // 15 minutes ago
             metadata: { assignmentType: 'multi_company' }
@@ -417,8 +818,8 @@ export class SuperAdminAPI {
           {
             id: '3',
             type: 'performance_alert',
-            title: 'System performance alert resolved',
-            description: 'Database optimization completed successfully',
+            title: 'Peringatan kinerja sistem teratasi',
+            description: 'Optimasi database berhasil diselesaikan',
             severity: 'warning',
             timestamp: new Date(Date.now() - 60 * 60 * 1000), // 1 hour ago
             metadata: { alertType: 'performance' }
@@ -426,8 +827,8 @@ export class SuperAdminAPI {
           {
             id: '4',
             type: 'company_created',
-            title: 'New company onboarded: PT Sawit Makmur',
-            description: 'Complete setup with 5 estates and 12 divisions',
+            title: 'Perusahaan baru terdaftar: PT Sawit Makmur',
+            description: 'Setup lengkap dengan 5 estate dan 12 divisi',
             severity: 'success',
             timestamp: new Date(Date.now() - 3 * 60 * 60 * 1000), // 3 hours ago
             metadata: { companyId: 'company_456', estates: 5, divisions: 12 }
@@ -461,18 +862,43 @@ export class SuperAdminAPI {
       types.forEach(type => params.append('types[]', type));
     }
 
-    const response = await cookieApiClient.get(`/admin/global-search?${params.toString()}`);
-    return response.data;
+    const response = await cookieApiClient.get<GlobalSearchResult[]>(`/admin/global-search?${params.toString()}`);
+    return (response.data || response) as GlobalSearchResult[];
   }
 
   /**
    * Get all companies for super admin
    */
   static async getAllCompanies(): Promise<Company[]> {
-    // Use the standard companies endpoint since admin endpoints don't exist yet
-    const response = await cookieApiClient.get('/companies');
-    // Handle the correct API response structure: { success: true, data: { data: Company[], pagination: {...} } }
-    return response.data?.data || response.data || response || [];
+    try {
+      const result = await apolloClient.query({
+        query: GET_COMPANIES,
+        variables: { page: 1, limit: 100 },
+        fetchPolicy: 'network-only'
+      });
+
+      const companyContainer = (result.data as any)?.companies;
+      const rawCompanies = Array.isArray(companyContainer?.data)
+        ? companyContainer.data
+        : Array.isArray(companyContainer)
+        ? companyContainer
+        : [];
+
+      return rawCompanies.map((company: any): Company => ({
+        id: company.id,
+        code: company.code || '',
+        name: company.name || '',
+        description: company.description || undefined,
+        isActive: company.isActive ?? normalizeRole(company.status) === 'ACTIVE',
+        createdAt: toDate(company.createdAt),
+        updatedAt: toDate(company.updatedAt),
+        createdBy: company.createdBy || undefined,
+        updatedBy: company.updatedBy || undefined
+      }));
+    } catch (error) {
+      console.error('Failed to get companies via GraphQL:', error);
+      return [];
+    }
   }
 
   /**
@@ -490,20 +916,69 @@ export class SuperAdminAPI {
     data: User[];
     pagination: { page: number; limit: number; total: number; pages: number };
   }> {
-    const params = new URLSearchParams();
-    
-    if (filters?.page) params.append('page', filters.page.toString());
-    // Respect API limit constraint - max 100 items per request
-    if (filters?.limit) params.append('limit', Math.min(filters.limit, 100).toString());
-    if (filters?.search) params.append('search', filters.search);
-    if (filters?.role && filters.role !== 'all') params.append('role', filters.role);
-    if (filters?.status && filters.status !== 'all') params.append('status', filters.status);
-    if (filters?.companyId && filters.companyId !== 'all') params.append('companyId', filters.companyId);
-    if (filters?.assignmentType && filters.assignmentType !== 'all') params.append('assignmentType', filters.assignmentType);
+    try {
+      const limit = Math.min(filters?.limit || 100, 100);
+      const page = filters?.page || 1;
+      const offset = (page - 1) * limit;
 
-    // Use the standard users endpoint since admin endpoints don't exist yet
-    const response = await cookieApiClient.get(`/users?${params.toString()}`);
-    return response.data || response;
+      const result = await apolloClient.query({
+        query: GET_USERS,
+        variables: {
+          companyId: filters?.companyId && filters.companyId !== 'all' ? filters.companyId : undefined,
+          role: filters?.role && filters.role !== 'all' ? filters.role : undefined,
+          isActive: filters?.status === 'active' ? true : filters?.status === 'inactive' ? false : undefined,
+          search: filters?.search || undefined,
+          limit,
+          offset
+        },
+        fetchPolicy: 'network-only'
+      });
+
+      const usersContainer = (result.data as any)?.users;
+      const rawUsers = Array.isArray(usersContainer?.users)
+        ? usersContainer.users
+        : [];
+      const totalCount = usersContainer?.totalCount || rawUsers.length;
+
+      const mappedUsers: User[] = rawUsers
+        .map((user: any): User => ({
+          id: user.id,
+          email: user.email || '',
+          username: user.username || undefined,
+          name: user.name || user.username || user.email || 'Unknown User',
+          role: toSafeRole(user.role),
+          avatar: user.avatar || undefined,
+          company: user.company?.name || undefined,
+          companyId: user.companyId || undefined,
+          permissions: [],
+          createdAt: toDate(user.createdAt),
+          phoneNumber: user.phoneNumber || undefined,
+          status: normalizeUserStatus(undefined, user.isActive),
+          assignedEstates: Array.isArray(user.estates) ? user.estates.map((e: any) => e.id) : undefined,
+          assignedEstateNames: Array.isArray(user.estates) ? user.estates.map((e: any) => e.name) : undefined,
+          assignedDivisions: Array.isArray(user.divisions) ? user.divisions.map((d: any) => d.id) : undefined,
+          assignedDivisionNames: Array.isArray(user.divisions) ? user.divisions.map((d: any) => d.name) : undefined,
+          assignedCompanies: Array.isArray(user.companies) ? user.companies.map((c: any) => c.id) : undefined,
+          assignedCompanyNames: Array.isArray(user.companies) ? user.companies.map((c: any) => c.name) : undefined,
+        }));
+
+      const totalPages = Math.max(1, Math.ceil(totalCount / limit));
+      return {
+        data: mappedUsers,
+        pagination: {
+          page,
+          limit,
+          total: totalCount,
+          pages: totalPages
+        }
+      };
+    } catch (error) {
+      console.error('Failed to get users via GraphQL:', error);
+      return {
+        data: [],
+        pagination: { page: filters?.page || 1, limit: Math.min(filters?.limit || 100, 100), total: 0, pages: 0 }
+      };
+    }
   }
 
   /**
@@ -520,10 +995,11 @@ export class SuperAdminAPI {
     uptime: string;
     lastCheck: Date;
   }> {
-    const response = await cookieApiClient.get('/admin/system-health');
+    const response = await cookieApiClient.get<any>('/admin/system-health');
+    const data = (response.data || response) as any;
     return {
-      ...response.data,
-      lastCheck: new Date(response.data.lastCheck)
+      ...data,
+      lastCheck: new Date(data.lastCheck)
     };
   }
 
@@ -547,8 +1023,9 @@ export class SuperAdminAPI {
     }>;
     dryRun: boolean;
   }> {
-    const response = await cookieApiClient.post('/admin/optimize-assignments', options || {});
-    return response.data;
+    type OptimizeResponse = { success: boolean; message: string; changes: Array<{ userId: string; userName: string; currentAssignments: number; suggestedAssignments: number; recommendations: string[] }>; dryRun: boolean };
+    const response = await cookieApiClient.post<OptimizeResponse>('/admin/optimize-assignments', options || {});
+    return (response.data || response) as OptimizeResponse;
   }
 
   /**
@@ -562,22 +1039,23 @@ export class SuperAdminAPI {
     activeUsers: { timestamp: Date; count: number }[];
     systemLoad: { timestamp: Date; cpu: number; memory: number }[];
   }> {
-    const response = await cookieApiClient.get(`/admin/performance-metrics?timeRange=${timeRange}`);
+    const response = await cookieApiClient.get<any>(`/admin/performance-metrics?timeRange=${timeRange}`);
+    const data = (response.data || response) as any;
     return {
-      ...response.data,
-      apiRequests: response.data.apiRequests.map((item: any) => ({
+      ...data,
+      apiRequests: data.apiRequests.map((item: any) => ({
         ...item,
         timestamp: new Date(item.timestamp)
       })),
-      errorRates: response.data.errorRates.map((item: any) => ({
+      errorRates: data.errorRates.map((item: any) => ({
         ...item,
         timestamp: new Date(item.timestamp)
       })),
-      activeUsers: response.data.activeUsers.map((item: any) => ({
+      activeUsers: data.activeUsers.map((item: any) => ({
         ...item,
         timestamp: new Date(item.timestamp)
       })),
-      systemLoad: response.data.systemLoad.map((item: any) => ({
+      systemLoad: data.systemLoad.map((item: any) => ({
         ...item,
         timestamp: new Date(item.timestamp)
       }))
@@ -605,8 +1083,9 @@ export class SuperAdminAPI {
       });
     }
 
-    const response = await cookieApiClient.post(`/admin/export/${type}?${params.toString()}`);
-    return response.data;
+    type ExportResponse = { downloadUrl: string; fileName: string };
+    const response = await cookieApiClient.post<ExportResponse>(`/admin/export/${type}?${params.toString()}`, {});
+    return (response.data || response) as ExportResponse;
   }
 
   /**
@@ -624,8 +1103,9 @@ export class SuperAdminAPI {
       duration: number;
     }>;
   }> {
-    const response = await cookieApiClient.post('/admin/maintenance', { tasks });
-    return response.data;
+    type MaintenanceResponse = { success: boolean; message: string; taskResults: Array<{ task: string; success: boolean; message: string; duration: number }> };
+    const response = await cookieApiClient.post<MaintenanceResponse>('/admin/maintenance', { tasks });
+    return (response.data || response) as MaintenanceResponse;
   }
 
   /**
@@ -671,13 +1151,14 @@ export class SuperAdminAPI {
       params.append('to', filters.dateRange.to.toISOString());
     }
 
-    const response = await cookieApiClient.get(`/admin/audit-log?${params.toString()}`);
+    const response = await cookieApiClient.get<any>(`/admin/audit-log?${params.toString()}`);
+    const result = (response.data || response) as any;
     return {
-      data: response.data.data.map((item: any) => ({
+      data: result.data.map((item: any) => ({
         ...item,
         timestamp: new Date(item.timestamp)
       })),
-      pagination: response.data.pagination
+      pagination: result.pagination
     };
   }
 }

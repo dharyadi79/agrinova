@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-	
+
 	"agrinovagraphql/server/internal/master/models"
 )
 
@@ -20,7 +20,7 @@ type MasterRepository interface {
 	UpdateCompany(ctx context.Context, company *models.Company) error
 	DeleteCompany(ctx context.Context, id string) error
 	CountCompanies(ctx context.Context, filters *models.MasterFilters) (int64, error)
-	
+
 	// Estate operations
 	CreateEstate(ctx context.Context, estate *models.Estate) error
 	GetEstateByID(ctx context.Context, id string) (*models.Estate, error)
@@ -29,7 +29,7 @@ type MasterRepository interface {
 	UpdateEstate(ctx context.Context, estate *models.Estate) error
 	DeleteEstate(ctx context.Context, id string) error
 	CountEstates(ctx context.Context, filters *models.MasterFilters) (int64, error)
-	
+
 	// Block operations
 	CreateBlock(ctx context.Context, block *models.Block) error
 	GetBlockByID(ctx context.Context, id string) (*models.Block, error)
@@ -38,7 +38,7 @@ type MasterRepository interface {
 	UpdateBlock(ctx context.Context, block *models.Block) error
 	DeleteBlock(ctx context.Context, id string) error
 	CountBlocks(ctx context.Context, filters *models.MasterFilters) (int64, error)
-	
+
 	// Division operations
 	CreateDivision(ctx context.Context, division *models.Division) error
 	GetDivisionByID(ctx context.Context, id string) (*models.Division, error)
@@ -47,7 +47,7 @@ type MasterRepository interface {
 	UpdateDivision(ctx context.Context, division *models.Division) error
 	DeleteDivision(ctx context.Context, id string) error
 	CountDivisions(ctx context.Context, filters *models.MasterFilters) (int64, error)
-	
+
 	// Assignment operations
 	CreateEstateAssignment(ctx context.Context, assignment *models.UserEstateAssignment) error
 	GetEstateAssignmentByID(ctx context.Context, id string) (*models.UserEstateAssignment, error)
@@ -55,28 +55,29 @@ type MasterRepository interface {
 	GetUserEstateAssignments(ctx context.Context, userID string) ([]*models.UserEstateAssignment, error)
 	UpdateEstateAssignment(ctx context.Context, assignment *models.UserEstateAssignment) error
 	DeleteEstateAssignment(ctx context.Context, id string) error
-	
+
 	CreateDivisionAssignment(ctx context.Context, assignment *models.UserDivisionAssignment) error
 	GetDivisionAssignmentByID(ctx context.Context, id string) (*models.UserDivisionAssignment, error)
 	GetDivisionAssignments(ctx context.Context, userID *string, divisionID *string) ([]*models.UserDivisionAssignment, error)
 	GetUserDivisionAssignments(ctx context.Context, userID string) ([]*models.UserDivisionAssignment, error)
 	UpdateDivisionAssignment(ctx context.Context, assignment *models.UserDivisionAssignment) error
 	DeleteDivisionAssignment(ctx context.Context, id string) error
-	
+
 	CreateCompanyAssignment(ctx context.Context, assignment *models.UserCompanyAssignment) error
 	GetCompanyAssignmentByID(ctx context.Context, id string) (*models.UserCompanyAssignment, error)
 	GetCompanyAssignments(ctx context.Context, userID *string, companyID *string) ([]*models.UserCompanyAssignment, error)
 	GetUserCompanyAssignments(ctx context.Context, userID string) ([]*models.UserCompanyAssignment, error)
 	UpdateCompanyAssignment(ctx context.Context, assignment *models.UserCompanyAssignment) error
 	DeleteCompanyAssignment(ctx context.Context, id string) error
-	
+
 	// Bulk operations
 	GetUserAssignments(ctx context.Context, userID string) (*models.UserAssignmentsResponse, error)
 	GetMasterDataStatistics(ctx context.Context, companyID *string) (*models.MasterDataStatistics, error)
-	
+
 	// Transaction support
 	WithTransaction(tx *gorm.DB) MasterRepository
 	BeginTransaction(ctx context.Context) (*gorm.DB, error)
+	GetDB() *gorm.DB
 }
 
 // masterRepository implements MasterRepository interface
@@ -87,6 +88,11 @@ type masterRepository struct {
 // NewMasterRepository creates a new master repository
 func NewMasterRepository(db *gorm.DB) MasterRepository {
 	return &masterRepository{db: db}
+}
+
+// GetDB returns the underlying GORM DB instance
+func (r *masterRepository) GetDB() *gorm.DB {
+	return r.db
 }
 
 // WithTransaction returns a new repository instance with transaction
@@ -108,7 +114,6 @@ func (r *masterRepository) CreateCompany(ctx context.Context, company *models.Co
 func (r *masterRepository) GetCompanyByID(ctx context.Context, id string) (*models.Company, error) {
 	var company models.Company
 	err := r.db.WithContext(ctx).
-		Preload("Users").
 		Preload("Estates").
 		Where("id = ?", id).
 		First(&company).Error
@@ -121,13 +126,12 @@ func (r *masterRepository) GetCompanyByID(ctx context.Context, id string) (*mode
 func (r *masterRepository) GetCompanies(ctx context.Context, filters *models.MasterFilters) ([]*models.Company, error) {
 	var companies []*models.Company
 	query := r.db.WithContext(ctx).
-		Preload("Users").
 		Preload("Estates")
-	
+
 	query = r.applyCompanyFilters(query, filters)
 	query = r.applyPagination(query, filters)
 	query = r.applyOrdering(query, filters, "companies")
-	
+
 	err := query.Find(&companies).Error
 	return companies, err
 }
@@ -173,11 +177,11 @@ func (r *masterRepository) GetEstates(ctx context.Context, filters *models.Maste
 	query := r.db.WithContext(ctx).
 		Preload("Company").
 		Preload("Divisions")
-	
+
 	query = r.applyEstateFilters(query, filters)
 	query = r.applyPagination(query, filters)
 	query = r.applyOrdering(query, filters, "estates")
-	
+
 	err := query.Find(&estates).Error
 	return estates, err
 }
@@ -235,11 +239,11 @@ func (r *masterRepository) GetBlocks(ctx context.Context, filters *models.Master
 		Preload("Division").
 		Preload("Division.Estate").
 		Preload("Division.Estate.Company")
-	
+
 	query = r.applyBlockFilters(query, filters)
 	query = r.applyPagination(query, filters)
 	query = r.applyOrdering(query, filters, "blocks")
-	
+
 	err := query.Find(&blocks).Error
 	return blocks, err
 }
@@ -298,11 +302,11 @@ func (r *masterRepository) GetDivisions(ctx context.Context, filters *models.Mas
 		Preload("Estate").
 		Preload("Estate.Company").
 		Preload("Blocks")
-	
+
 	query = r.applyDivisionFilters(query, filters)
 	query = r.applyPagination(query, filters)
 	query = r.applyOrdering(query, filters, "divisions")
-	
+
 	err := query.Find(&divisions).Error
 	return divisions, err
 }
@@ -361,14 +365,14 @@ func (r *masterRepository) GetEstateAssignments(ctx context.Context, userID *str
 		Preload("User").
 		Preload("Estate").
 		Preload("Estate.Company")
-	
+
 	if userID != nil {
 		query = query.Where("user_id = ?", *userID)
 	}
 	if estateID != nil {
 		query = query.Where("estate_id = ?", *estateID)
 	}
-	
+
 	err := query.Find(&assignments).Error
 	return assignments, err
 }
@@ -414,14 +418,14 @@ func (r *masterRepository) GetDivisionAssignments(ctx context.Context, userID *s
 		Preload("Division").
 		Preload("Division.Estate").
 		Preload("Division.Estate.Company")
-	
+
 	if userID != nil {
 		query = query.Where("user_id = ?", *userID)
 	}
 	if divisionID != nil {
 		query = query.Where("division_id = ?", *divisionID)
 	}
-	
+
 	err := query.Find(&assignments).Error
 	return assignments, err
 }
@@ -448,7 +452,6 @@ func (r *masterRepository) CreateCompanyAssignment(ctx context.Context, assignme
 func (r *masterRepository) GetCompanyAssignmentByID(ctx context.Context, id string) (*models.UserCompanyAssignment, error) {
 	var assignment models.UserCompanyAssignment
 	err := r.db.WithContext(ctx).
-		Preload("User").
 		Preload("Company").
 		Where("id = ?", id).
 		First(&assignment).Error
@@ -461,16 +464,15 @@ func (r *masterRepository) GetCompanyAssignmentByID(ctx context.Context, id stri
 func (r *masterRepository) GetCompanyAssignments(ctx context.Context, userID *string, companyID *string) ([]*models.UserCompanyAssignment, error) {
 	var assignments []*models.UserCompanyAssignment
 	query := r.db.WithContext(ctx).
-		Preload("User").
 		Preload("Company")
-	
+
 	if userID != nil {
 		query = query.Where("user_id = ?", *userID)
 	}
 	if companyID != nil {
 		query = query.Where("company_id = ?", *companyID)
 	}
-	
+
 	err := query.Find(&assignments).Error
 	return assignments, err
 }
@@ -492,53 +494,53 @@ func (r *masterRepository) DeleteCompanyAssignment(ctx context.Context, id strin
 
 func (r *masterRepository) GetUserAssignments(ctx context.Context, userID string) (*models.UserAssignmentsResponse, error) {
 	var response models.UserAssignmentsResponse
-	
+
 	// Get estate assignments
 	estateAssignments, err := r.GetUserEstateAssignments(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get estate assignments: %w", err)
 	}
-	
+
 	// Extract estates
 	for _, assignment := range estateAssignments {
 		if assignment.IsActive && assignment.Estate != nil && assignment.Estate.ID != "" {
 			response.Estates = append(response.Estates, *assignment.Estate)
 		}
 	}
-	
+
 	// Get division assignments
 	divisionAssignments, err := r.GetUserDivisionAssignments(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get division assignments: %w", err)
 	}
-	
+
 	// Extract divisions
 	for _, assignment := range divisionAssignments {
 		if assignment.IsActive && assignment.Division != nil && assignment.Division.ID != "" {
 			response.Divisions = append(response.Divisions, *assignment.Division)
 		}
 	}
-	
+
 	// Get company assignments
 	companyAssignments, err := r.GetUserCompanyAssignments(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get company assignments: %w", err)
 	}
-	
+
 	// Extract companies
 	for _, assignment := range companyAssignments {
 		if assignment.IsActive && assignment.Company != nil && assignment.Company.ID != "" {
 			response.Companies = append(response.Companies, *assignment.Company)
 		}
 	}
-	
+
 	return &response, nil
 }
 
 func (r *masterRepository) GetMasterDataStatistics(ctx context.Context, companyID *string) (*models.MasterDataStatistics, error) {
 	var stats models.MasterDataStatistics
 	var err error
-	
+
 	// Count companies
 	query := r.db.WithContext(ctx).Model(&models.Company{})
 	if companyID != nil {
@@ -547,7 +549,7 @@ func (r *masterRepository) GetMasterDataStatistics(ctx context.Context, companyI
 	if err = query.Count(&stats.TotalCompanies).Error; err != nil {
 		return nil, err
 	}
-	
+
 	// Count active companies
 	query = r.db.WithContext(ctx).Model(&models.Company{}).Where("status = ?", models.CompanyActive)
 	if companyID != nil {
@@ -556,7 +558,7 @@ func (r *masterRepository) GetMasterDataStatistics(ctx context.Context, companyI
 	if err = query.Count(&stats.ActiveCompanies).Error; err != nil {
 		return nil, err
 	}
-	
+
 	// Count estates
 	query = r.db.WithContext(ctx).Model(&models.Estate{})
 	if companyID != nil {
@@ -565,7 +567,7 @@ func (r *masterRepository) GetMasterDataStatistics(ctx context.Context, companyI
 	if err = query.Count(&stats.TotalEstates).Error; err != nil {
 		return nil, err
 	}
-	
+
 	// Count blocks
 	query = r.db.WithContext(ctx).Model(&models.Block{})
 	if companyID != nil {
@@ -576,7 +578,7 @@ func (r *masterRepository) GetMasterDataStatistics(ctx context.Context, companyI
 	if err = query.Count(&stats.TotalBlocks).Error; err != nil {
 		return nil, err
 	}
-	
+
 	// Count divisions
 	query = r.db.WithContext(ctx).Model(&models.Division{})
 	if companyID != nil {
@@ -586,7 +588,7 @@ func (r *masterRepository) GetMasterDataStatistics(ctx context.Context, companyI
 	if err = query.Count(&stats.TotalDivisions).Error; err != nil {
 		return nil, err
 	}
-	
+
 	// Count assignments
 	if err = r.db.WithContext(ctx).Model(&models.UserEstateAssignment{}).Count(&stats.TotalEstateAssignments).Error; err != nil {
 		return nil, err
@@ -597,7 +599,7 @@ func (r *masterRepository) GetMasterDataStatistics(ctx context.Context, companyI
 	if err = r.db.WithContext(ctx).Model(&models.UserCompanyAssignment{}).Count(&stats.TotalCompanyAssignments).Error; err != nil {
 		return nil, err
 	}
-	
+
 	stats.LastUpdated = time.Now()
 	return &stats, nil
 }
@@ -608,12 +610,17 @@ func (r *masterRepository) applyCompanyFilters(query *gorm.DB, filters *models.M
 	if filters == nil {
 		return query
 	}
-	
+
+	if filters.IsActive != nil {
+		query = query.Where("is_active = ?", *filters.IsActive)
+	}
+
 	if filters.Search != nil && *filters.Search != "" {
 		searchTerm := "%" + strings.ToLower(*filters.Search) + "%"
-		query = query.Where("LOWER(nama) LIKE ? OR LOWER(alamat) LIKE ?", searchTerm, searchTerm)
+		query = query.Where("LOWER(name) LIKE ? OR LOWER(address) LIKE ? OR LOWER(description) LIKE ?",
+			searchTerm, searchTerm, searchTerm)
 	}
-	
+
 	return query
 }
 
@@ -621,16 +628,16 @@ func (r *masterRepository) applyEstateFilters(query *gorm.DB, filters *models.Ma
 	if filters == nil {
 		return query
 	}
-	
+
 	if filters.CompanyID != nil {
 		query = query.Where("company_id = ?", *filters.CompanyID)
 	}
-	
+
 	if filters.Search != nil && *filters.Search != "" {
 		searchTerm := "%" + strings.ToLower(*filters.Search) + "%"
-		query = query.Where("LOWER(nama) LIKE ? OR LOWER(lokasi) LIKE ?", searchTerm, searchTerm)
+		query = query.Where("LOWER(name) LIKE ? OR LOWER(code) LIKE ? OR LOWER(location) LIKE ?", searchTerm, searchTerm, searchTerm)
 	}
-	
+
 	return query
 }
 
@@ -638,28 +645,28 @@ func (r *masterRepository) applyBlockFilters(query *gorm.DB, filters *models.Mas
 	if filters == nil {
 		return query
 	}
-	
+
 	if filters.DivisionID != nil {
 		query = query.Where("division_id = ?", *filters.DivisionID)
 	}
-	
+
 	if filters.EstateID != nil {
 		query = query.Joins("JOIN divisions ON blocks.division_id = divisions.id").
 			Where("divisions.estate_id = ?", *filters.EstateID)
 	}
-	
+
 	if filters.CompanyID != nil {
 		query = query.Joins("JOIN divisions ON blocks.division_id = divisions.id").
 			Joins("JOIN estates ON divisions.estate_id = estates.id").
 			Where("estates.company_id = ?", *filters.CompanyID)
 	}
-	
+
 	if filters.Search != nil && *filters.Search != "" {
 		searchTerm := "%" + strings.ToLower(*filters.Search) + "%"
-		query = query.Where("LOWER(nama) LIKE ? OR LOWER(kode_blok) LIKE ? OR LOWER(jenis_tanaman) LIKE ?", 
+		query = query.Where("LOWER(name) LIKE ? OR LOWER(block_code) LIKE ? OR LOWER(crop_type) LIKE ?",
 			searchTerm, searchTerm, searchTerm)
 	}
-	
+
 	return query
 }
 
@@ -667,21 +674,21 @@ func (r *masterRepository) applyDivisionFilters(query *gorm.DB, filters *models.
 	if filters == nil {
 		return query
 	}
-	
+
 	if filters.EstateID != nil {
 		query = query.Where("estate_id = ?", *filters.EstateID)
 	}
-	
+
 	if filters.CompanyID != nil {
 		query = query.Joins("JOIN estates ON divisions.estate_id = estates.id").
 			Where("estates.company_id = ?", *filters.CompanyID)
 	}
-	
+
 	if filters.Search != nil && *filters.Search != "" {
 		searchTerm := "%" + strings.ToLower(*filters.Search) + "%"
-		query = query.Where("LOWER(nama) LIKE ? OR LOWER(kode) LIKE ?", searchTerm, searchTerm)
+		query = query.Where("LOWER(name) LIKE ? OR LOWER(code) LIKE ?", searchTerm, searchTerm)
 	}
-	
+
 	return query
 }
 
@@ -689,17 +696,17 @@ func (r *masterRepository) applyPagination(query *gorm.DB, filters *models.Maste
 	if filters == nil {
 		return query.Limit(models.DefaultLimit)
 	}
-	
+
 	limit := models.DefaultLimit
 	if filters.Limit != nil && *filters.Limit > 0 && *filters.Limit <= models.MaxLimit {
 		limit = *filters.Limit
 	}
-	
+
 	offset := 0
 	if filters.Offset != nil && *filters.Offset > 0 {
 		offset = *filters.Offset
 	}
-	
+
 	return query.Limit(limit).Offset(offset)
 }
 
@@ -707,16 +714,16 @@ func (r *masterRepository) applyOrdering(query *gorm.DB, filters *models.MasterF
 	if filters == nil {
 		return query.Order(fmt.Sprintf("%s.%s %s", table, models.DefaultOrderBy, models.DefaultOrderDir))
 	}
-	
+
 	orderBy := models.DefaultOrderBy
 	if filters.OrderBy != nil && *filters.OrderBy != "" {
 		orderBy = *filters.OrderBy
 	}
-	
+
 	orderDir := models.DefaultOrderDir
 	if filters.OrderDir != nil && (*filters.OrderDir == "ASC" || *filters.OrderDir == "DESC") {
 		orderDir = *filters.OrderDir
 	}
-	
+
 	return query.Order(fmt.Sprintf("%s.%s %s", table, orderBy, orderDir))
 }

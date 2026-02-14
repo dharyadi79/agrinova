@@ -1,4 +1,4 @@
-import { gql } from '@apollo/client';
+import { gql } from 'graphql-tag';
 
 // Get pending approvals query
 export const GET_PENDING_APPROVALS = gql`
@@ -14,13 +14,13 @@ export const GET_PENDING_APPROVALS = gql`
         submittedBy {
           id
           username
-          nama
+          name
           role
         }
         assignedTo {
           id
           username
-          nama
+          name
           role
         }
         metadata
@@ -36,17 +36,17 @@ export const GET_PENDING_APPROVALS = gql`
         updatedAt
         company {
           id
-          nama
+          name
         }
         estate {
           id
-          nama
+          name
           lokasi
         }
         division {
           id
-          nama
-          kode
+          name
+          code
         }
       }
       pagination {
@@ -113,14 +113,14 @@ export const GET_APPROVAL_DETAILS = gql`
       submittedBy {
         id
         username
-        nama
+        name
         role
         email
       }
       assignedTo {
         id
         username
-        nama
+        name
         role
         email
       }
@@ -135,7 +135,7 @@ export const GET_APPROVAL_DETAILS = gql`
         uploadedBy {
           id
           username
-          nama
+          name
         }
       }
       history {
@@ -146,7 +146,7 @@ export const GET_APPROVAL_DETAILS = gql`
         performedBy {
           id
           username
-          nama
+          name
           role
         }
         performedAt
@@ -157,7 +157,7 @@ export const GET_APPROVAL_DETAILS = gql`
         createdBy {
           id
           username
-          nama
+          name
         }
         createdAt
         isInternal
@@ -168,17 +168,17 @@ export const GET_APPROVAL_DETAILS = gql`
       updatedAt
       company {
         id
-        nama
+        name
       }
       estate {
         id
-        nama
+        name
         lokasi
       }
       division {
         id
-        nama
-        kode
+        name
+        code
       }
     }
   }
@@ -194,13 +194,13 @@ export const PROCESS_APPROVAL = gql`
       processedBy {
         id
         username
-        nama
+        name
       }
       comment
       nextApprover {
         id
         username
-        nama
+        name
         role
       }
     }
@@ -243,12 +243,12 @@ export const CREATE_APPROVAL_REQUEST = gql`
       submittedBy {
         id
         username
-        nama
+        name
       }
       assignedTo {
         id
         username
-        nama
+        name
         role
       }
       deadline
@@ -270,23 +270,23 @@ export const GET_APPROVAL_HISTORY = gql`
         submittedBy {
           id
           username
-          nama
+          name
         }
         processedBy {
           id
           username
-          nama
+          name
         }
         submittedAt
         processedAt
         processingTime
         company {
           id
-          nama
+          name
         }
         estate {
           id
-          nama
+          name
         }
       }
       pagination {
@@ -308,7 +308,7 @@ export const ADD_APPROVAL_COMMENT = gql`
       createdBy {
         id
         username
-        nama
+        name
       }
       createdAt
       isInternal
@@ -324,13 +324,13 @@ export const DELEGATE_APPROVAL = gql`
       assignedTo {
         id
         username
-        nama
+        name
         role
       }
       delegatedBy {
         id
         username
-        nama
+        name
       }
       delegationReason
       delegatedAt
@@ -347,13 +347,13 @@ export const ESCALATE_APPROVAL = gql`
       assignedTo {
         id
         username
-        nama
+        name
         role
       }
       escalatedBy {
         id
         username
-        nama
+        name
       }
       escalationReason
       escalatedAt
@@ -427,7 +427,7 @@ export const APPROVAL_UPDATES_SUBSCRIPTION = gql`
       assignedTo {
         id
         username
-        nama
+        name
       }
       updatedAt
       changeType
@@ -522,14 +522,14 @@ export interface Approval {
   submittedBy: {
     id: string;
     username: string;
-    nama: string;
+    name: string;
     role: string;
     email?: string;
   };
   assignedTo: {
     id: string;
     username: string;
-    nama: string;
+    name: string;
     role: string;
     email?: string;
   };
@@ -544,7 +544,7 @@ export interface Approval {
     uploadedBy?: {
       id: string;
       username: string;
-      nama: string;
+      name: string;
     };
   }>;
   history?: Array<{
@@ -555,7 +555,7 @@ export interface Approval {
     performedBy: {
       id: string;
       username: string;
-      nama: string;
+      name: string;
       role: string;
     };
     performedAt: string;
@@ -566,7 +566,7 @@ export interface Approval {
     createdBy: {
       id: string;
       username: string;
-      nama: string;
+      name: string;
     };
     createdAt: string;
     isInternal: boolean;
@@ -577,16 +577,16 @@ export interface Approval {
   updatedAt: string;
   company?: {
     id: string;
-    nama: string;
+    name: string;
   };
   estate?: {
     id: string;
-    nama: string;
+    name: string;
     lokasi: string;
   };
   division?: {
     id: string;
-    nama: string;
-    kode: string;
+    name: string;
+    code: string;
   };
 }

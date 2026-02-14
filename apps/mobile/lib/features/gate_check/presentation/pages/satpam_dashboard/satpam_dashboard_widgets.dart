@@ -5,7 +5,6 @@ import '../../../../auth/presentation/blocs/auth_bloc.dart';
 import '../../../data/models/gate_check_models.dart';
 import '../../widgets/guest_registration_form.dart';
 import '../../widgets/gate_stat_card_widget.dart';
-import '../gate_check_screen.dart';
 import 'satpam_dashboard_constants.dart';
 
 /// Reusable UI components for Satpam Dashboard
@@ -22,7 +21,7 @@ class SatpamDashboardWidgets {
         IconButton(
           icon: const Icon(Icons.sync),
           onPressed: onSyncPressed,
-          tooltip: 'Status Sinkronisasi',
+          tooltip: 'Status Sync',
         ),
         if (pendingCount > 0)
           Positioned(
@@ -225,7 +224,7 @@ class SatpamDashboardWidgets {
           const SizedBox(width: SatpamDashboardConstants.smallPadding),
           Expanded(
             child: Text(
-              'Mode Offline - Data akan disinkronkan saat terhubung',
+              'Mode Offline - Data akan di-sync saat terhubung',
               style: TextStyle(
                 color: Colors.orange[100],
                 fontSize: 12,
@@ -486,15 +485,17 @@ class SatpamDashboardWidgets {
   /// Build registration tab with form and intent selection
   static Widget buildRegistrationTab({
     required Function(String) onVehiclePlateChanged,
-    Function(GateCheckFormData)? onFormDataChanged, // NEW: Complete form data callback
-    required VoidCallback onCameraPressed,
+    Function(GateCheckFormData)? onFormDataChanged, // Complete form data callback
+    required Function(String) onCameraPressed,
     required VoidCallback onQRGeneratePressed,
     required bool isLoading,
-    bool isLoadingAction = false, // NEW: Loading state for QR generation
+    bool isLoadingAction = false, // Loading state for QR generation
     required String? errorMessage,
     required GateCheckFormData initialData,
-    required String generationIntent, // NEW: Current intent
-    required Function(String) onIntentChanged, // NEW: Intent change callback
+    required String generationIntent, // Current intent
+    required Function(String) onIntentChanged, // Intent change callback
+    bool isRegistered = false, // Apakah form sudah ter-register (mode cetak ulang)
+    VoidCallback? onRegisterNewPressed, // Callback untuk tombol "Daftar Tamu Baru"
   }) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(SatpamDashboardConstants.largePadding),
@@ -550,22 +551,19 @@ class SatpamDashboardWidgets {
           // Guest Registration Form
           GuestRegistrationForm(
             onVehiclePlateChanged: onVehiclePlateChanged,
-            onFormDataChanged: onFormDataChanged, // NEW: Pass complete form data callback
+            onFormDataChanged: onFormDataChanged,
             onCameraPressed: onCameraPressed,
             onQRGeneratePressed: onQRGeneratePressed,
             isLoading: isLoading,
-            isLoadingAction: isLoadingAction, // NEW: Loading state for QR generation
+            isLoadingAction: isLoadingAction,
             errorMessage: errorMessage,
             initialData: initialData,
+            isRegistered: isRegistered,
+            onRegisterNewPressed: onRegisterNewPressed,
           ),
         ],
       ),
     );
-  }
-
-  /// Build validation tab with gate check screen
-  static Widget buildValidationTab() {
-    return const GateCheckScreen();
   }
 
   /// Build history tab with filters and list
@@ -720,52 +718,122 @@ class SatpamDashboardWidgets {
     );
   }
 
-  /// Build bottom navigation bar
+  /// Build bottom navigation bar with dark theme to match GenZ dashboard
   static Widget buildBottomNavigation({
     required int currentIndex,
     required Function(int) onTap,
   }) {
-    return BottomNavigationBar(
-      type: BottomNavigationBarType.fixed,
-      currentIndex: currentIndex,
-      selectedItemColor: Colors.indigo[600],
-      unselectedItemColor: Colors.grey[600],
-      items: const [
-        BottomNavigationBarItem(
-          icon: Icon(Icons.dashboard),
-          label: 'Dashboard',
+    // GenZ theme colors
+    const Color darkBg = Color(0xFF1a1a2e);
+    const Color neonPurple = Color(0xFF8B5CF6);
+    const Color unselectedColor = Color(0xFF6B7280);
+    
+    return Container(
+      decoration: BoxDecoration(
+        color: darkBg,
+        boxShadow: [
+          BoxShadow(
+            color: neonPurple.withOpacity(0.15),
+            blurRadius: 20,
+            spreadRadius: -5,
+            offset: const Offset(0, -5),
+          ),
+        ],
+        border: Border(
+          top: BorderSide(
+            color: Colors.white.withOpacity(0.08),
+            width: 1,
+          ),
         ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.person_add),
-          label: 'Daftar',
+      ),
+      child: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
+        currentIndex: currentIndex,
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        selectedItemColor: neonPurple,
+        unselectedItemColor: unselectedColor,
+        selectedLabelStyle: const TextStyle(
+          fontWeight: FontWeight.w600,
+          fontSize: 12,
         ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.qr_code_scanner),
-          label: 'Validasi',
+        unselectedLabelStyle: const TextStyle(
+          fontWeight: FontWeight.w400,
+          fontSize: 11,
         ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.history),
-          label: 'Riwayat',
-        ),
-      ],
-      onTap: onTap,
+        items: [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.dashboard_outlined, color: currentIndex == 0 ? neonPurple : unselectedColor),
+            activeIcon: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: neonPurple.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(Icons.dashboard_rounded, color: neonPurple),
+            ),
+            label: 'Dashboard',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.person_add_outlined, color: currentIndex == 1 ? neonPurple : unselectedColor),
+            activeIcon: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: neonPurple.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(Icons.person_add_rounded, color: neonPurple),
+            ),
+            label: 'Daftar',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.qr_code_scanner_outlined, color: currentIndex == 2 ? neonPurple : unselectedColor),
+            activeIcon: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: neonPurple.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(Icons.qr_code_scanner_rounded, color: neonPurple),
+            ),
+            label: 'Validasi',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.history_outlined, color: currentIndex == 3 ? neonPurple : unselectedColor),
+            activeIcon: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: neonPurple.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(Icons.history_rounded, color: neonPurple),
+            ),
+            label: 'Riwayat',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.sync_outlined, color: currentIndex == 4 ? neonPurple : unselectedColor),
+            activeIcon: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: neonPurple.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(Icons.sync_rounded, color: neonPurple),
+            ),
+            label: 'Sync',
+          ),
+        ],
+        onTap: onTap,
+      ),
     );
   }
 
-  /// Build floating action button
+  /// Build floating action button - REMOVED as per design update
   static Widget buildFloatingActionButton({
     required int currentTabIndex,
     required VoidCallback onPressed,
   }) {
-    if (currentTabIndex == SatpamDashboardConstants.dashboardTabIndex) {
-      return FloatingActionButton.extended(
-        onPressed: onPressed,
-        icon: const Icon(Icons.add),
-        label: const Text('Daftar Tamu'),
-        backgroundColor: Colors.indigo[600],
-        foregroundColor: Colors.white,
-      );
-    }
+    // Floating action button removed - registration moved to tab
     return const SizedBox.shrink();
   }
 

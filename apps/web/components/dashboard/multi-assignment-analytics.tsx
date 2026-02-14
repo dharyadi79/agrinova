@@ -101,6 +101,7 @@ export interface MultiAssignmentData {
     title: string;
     description: string;
     affectedUsers: number;
+    affectedUserNames?: string[];
     recommendations: string[];
   }[];
 }
@@ -112,6 +113,18 @@ interface MultiAssignmentAnalyticsProps {
   onOptimizationRequest?: () => void;
   className?: string;
 }
+
+const ROLE_PRIORITY_RULES: Array<{ role: UserRole; rule: string }> = [
+  { role: 'SUPER_ADMIN', rule: 'Tidak boleh memiliki assignment' },
+  { role: 'COMPANY_ADMIN', rule: 'Wajib memiliki minimal 1 company scope' },
+  { role: 'AREA_MANAGER', rule: 'Wajib minimal 1 company, boleh lebih dari 1 company' },
+  { role: 'MANAGER', rule: 'Wajib tepat 1 company, wajib minimal 1 estate, boleh multi-estate' },
+  { role: 'ASISTEN', rule: 'Wajib memiliki company, estate, dan minimal 1 divisi' },
+  { role: 'MANDOR', rule: 'Wajib memiliki company, estate, dan minimal 1 divisi' },
+  { role: 'SATPAM', rule: 'Wajib memiliki company scope' },
+  { role: 'TIMBANGAN', rule: 'Wajib memiliki company scope' },
+  { role: 'GRADING', rule: 'Wajib memiliki company scope' }
+];
 
 export function MultiAssignmentAnalytics({
   data,
@@ -173,13 +186,15 @@ export function MultiAssignmentAnalytics({
 
   const getRoleIcon = (role: UserRole) => {
     switch (role) {
-      case 'super_admin': return Crown;
-      case 'company_admin': return Building;
-      case 'area_manager': return Globe;
-      case 'manager': return MapPin;
-      case 'asisten': return UserCheck;
-      case 'mandor': return Users;
-      case 'satpam': return Users;
+      case 'SUPER_ADMIN': return Crown;
+      case 'COMPANY_ADMIN': return Building;
+      case 'AREA_MANAGER': return Globe;
+      case 'MANAGER': return MapPin;
+      case 'ASISTEN': return UserCheck;
+      case 'MANDOR': return Users;
+      case 'SATPAM': return Users;
+      case 'TIMBANGAN': return Users;
+      case 'GRADING': return Users;
     }
   };
 
@@ -188,24 +203,24 @@ export function MultiAssignmentAnalytics({
       {/* Header */}
       <div className="flex justify-between items-center">
         <div>
-          <h2 className="text-2xl font-bold text-gray-900">Multi-Assignment Analytics</h2>
+          <h2 className="text-2xl font-bold text-gray-900">Analitik Multi-Penugasan</h2>
           <p className="text-gray-600">
-            Analyze user assignments, efficiency, and optimization opportunities
+            Analisis penugasan pengguna, efisiensi, dan peluang optimasi
           </p>
         </div>
         
         <div className="flex items-center space-x-3">
           <Button variant="outline" size="sm" onClick={onOptimizationRequest}>
             <Zap className="h-4 w-4 mr-1" />
-            Auto-Optimize
+            Optimasi Otomatis
           </Button>
           <Button variant="outline" size="sm">
             <Download className="h-4 w-4 mr-1" />
-            Export Report
+            Ekspor Laporan
           </Button>
           <Button variant="outline" size="sm">
             <RefreshCw className="h-4 w-4 mr-1" />
-            Refresh
+            Segarkan
           </Button>
         </div>
       </div>
@@ -219,7 +234,7 @@ export function MultiAssignmentAnalytics({
         >
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Multi-Assigned Users</CardTitle>
+              <CardTitle className="text-sm font-medium">Pengguna Multi-Penugasan</CardTitle>
               <Users className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
@@ -233,7 +248,7 @@ export function MultiAssignmentAnalytics({
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
-                {data.summary.orphanedUsers} orphaned users
+                {data.summary.orphanedUsers} pengguna tanpa penugasan
               </p>
             </CardContent>
           </Card>
@@ -246,7 +261,7 @@ export function MultiAssignmentAnalytics({
         >
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">System Efficiency</CardTitle>
+              <CardTitle className="text-sm font-medium">Efisiensi Sistem</CardTitle>
               <TrendingUp className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
@@ -260,8 +275,8 @@ export function MultiAssignmentAnalytics({
                 </div>
               </div>
               <Badge className={getEfficiencyColor(data.summary.efficiencyScore)} variant="secondary">
-                {data.summary.efficiencyScore >= 80 ? 'Excellent' :
-                 data.summary.efficiencyScore >= 60 ? 'Good' : 'Needs Improvement'}
+                {data.summary.efficiencyScore >= 80 ? 'Sangat Baik' :
+                 data.summary.efficiencyScore >= 60 ? 'Baik' : 'Perlu Perbaikan'}
               </Badge>
             </CardContent>
           </Card>
@@ -274,7 +289,7 @@ export function MultiAssignmentAnalytics({
         >
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Coverage Score</CardTitle>
+              <CardTitle className="text-sm font-medium">Skor Cakupan</CardTitle>
               <Target className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
@@ -288,7 +303,7 @@ export function MultiAssignmentAnalytics({
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
-                Resource coverage across system
+                Cakupan sumber daya di seluruh sistem
               </p>
             </CardContent>
           </Card>
@@ -301,13 +316,13 @@ export function MultiAssignmentAnalytics({
         >
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Multi-Company AMs</CardTitle>
+              <CardTitle className="text-sm font-medium">AM Multi-Perusahaan</CardTitle>
               <Globe className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">{data.summary.multiCompanyAreaManagers}</div>
               <p className="text-xs text-muted-foreground">
-                Cross-company area managers
+                Manajer area lintas perusahaan
               </p>
             </CardContent>
           </Card>
@@ -320,13 +335,23 @@ export function MultiAssignmentAnalytics({
           <CardHeader>
             <CardTitle className="flex items-center space-x-2 text-orange-800">
               <AlertTriangle className="h-5 w-5" />
-              <span>Assignment Hotspots ({data.hotspots.length})</span>
+              <span>Area Perhatian Penugasan ({data.hotspots.length})</span>
             </CardTitle>
             <CardDescription className="text-orange-700">
-              Areas requiring immediate attention for optimal assignment distribution
+              Area yang memerlukan perhatian segera untuk distribusi penugasan dan validasi scope role
             </CardDescription>
           </CardHeader>
           <CardContent>
+            <div className="mb-4 rounded-md border border-orange-200 bg-orange-100/60 px-3 py-2 text-xs text-orange-900">
+              <p className="mb-2 font-semibold">Aturan prioritas per role:</p>
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                {ROLE_PRIORITY_RULES.map((item) => (
+                  <div key={item.role} className="rounded border border-orange-200 bg-white/70 px-2 py-1">
+                    <strong>{USER_ROLE_LABELS[item.role]}</strong>: {item.rule}
+                  </div>
+                ))}
+              </div>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {data.hotspots.slice(0, 4).map((hotspot, index) => {
                 const HotspotIcon = getHotspotIcon(hotspot.type);
@@ -345,8 +370,14 @@ export function MultiAssignmentAnalytics({
                     </div>
                     <p className="text-xs text-gray-700 mb-2">{hotspot.description}</p>
                     <div className="text-xs text-gray-600">
-                      {hotspot.affectedUsers} users affected
+                      {hotspot.affectedUsers} pengguna terdampak
                     </div>
+                    {hotspot.affectedUserNames && hotspot.affectedUserNames.length > 0 && (
+                      <div className="mt-1 text-xs text-gray-700">
+                        Username: {hotspot.affectedUserNames.slice(0, 6).join(', ')}
+                        {hotspot.affectedUserNames.length > 6 && ` +${hotspot.affectedUserNames.length - 6} lainnya`}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -354,7 +385,7 @@ export function MultiAssignmentAnalytics({
             {data.hotspots.length > 4 && (
               <div className="mt-4 text-center">
                 <Button variant="outline" size="sm">
-                  View All Hotspots ({data.hotspots.length})
+                  Lihat Semua Area Perhatian ({data.hotspots.length})
                 </Button>
               </div>
             )}
@@ -364,10 +395,10 @@ export function MultiAssignmentAnalytics({
 
       <Tabs value={selectedTab} onValueChange={setSelectedTab} className="space-y-6">
         <TabsList className="grid w-full grid-cols-4">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="roles">By Roles</TabsTrigger>
-          <TabsTrigger value="companies">By Companies</TabsTrigger>
-          <TabsTrigger value="matrix">Assignment Matrix</TabsTrigger>
+          <TabsTrigger value="overview">Ikhtisar</TabsTrigger>
+          <TabsTrigger value="roles">Per Peran</TabsTrigger>
+          <TabsTrigger value="companies">Per Perusahaan</TabsTrigger>
+          <TabsTrigger value="matrix">Matriks Penugasan</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6">
@@ -376,10 +407,10 @@ export function MultiAssignmentAnalytics({
             <CardHeader>
               <CardTitle className="flex items-center space-x-2">
                 <PieChart className="h-5 w-5" />
-                <span>Multi-Assignment Distribution by Role</span>
+                <span>Distribusi Multi-Penugasan per Peran</span>
               </CardTitle>
               <CardDescription>
-                Breakdown of multi-assigned users across different roles
+                Rincian pengguna multi-penugasan di berbagai peran
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -406,7 +437,7 @@ export function MultiAssignmentAnalytics({
                           <div className="flex items-center space-x-2">
                             <Badge variant="outline">{role.multiAssigned}/{role.total}</Badge>
                             <Badge className={getEfficiencyColor(role.efficiency)} variant="secondary">
-                              {role.efficiency}% efficiency
+                              {role.efficiency}% efisiensi
                             </Badge>
                           </div>
                         </div>
@@ -419,9 +450,9 @@ export function MultiAssignmentAnalytics({
                         </div>
                         
                         <div className="flex justify-between text-xs text-gray-600 mt-1">
-                          <span>{multiAssignmentRatio.toFixed(1)}% multi-assigned</span>
-                          <span>Avg: {role.averageAssignments.toFixed(1)} assignments</span>
-                          <span>Max: {role.maxAssignments}</span>
+                          <span>{multiAssignmentRatio.toFixed(1)}% multi-penugasan</span>
+                          <span>Rata-rata: {role.averageAssignments.toFixed(1)} penugasan</span>
+                          <span>Maks: {role.maxAssignments}</span>
                         </div>
                       </div>
                     </motion.div>
@@ -434,13 +465,13 @@ export function MultiAssignmentAnalytics({
 
         <TabsContent value="roles" className="space-y-6">
           <div className="flex items-center justify-between">
-            <h3 className="text-lg font-semibold">Role-Based Analysis</h3>
+            <h3 className="text-lg font-semibold">Analisis Berbasis Peran</h3>
             <select
               value={selectedRole}
               onChange={(e) => setSelectedRole(e.target.value as UserRole | 'all')}
               className="border border-gray-300 rounded-md px-3 py-1 text-sm"
             >
-              <option value="all">All Roles</option>
+              <option value="all">Semua Peran</option>
               {data.roleBreakdown.map(role => (
                 <option key={role.role} value={role.role}>
                   {USER_ROLE_LABELS[role.role]}
@@ -473,25 +504,25 @@ export function MultiAssignmentAnalytics({
                         <div className="grid grid-cols-2 gap-4">
                           <div className="text-center">
                             <div className="text-2xl font-bold text-blue-600">{role.total}</div>
-                            <div className="text-xs text-gray-600">Total Users</div>
+                            <div className="text-xs text-gray-600">Total Pengguna</div>
                           </div>
                           <div className="text-center">
                             <div className="text-2xl font-bold text-green-600">{role.multiAssigned}</div>
-                            <div className="text-xs text-gray-600">Multi-Assigned</div>
+                            <div className="text-xs text-gray-600">Multi-Penugasan</div>
                           </div>
                         </div>
                         
                         <div className="space-y-2">
                           <div className="flex justify-between text-sm">
-                            <span>Average Assignments</span>
+                            <span>Rata-rata Penugasan</span>
                             <span className="font-medium">{role.averageAssignments.toFixed(1)}</span>
                           </div>
                           <div className="flex justify-between text-sm">
-                            <span>Max Assignments</span>
+                            <span>Maks Penugasan</span>
                             <span className="font-medium">{role.maxAssignments}</span>
                           </div>
                           <div className="flex justify-between text-sm">
-                            <span>Efficiency Score</span>
+                            <span>Skor Efisiensi</span>
                             <Badge className={getEfficiencyColor(role.efficiency)} variant="secondary">
                               {role.efficiency}%
                             </Badge>
@@ -510,10 +541,10 @@ export function MultiAssignmentAnalytics({
             <CardHeader>
               <CardTitle className="flex items-center space-x-2">
                 <Building className="h-5 w-5" />
-                <span>Company Assignment Analysis</span>
+                <span>Analisis Penugasan Perusahaan</span>
               </CardTitle>
               <CardDescription>
-                Multi-assignment distribution and coverage across companies
+                Distribusi multi-penugasan dan cakupan di seluruh perusahaan
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -534,13 +565,13 @@ export function MultiAssignmentAnalytics({
                         <div>
                           <div className="font-medium">{company.companyName}</div>
                           <div className="text-sm text-gray-600">
-                            {company.totalUsers} total users
+                            {company.totalUsers} total pengguna
                           </div>
                         </div>
                       </div>
                       <div className="flex items-center space-x-2">
                         <Badge variant="outline">
-                          {(company.multiAssignmentRatio * 100).toFixed(1)}% multi-assigned
+                          {(company.multiAssignmentRatio * 100).toFixed(1)}% multi-penugasan
                         </Badge>
                         <Badge className={getEfficiencyColor(company.coverage * 100)} variant="secondary">
                           {(company.coverage * 100).toFixed(0)}% coverage
@@ -553,19 +584,19 @@ export function MultiAssignmentAnalytics({
                         <div className="text-lg font-bold text-purple-600">
                           {company.areaManagersAssigned}
                         </div>
-                        <div className="text-gray-600">Area Managers</div>
+                        <div className="text-gray-600">Manajer Area</div>
                       </div>
                       <div className="text-center">
                         <div className="text-lg font-bold text-blue-600">
                           {company.managersAssigned}
                         </div>
-                        <div className="text-gray-600">Managers</div>
+                        <div className="text-gray-600">Manajer</div>
                       </div>
                       <div className="text-center">
                         <div className="text-lg font-bold text-green-600">
                           {company.assistensAssigned}
                         </div>
-                        <div className="text-gray-600">Asistens</div>
+                        <div className="text-gray-600">Asisten</div>
                       </div>
                     </div>
                   </motion.div>
@@ -580,10 +611,10 @@ export function MultiAssignmentAnalytics({
             <CardHeader>
               <CardTitle className="flex items-center space-x-2">
                 <BarChart3 className="h-5 w-5" />
-                <span>Assignment Matrix</span>
+                <span>Matriks Penugasan</span>
               </CardTitle>
               <CardDescription>
-                Detailed view of individual user assignments and workloads
+                Tampilan rinci penugasan dan beban kerja pengguna secara individual
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -618,10 +649,10 @@ export function MultiAssignmentAnalytics({
                         
                         <div className="flex items-center space-x-2">
                           <Badge variant="outline">
-                            {user.assignments.length} assignments
+                            {user.assignments.length} penugasan
                           </Badge>
                           <Badge className={getEfficiencyColor(user.performance)} variant="secondary">
-                            {user.performance}% performance
+                            {user.performance}% kinerja
                           </Badge>
                           <div className="w-16 h-2 bg-gray-200 rounded-full">
                             <div 
@@ -648,7 +679,7 @@ export function MultiAssignmentAnalytics({
                       
                       {showRecommendations && user.recommendations.length > 0 && (
                         <div className="text-xs text-blue-600 bg-blue-50 p-2 rounded">
-                          <div className="font-medium mb-1">Recommendations:</div>
+                          <div className="font-medium mb-1">Rekomendasi:</div>
                           <ul className="space-y-1">
                             {user.recommendations.slice(0, 2).map((rec, i) => (
                               <li key={i} className="flex items-start space-x-1">
@@ -667,7 +698,7 @@ export function MultiAssignmentAnalytics({
               {data.assignmentMatrix.length > 10 && (
                 <div className="text-center mt-6">
                   <Button variant="outline">
-                    View All {data.assignmentMatrix.length} Users
+                    Lihat Semua {data.assignmentMatrix.length} Pengguna
                   </Button>
                 </div>
               )}

@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
         user: {
           id: result.data.user.id,
           username: result.data.user.username,
-          nama: result.data.user.nama,
+          name: result.data.user.name,
           role: result.data.user.role,
         },
         sessionId: result.data.sessionId,

@@ -39,12 +39,12 @@ export class HierarchicalValidationService {
     };
 
     // Basic role validation
-    if (manager.role !== 'manager') {
+    if (manager.role !== 'MANAGER') {
       result.errors.push('User harus memiliki role Manager untuk dapat memiliki atasan Area Manager');
       result.isValid = false;
     }
 
-    if (areaManager.role !== 'area_manager') {
+    if (areaManager.role !== 'AREA_MANAGER') {
       result.errors.push('User yang dipilih harus memiliki role Area Manager');
       result.isValid = false;
     }
@@ -112,8 +112,8 @@ export class HierarchicalValidationService {
       warnings: []
     };
 
-    const managers = users.filter(u => u.role === 'manager');
-    const areaManagers = users.filter(u => u.role === 'area_manager');
+    const managers = users.filter(u => u.role === 'MANAGER');
+    const areaManagers = users.filter(u => u.role === 'AREA_MANAGER');
 
     // Check for orphaned Managers (no Area Manager assignment)
     const orphanedManagers = managers.filter(m => !m.reportingToAreaManagerId);

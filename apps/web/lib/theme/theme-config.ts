@@ -1,18 +1,27 @@
 export interface ThemeColors {
   primary: string;
+  primaryForeground: string;
   secondary: string;
+  secondaryForeground: string;
   accent: string;
+  accentForeground: string;
   neutral: string;
   background: string;
   foreground: string;
   muted: string;
+  mutedForeground: string;
   border: string;
+  card: string;
+  cardForeground: string;
 }
 
 export interface ThemeConfig {
   id: string;
   name: string;
+  nameEn: string;
   description: string;
+  descriptionEn: string;
+  icon: string;
   colors: {
     light: ThemeColors;
     dark: ThemeColors;
@@ -24,198 +33,147 @@ export interface ThemeConfig {
   };
 }
 
-// Agricultural-themed color schemes for AgrInova
+// Plantation-inspired color schemes for AgrInova Palm Oil Management System
 export const THEME_CONFIGS: Record<string, ThemeConfig> = {
-  emerald: {
-    id: 'emerald',
-    name: 'Palm Green',
-    description: 'Fresh green inspired by palm fronds',
+  'palm-green': {
+    id: 'palm-green',
+    name: 'Hijau Sawit',
+    nameEn: 'Palm Green',
+    description: 'Tema utama terinspirasi daun kelapa sawit',
+    descriptionEn: 'Primary theme inspired by palm fronds',
+    icon: 'Leaf',
     colors: {
       light: {
-        primary: '142.1 76.2% 36.3%', // emerald-600
-        secondary: '210 40% 98%',
-        accent: '210 40% 98%',
-        neutral: '215.4 16.3% 46.9%',
-        background: '0 0% 100%',
-        foreground: '222.2 84% 4.9%',
-        muted: '210 40% 98%',
-        border: '214.3 31.8% 91.4%',
+        primary: '142 41% 25%',           // Deep palm green #3D6B24
+        primaryForeground: '0 0% 100%',
+        secondary: '138 25% 94%',          // Light sage mint
+        secondaryForeground: '142 41% 20%',
+        accent: '43 74% 49%',              // Golden palm fruit #D4A017
+        accentForeground: '43 74% 10%',
+        neutral: '142 15% 45%',
+        background: '40 23% 97%',          // Warm off-white
+        foreground: '142 25% 15%',         // Dark green text
+        muted: '138 15% 92%',
+        mutedForeground: '142 15% 40%',
+        border: '138 15% 85%',
+        card: '0 0% 100%',
+        cardForeground: '142 25% 15%',
       },
       dark: {
-        primary: '142.1 70.6% 45.3%', // emerald-500 for dark
-        secondary: '217.2 32.6% 17.5%',
-        accent: '217.2 32.6% 17.5%',
-        neutral: '215 20.2% 65.1%',
-        background: '222.2 84% 4.9%',
-        foreground: '210 40% 98%',
-        muted: '217.2 32.6% 17.5%',
-        border: '217.2 32.6% 17.5%',
+        primary: '142 50% 40%',            // Brighter palm green for dark mode
+        primaryForeground: '142 41% 10%',
+        secondary: '142 30% 18%',          // Deep forest secondary
+        secondaryForeground: '138 25% 90%',
+        accent: '43 74% 55%',              // Golden palm fruit (brighter)
+        accentForeground: '43 74% 10%',
+        neutral: '138 15% 60%',
+        background: '150 30% 7%',          // Deep forest background
+        foreground: '138 20% 92%',         // Light text
+        muted: '142 25% 15%',
+        mutedForeground: '138 15% 60%',
+        border: '142 20% 20%',
+        card: '150 25% 10%',
+        cardForeground: '138 20% 92%',
       },
     },
     preview: {
-      primary: '#16a34a',
-      secondary: '#f8fafc',
-      accent: '#f1f5f9',
+      primary: '#3D6B24',
+      secondary: '#E8F0E3',
+      accent: '#D4A017',
     },
   },
-  sky: {
-    id: 'sky',
-    name: 'Clear Sky',
-    description: 'Blue tones inspired by clear tropical skies',
+  'earth-brown': {
+    id: 'earth-brown',
+    name: 'Coklat Tanah',
+    nameEn: 'Earth Brown',
+    description: 'Nuansa hangat terinspirasi tanah perkebunan',
+    descriptionEn: 'Warm tones inspired by plantation soil',
+    icon: 'Mountain',
     colors: {
       light: {
-        primary: '200.4 98% 39.4%', // sky-500
-        secondary: '210 40% 98%',
-        accent: '204 100% 97.1%',
-        neutral: '215.4 16.3% 46.9%',
-        background: '0 0% 100%',
-        foreground: '222.2 84% 4.9%',
-        muted: '210 40% 98%',
-        border: '214.3 31.8% 91.4%',
+        primary: '16 30% 35%',             // Rich earthy brown #5D4037
+        primaryForeground: '0 0% 100%',
+        secondary: '30 25% 94%',           // Warm beige
+        secondaryForeground: '16 30% 25%',
+        accent: '14 50% 50%',              // Terracotta/rust
+        accentForeground: '0 0% 100%',
+        neutral: '16 15% 45%',
+        background: '35 30% 97%',          // Cream/ivory
+        foreground: '16 25% 18%',          // Dark brown text
+        muted: '30 20% 92%',
+        mutedForeground: '16 15% 45%',
+        border: '30 20% 85%',
+        card: '0 0% 100%',
+        cardForeground: '16 25% 18%',
       },
       dark: {
-        primary: '200.4 98% 39.4%', // sky-500
-        secondary: '217.2 32.6% 17.5%',
-        accent: '215.3 25% 26.7%',
-        neutral: '215 20.2% 65.1%',
-        background: '222.2 84% 4.9%',
-        foreground: '210 40% 98%',
-        muted: '217.2 32.6% 17.5%',
-        border: '217.2 32.6% 17.5%',
+        primary: '16 35% 50%',             // Brighter brown for dark mode
+        primaryForeground: '16 30% 10%',
+        secondary: '16 25% 18%',
+        secondaryForeground: '30 25% 90%',
+        accent: '14 55% 55%',              // Brighter terracotta
+        accentForeground: '14 50% 10%',
+        neutral: '30 15% 60%',
+        background: '16 35% 8%',           // Deep chocolate background
+        foreground: '30 20% 92%',
+        muted: '16 25% 15%',
+        mutedForeground: '30 15% 60%',
+        border: '16 25% 20%',
+        card: '16 30% 11%',
+        cardForeground: '30 20% 92%',
       },
     },
     preview: {
-      primary: '#0ea5e9',
-      secondary: '#f8fafc',
-      accent: '#e0f2fe',
+      primary: '#5D4037',
+      secondary: '#F5F0EB',
+      accent: '#C45C26',
     },
   },
-  earth: {
-    id: 'earth',
-    name: 'Earth Tone',
-    description: 'Warm browns and oranges like fertile soil',
+  'soil-gray': {
+    id: 'soil-gray',
+    name: 'Abu-abu Profesional',
+    nameEn: 'Soil Gray',
+    description: 'Tema netral profesional untuk kantor',
+    descriptionEn: 'Professional neutral theme for office use',
+    icon: 'Building2',
     colors: {
       light: {
-        primary: '25 95% 53%', // orange-500
-        secondary: '210 40% 98%',
-        accent: '33 100% 96.5%',
-        neutral: '215.4 16.3% 46.9%',
-        background: '0 0% 100%',
-        foreground: '222.2 84% 4.9%',
-        muted: '210 40% 98%',
-        border: '214.3 31.8% 91.4%',
+        primary: '200 18% 30%',            // Professional charcoal #37474F
+        primaryForeground: '0 0% 100%',
+        secondary: '200 15% 95%',          // Cool gray secondary
+        secondaryForeground: '200 18% 20%',
+        accent: '210 29% 50%',             // Slate blue accent
+        accentForeground: '0 0% 100%',
+        neutral: '200 10% 45%',
+        background: '210 10% 98%',         // Light gray background
+        foreground: '200 18% 15%',         // Dark text
+        muted: '200 15% 93%',
+        mutedForeground: '200 10% 45%',
+        border: '200 15% 87%',
+        card: '0 0% 100%',
+        cardForeground: '200 18% 15%',
       },
       dark: {
-        primary: '25 95% 53%', // orange-500
-        secondary: '217.2 32.6% 17.5%',
-        accent: '20.5 90.2% 48.2%',
-        neutral: '215 20.2% 65.1%',
-        background: '222.2 84% 4.9%',
-        foreground: '210 40% 98%',
-        muted: '217.2 32.6% 17.5%',
-        border: '217.2 32.6% 17.5%',
+        primary: '200 25% 55%',            // Brighter slate for dark mode
+        primaryForeground: '200 18% 10%',
+        secondary: '200 15% 18%',
+        secondaryForeground: '200 15% 90%',
+        accent: '210 35% 55%',             // Brighter slate blue
+        accentForeground: '210 29% 10%',
+        neutral: '200 10% 60%',
+        background: '200 18% 8%',          // True dark gray background
+        foreground: '200 10% 92%',
+        muted: '200 15% 15%',
+        mutedForeground: '200 10% 60%',
+        border: '200 15% 20%',
+        card: '200 18% 11%',
+        cardForeground: '200 10% 92%',
       },
     },
     preview: {
-      primary: '#f97316',
-      secondary: '#f8fafc',
-      accent: '#fed7aa',
-    },
-  },
-  sunset: {
-    id: 'sunset',
-    name: 'Sunset',
-    description: 'Warm reds and oranges like tropical sunsets',
-    colors: {
-      light: {
-        primary: '0 84.2% 60.2%', // red-500
-        secondary: '210 40% 98%',
-        accent: '0 100% 97%',
-        neutral: '215.4 16.3% 46.9%',
-        background: '0 0% 100%',
-        foreground: '222.2 84% 4.9%',
-        muted: '210 40% 98%',
-        border: '214.3 31.8% 91.4%',
-      },
-      dark: {
-        primary: '0 84.2% 60.2%', // red-500
-        secondary: '217.2 32.6% 17.5%',
-        accent: '0 62.8% 30.6%',
-        neutral: '215 20.2% 65.1%',
-        background: '222.2 84% 4.9%',
-        foreground: '210 40% 98%',
-        muted: '217.2 32.6% 17.5%',
-        border: '217.2 32.6% 17.5%',
-      },
-    },
-    preview: {
-      primary: '#ef4444',
-      secondary: '#f8fafc',
-      accent: '#fef2f2',
-    },
-  },
-  violet: {
-    id: 'violet',
-    name: 'Tropical Violet',
-    description: 'Purple tones inspired by tropical flowers',
-    colors: {
-      light: {
-        primary: '258.3 89.5% 58.4%', // violet-500
-        secondary: '210 40% 98%',
-        accent: '270 100% 98%',
-        neutral: '215.4 16.3% 46.9%',
-        background: '0 0% 100%',
-        foreground: '222.2 84% 4.9%',
-        muted: '210 40% 98%',
-        border: '214.3 31.8% 91.4%',
-      },
-      dark: {
-        primary: '258.3 89.5% 58.4%', // violet-500
-        secondary: '217.2 32.6% 17.5%',
-        accent: '255.1 91.7% 76.3%',
-        neutral: '215 20.2% 65.1%',
-        background: '222.2 84% 4.9%',
-        foreground: '210 40% 98%',
-        muted: '217.2 32.6% 17.5%',
-        border: '217.2 32.6% 17.5%',
-      },
-    },
-    preview: {
-      primary: '#8b5cf6',
-      secondary: '#f8fafc',
-      accent: '#f3e8ff',
-    },
-  },
-  teal: {
-    id: 'teal',
-    name: 'Ocean Teal',
-    description: 'Teal blues like ocean depths',
-    colors: {
-      light: {
-        primary: '173 80.4% 40%', // teal-600
-        secondary: '210 40% 98%',
-        accent: '180 100% 97%',
-        neutral: '215.4 16.3% 46.9%',
-        background: '0 0% 100%',
-        foreground: '222.2 84% 4.9%',
-        muted: '210 40% 98%',
-        border: '214.3 31.8% 91.4%',
-      },
-      dark: {
-        primary: '172.2 66% 50.4%', // teal-500
-        secondary: '217.2 32.6% 17.5%',
-        accent: '175 84% 32%',
-        neutral: '215 20.2% 65.1%',
-        background: '222.2 84% 4.9%',
-        foreground: '210 40% 98%',
-        muted: '217.2 32.6% 17.5%',
-        border: '217.2 32.6% 17.5%',
-      },
-    },
-    preview: {
-      primary: '#0d9488',
-      secondary: '#f8fafc',
-      accent: '#ccfbf1',
+      primary: '#37474F',
+      secondary: '#F0F2F4',
+      accent: '#5C7B99',
     },
   },
 };
@@ -237,7 +195,7 @@ export interface AppearanceSettings {
 
 export const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettings = {
   mode: 'system',
-  colorScheme: 'emerald',
+  colorScheme: 'palm-green',
   fontSize: 'medium',
   density: 'comfortable',
   borderRadius: 'medium',
@@ -250,18 +208,21 @@ export const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettings = {
 export const FONT_SIZE_CONFIG = {
   small: {
     name: 'Small',
+    nameId: 'Kecil',
     value: '14px',
     className: 'text-sm',
     preview: 'Aa',
   },
   medium: {
     name: 'Medium',
+    nameId: 'Sedang',
     value: '16px',
     className: 'text-base',
     preview: 'Aa',
   },
   large: {
     name: 'Large',
+    nameId: 'Besar',
     value: '18px',
     className: 'text-lg',
     preview: 'Aa',
@@ -271,19 +232,25 @@ export const FONT_SIZE_CONFIG = {
 export const DENSITY_CONFIG = {
   compact: {
     name: 'Compact',
+    nameId: 'Padat',
     description: 'More content in less space',
+    descriptionId: 'Lebih banyak konten dalam ruang kecil',
     spacing: 'tight',
     padding: 'p-2',
   },
   comfortable: {
     name: 'Comfortable',
+    nameId: 'Nyaman',
     description: 'Balanced spacing',
+    descriptionId: 'Jarak yang seimbang',
     spacing: 'normal',
     padding: 'p-4',
   },
   spacious: {
     name: 'Spacious',
+    nameId: 'Luas',
     description: 'Extra breathing room',
+    descriptionId: 'Ruang ekstra yang lapang',
     spacing: 'loose',
     padding: 'p-6',
   },
@@ -292,24 +259,28 @@ export const DENSITY_CONFIG = {
 export const BORDER_RADIUS_CONFIG = {
   none: {
     name: 'None',
+    nameId: 'Tidak Ada',
     value: '0px',
     className: 'rounded-none',
     preview: '⬜',
   },
   small: {
     name: 'Small',
+    nameId: 'Kecil',
     value: '4px',
     className: 'rounded-sm',
     preview: '▢',
   },
   medium: {
     name: 'Medium',
+    nameId: 'Sedang',
     value: '8px',
     className: 'rounded-md',
     preview: '◾',
   },
   large: {
     name: 'Large',
+    nameId: 'Besar',
     value: '12px',
     className: 'rounded-lg',
     preview: '●',
@@ -322,19 +293,24 @@ export function generateThemeVariables(
   mode: 'light' | 'dark'
 ): Record<string, string> {
   const theme = THEME_CONFIGS[colorScheme];
-  if (!theme) return {};
+  if (!theme) {
+    // Fallback to palm-green if theme not found
+    const fallbackTheme = THEME_CONFIGS['palm-green'];
+    if (!fallbackTheme) return {};
+    return generateThemeVariables('palm-green', mode);
+  }
 
   const colors = theme.colors[mode];
-  
+
   return {
     '--primary': colors.primary,
-    '--primary-foreground': mode === 'light' ? '355.7 100% 97.3%' : '144.9 80.4% 10%',
+    '--primary-foreground': colors.primaryForeground,
     '--secondary': colors.secondary,
-    '--secondary-foreground': colors.foreground,
+    '--secondary-foreground': colors.secondaryForeground,
     '--accent': colors.accent,
-    '--accent-foreground': colors.foreground,
+    '--accent-foreground': colors.accentForeground,
     '--muted': colors.muted,
-    '--muted-foreground': colors.neutral,
+    '--muted-foreground': colors.mutedForeground,
     '--background': colors.background,
     '--foreground': colors.foreground,
     '--border': colors.border,
@@ -342,22 +318,22 @@ export function generateThemeVariables(
     '--ring': colors.primary,
     '--ring-offset-background': colors.background,
     '--ring-offset-width': '2px',
-    '--card': colors.background,
-    '--card-foreground': colors.foreground,
-    '--popover': colors.background,
-    '--popover-foreground': colors.foreground,
+    '--card': colors.card,
+    '--card-foreground': colors.cardForeground,
+    '--popover': colors.card,
+    '--popover-foreground': colors.cardForeground,
     '--destructive': '0 84.2% 60.2%',
-    '--destructive-foreground': mode === 'light' ? '210 40% 98%' : '0 0% 98%',
-    
-    // Add sidebar specific variables
-    '--sidebar-background': mode === 'light' ? '0 0% 98%' : '240 5.9% 10%',
-    '--sidebar-foreground': mode === 'light' ? '240 5.3% 26.1%' : '240 4.8% 95.9%',
-    '--sidebar-primary': mode === 'light' ? '240 5.9% 10%' : '224.3 76.3% 48%',
-    '--sidebar-primary-foreground': mode === 'light' ? '0 0% 98%' : '0 0% 100%',
-    '--sidebar-accent': mode === 'light' ? '240 4.8% 95.9%' : '240 3.7% 15.9%',
-    '--sidebar-accent-foreground': mode === 'light' ? '240 5.9% 10%' : '240 4.8% 95.9%',
-    '--sidebar-border': mode === 'light' ? '220 13% 91%' : '240 3.7% 15.9%',
-    '--sidebar-ring': '217.2 91.2% 59.8%',
+    '--destructive-foreground': mode === 'light' ? '0 0% 100%' : '0 0% 98%',
+
+    // Sidebar specific variables - derived from theme colors
+    '--sidebar-background': mode === 'light' ? colors.secondary : colors.card,
+    '--sidebar-foreground': mode === 'light' ? colors.foreground : colors.cardForeground,
+    '--sidebar-primary': colors.primary,
+    '--sidebar-primary-foreground': colors.primaryForeground,
+    '--sidebar-accent': mode === 'light' ? colors.muted : colors.muted,
+    '--sidebar-accent-foreground': mode === 'light' ? colors.foreground : colors.cardForeground,
+    '--sidebar-border': colors.border,
+    '--sidebar-ring': colors.primary,
   };
 }
 
@@ -373,3 +349,13 @@ export const STORAGE_KEYS = {
   THEME_MODE: 'agrinova-theme-mode',
   COLOR_SCHEME: 'agrinova-color-scheme',
 } as const;
+
+// Helper to get theme by ID with fallback
+export function getThemeConfig(colorScheme: string): ThemeConfig {
+  return THEME_CONFIGS[colorScheme] || THEME_CONFIGS['palm-green'];
+}
+
+// Get all available themes as array for UI rendering
+export function getThemeList(): ThemeConfig[] {
+  return Object.values(THEME_CONFIGS);
+}

@@ -267,9 +267,10 @@ export class HierarchyAPI {
       if (filters.includeConflicts !== undefined) params.append('includeConflicts', filters.includeConflicts.toString());
       if (filters.maxDepth) params.append('maxDepth', filters.maxDepth.toString());
 
-      const response = await cookieApiClient.get(`/hierarchy/tree?${params.toString()}`);
-      
-      const result = response.data || response;
+      type HierarchyTreeResponse = { tree: HierarchyNode[]; stats: { totalNodes: number; nodesByType: Record<string, number>; totalArea: number; averageHealthScore: number; conflictCount: number }; filters: HierarchyFilters; metadata: { lastUpdated: string; version: string; permissions: string[] } };
+      const response = await cookieApiClient.get<HierarchyTreeResponse>(`/hierarchy/tree?${params.toString()}`);
+
+      const result = (response.data || response) as HierarchyTreeResponse;
       this.setCache(cacheKey, result, 30000); // Cache for 30 seconds
       return result;
     } catch (error: any) {
@@ -303,8 +304,8 @@ export class HierarchyAPI {
       if (options?.includeConflicts) params.append('includeConflicts', 'true');
       if (options?.maxDepth) params.append('maxDepth', options.maxDepth.toString());
 
-      const response = await cookieApiClient.get(`/hierarchy/nodes/${nodeId}?${params.toString()}`);
-      return response.data || response;
+      const response = await cookieApiClient.get<HierarchyNode>(`/hierarchy/nodes/${nodeId}?${params.toString()}`);
+      return (response.data || response) as HierarchyNode;
     } catch (error) {
       console.warn('Node API not available, using fallback');
       return this.generateMockNode(nodeId, options);
@@ -334,13 +335,14 @@ export class HierarchyAPI {
     validation: HierarchyValidation;
   }> {
     try {
-      const response = await cookieApiClient.post('/hierarchy/nodes', {
+      type CreateNodeResponse = { node: HierarchyNode; conflicts: HierarchyConflict[]; validation: HierarchyValidation };
+      const response = await cookieApiClient.post<CreateNodeResponse>('/hierarchy/nodes', {
         parentId,
         ...nodeData
       });
-      
-      const result = response.data || response;
-      
+
+      const result = (response.data || response) as CreateNodeResponse;
+
       // Emit real-time event
       this.emitEvent({
         type: 'node_created',
@@ -352,7 +354,7 @@ export class HierarchyAPI {
 
       // Clear relevant cache
       this.clearCacheByPattern('hierarchy_tree_');
-      
+
       return result;
     } catch (error) {
       console.warn('Create node API not available, simulating creation');
@@ -410,10 +412,11 @@ export class HierarchyAPI {
     }>;
   }> {
     try {
-      const response = await cookieApiClient.put(`/hierarchy/nodes/${nodeId}`, updates);
-      
-      const result = response.data || response;
-      
+      type UpdateNodeResponse = { node: HierarchyNode; conflicts: HierarchyConflict[]; validation: HierarchyValidation; changelog: Array<{ field: string; oldValue: any; newValue: any }> };
+      const response = await cookieApiClient.put<UpdateNodeResponse>(`/hierarchy/nodes/${nodeId}`, updates);
+
+      const result = (response.data || response) as UpdateNodeResponse;
+
       // Emit real-time event
       this.emitEvent({
         type: 'node_updated',
@@ -425,7 +428,7 @@ export class HierarchyAPI {
 
       // Clear cache
       this.clearCacheByPattern('hierarchy_');
-      
+
       return result;
     } catch (error) {
       console.warn('Update node API not available, simulating update');
@@ -463,13 +466,14 @@ export class HierarchyAPI {
     affectedNodes: string[];
   }> {
     try {
-      const response = await cookieApiClient.post(`/hierarchy/nodes/${nodeId}/move`, {
+      type MoveNodeResponse = { success: boolean; node: HierarchyNode; conflicts: HierarchyConflict[]; validation: HierarchyValidation; affectedNodes: string[] };
+      const response = await cookieApiClient.post<MoveNodeResponse>(`/hierarchy/nodes/${nodeId}/move`, {
         newParentId,
         position
       });
-      
-      const result = response.data || response;
-      
+
+      const result = (response.data || response) as MoveNodeResponse;
+
       // Emit real-time event
       this.emitEvent({
         type: 'node_moved',
@@ -481,7 +485,7 @@ export class HierarchyAPI {
 
       // Clear cache
       this.clearCacheByPattern('hierarchy_');
-      
+
       return result;
     } catch (error) {
       console.warn('Move node API not available, simulating move');
@@ -520,12 +524,18 @@ export class HierarchyAPI {
     conflicts: HierarchyConflict[];
   }> {
     try {
-      const response = await cookieApiClient.delete(`/hierarchy/nodes/${nodeId}`, {
-        data: options
-      });
-      
-      const result = response.data || response;
-      
+      // Build query params from options
+      const params = new URLSearchParams();
+      if (options?.cascade) params.append('cascade', 'true');
+      if (options?.force) params.append('force', 'true');
+      if (options?.archiveData) params.append('archiveData', 'true');
+      const queryString = params.toString() ? `?${params.toString()}` : '';
+
+      type DeleteNodeResponse = { success: boolean; deletedNodes: string[]; archivedData?: any; conflicts: HierarchyConflict[] };
+      const response = await cookieApiClient.delete<DeleteNodeResponse>(`/hierarchy/nodes/${nodeId}${queryString}`);
+
+      const result = (response.data || response) as DeleteNodeResponse;
+
       // Emit real-time event
       this.emitEvent({
         type: 'node_deleted',
@@ -537,7 +547,7 @@ export class HierarchyAPI {
 
       // Clear cache
       this.clearCacheByPattern('hierarchy_');
-      
+
       return result;
     } catch (error) {
       console.warn('Delete node API not available, simulating deletion');
@@ -564,10 +574,11 @@ export class HierarchyAPI {
     validation: HierarchyValidation;
   }> {
     try {
-      const response = await cookieApiClient.post('/hierarchy/bulk-operation', operation);
-      
-      const result = response.data || response;
-      
+      type BulkOperationResponse = { success: boolean; results: Array<{ nodeId: string; success: boolean; error?: string }>; conflicts: HierarchyConflict[]; validation: HierarchyValidation };
+      const response = await cookieApiClient.post<BulkOperationResponse>('/hierarchy/bulk-operation', operation);
+
+      const result = (response.data || response) as BulkOperationResponse;
+
       // Emit real-time event
       this.emitEvent({
         type: 'bulk_operation_completed',
@@ -579,7 +590,7 @@ export class HierarchyAPI {
 
       // Clear cache
       this.clearCacheByPattern('hierarchy_');
-      
+
       return result;
     } catch (error) {
       console.warn('Bulk operation API not available, simulating bulk operation');
@@ -605,8 +616,8 @@ export class HierarchyAPI {
   static async validateHierarchy(nodeIds?: string[]): Promise<HierarchyValidation> {
     try {
       const params = nodeIds ? `?nodeIds=${nodeIds.join(',')}` : '';
-      const response = await cookieApiClient.get(`/hierarchy/validate${params}`);
-      return response.data || response;
+      const response = await cookieApiClient.get<HierarchyValidation>(`/hierarchy/validate${params}`);
+      return (response.data || response) as HierarchyValidation;
     } catch (error) {
       console.warn('Validation API not available, using mock validation');
       
@@ -637,8 +648,8 @@ export class HierarchyAPI {
    */
   static async getConflicts(): Promise<HierarchyConflict[]> {
     try {
-      const response = await cookieApiClient.get('/hierarchy/conflicts');
-      return response.data || response;
+      const response = await cookieApiClient.get<HierarchyConflict[]>('/hierarchy/conflicts');
+      return (response.data || response) as HierarchyConflict[];
     } catch (error) {
       console.warn('Conflicts API not available, using mock data');
       
@@ -680,13 +691,14 @@ export class HierarchyAPI {
     affectedNodes: string[];
   }> {
     try {
-      const response = await cookieApiClient.post(`/hierarchy/conflicts/${conflictId}/resolve`, resolution);
-      
-      const result = response.data || response;
-      
+      type ResolveConflictResponse = { success: boolean; conflict: HierarchyConflict; affectedNodes: string[] };
+      const response = await cookieApiClient.post<ResolveConflictResponse>(`/hierarchy/conflicts/${conflictId}/resolve`, resolution);
+
+      const result = (response.data || response) as ResolveConflictResponse;
+
       // Clear cache
       this.clearCacheByPattern('hierarchy_');
-      
+
       return result;
     } catch (error) {
       console.warn('Resolve conflict API not available, simulating resolution');
@@ -731,8 +743,9 @@ export class HierarchyAPI {
       if (filters.status && filters.status !== 'all') params.append('status', filters.status);
       if (filters.tags?.length) filters.tags.forEach(tag => params.append('tags[]', tag));
 
-      const response = await cookieApiClient.get(`/hierarchy/search?${params.toString()}`);
-      return response.data || response;
+      type SearchResponse = { nodes: HierarchyNode[]; facets: { types: Array<{ type: string; count: number }>; locations: Array<{ location: string; count: number }>; tags: Array<{ tag: string; count: number }> }; suggestions: string[]; total: number };
+      const response = await cookieApiClient.get<SearchResponse>(`/hierarchy/search?${params.toString()}`);
+      return (response.data || response) as SearchResponse;
     } catch (error) {
       console.warn('Search API not available, using mock search');
       
@@ -778,12 +791,13 @@ export class HierarchyAPI {
     expiresAt: string;
   }> {
     try {
-      const response = await cookieApiClient.post('/hierarchy/export', {
+      type ExportResponse = { downloadUrl: string; fileName: string; size: number; expiresAt: string };
+      const response = await cookieApiClient.post<ExportResponse>('/hierarchy/export', {
         format,
         ...options
       });
-      
-      return response.data || response;
+
+      return (response.data || response) as ExportResponse;
     } catch (error) {
       console.warn('Export API not available, generating mock export');
       
@@ -824,15 +838,12 @@ export class HierarchyAPI {
       if (options) {
         formData.append('options', JSON.stringify(options));
       }
-      
-      const response = await cookieApiClient.post('/hierarchy/import', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data'
-        }
-      });
-      
-      const result = response.data || response;
-      
+
+      type ImportResponse = { success: boolean; imported: number; skipped: number; errors: Array<{ row?: number; field?: string; message: string }>; preview?: HierarchyNode[] };
+      const response = await cookieApiClient.post<ImportResponse>('/hierarchy/import', formData);
+
+      const result = (response.data || response) as ImportResponse;
+
       if (!options?.validateOnly && result.success) {
         // Clear cache after successful import
         this.clearCacheByPattern('hierarchy_');
@@ -903,8 +914,9 @@ export class HierarchyAPI {
   }> {
     try {
       const params = timeRange ? `?timeRange=${timeRange}` : '';
-      const response = await cookieApiClient.get(`/hierarchy/analytics${params}`);
-      return response.data || response;
+      type AnalyticsResponse = { overview: { totalNodes: number; activeNodes: number; totalArea: number; averageUtilization: number; healthScore: number }; trends: { growthRate: number; utilizationTrend: number; productivityTrend: number }; distribution: { byType: Array<{ type: string; count: number; percentage: number }>; byStatus: Array<{ status: string; count: number; percentage: number }>; byLocation: Array<{ location: string; count: number; area: number }> }; performance: { topPerformers: HierarchyNode[]; underPerformers: HierarchyNode[]; recommendations: Array<{ type: string; description: string; priority: number; affectedNodes: string[] }> }; forecast: { expectedGrowth: number; capacityUtilization: number; recommendedActions: string[] } };
+      const response = await cookieApiClient.get<AnalyticsResponse>(`/hierarchy/analytics${params}`);
+      return (response.data || response) as AnalyticsResponse;
     } catch (error) {
       console.warn('Analytics API not available, using mock analytics');
       

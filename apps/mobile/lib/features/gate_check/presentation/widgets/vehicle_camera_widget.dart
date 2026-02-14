@@ -7,10 +7,9 @@ import 'package:logger/logger.dart';
 import '../../../../core/services/gate_check_camera_service.dart';
 import '../../../../core/services/permission_service.dart';
 import '../../../../core/services/location_service.dart';
-import '../../data/models/gate_check_models.dart';
 
 /// Vehicle Camera Widget for Gate Check Photo Documentation
-/// 
+///
 /// Features:
 /// - Full-screen camera interface
 /// - Vehicle photo capture with metadata
@@ -67,46 +66,25 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final service = _cameraService;
-    if (service == null || !service.isInitialized) return;
+    if (service == null) return;
 
-    switch (state) {
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.paused:
-        // Pause camera to free up resources and prevent buffer issues
-        _pauseCamera();
-        break;
-      case AppLifecycleState.resumed:
-        // Resume camera when app comes back to foreground
-        _resumeCamera();
-        break;
-      case AppLifecycleState.detached:
-        // App is being terminated
-        _cameraService?.dispose();
-        break;
-      case AppLifecycleState.hidden:
-        // iOS specific state - pause camera
-        _pauseCamera();
-        break;
+    if (state == AppLifecycleState.resumed) {
+      if (!_isInitialized && mounted) {
+        _initializeCamera();
+      }
+      return;
     }
-  }
 
-  void _pauseCamera() {
-    try {
-      _cameraService?.controller?.pausePreview();
-      _logger.d('Camera preview paused');
-    } catch (e) {
-      _logger.w('Error pausing camera: $e');
-    }
-  }
-
-  void _resumeCamera() {
-    try {
-      _cameraService?.controller?.resumePreview();
-      _logger.d('Camera preview resumed');
-    } catch (e) {
-      _logger.w('Error resuming camera: $e');
-      // If resume fails, try to reinitialize
-      _initializeCamera();
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      service.dispose();
+      if (mounted) {
+        setState(() {
+          _isInitialized = false;
+        });
+      }
     }
   }
 
@@ -157,7 +135,7 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
     try {
       // Add small delay to ensure camera is ready and prevent buffer overflow
       await Future.delayed(const Duration(milliseconds: 100));
-      
+
       final photo = await _cameraService!.captureDocumentationPhoto(
         gateCheckId: widget.gateCheckId,
         vehiclePlate: widget.vehiclePlate,
@@ -167,23 +145,24 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
 
       if (photo != null) {
         _logger.i('Vehicle photo captured successfully: ${photo.filePath}');
-        
+
         // Show photo preview before finishing
         await _showCapturedPhotoPreview(photo);
-        
       } else {
         throw Exception('Failed to capture photo');
       }
     } catch (e) {
       _logger.e('Error capturing vehicle photo', error: e);
-      
+
       // Different error handling based on error type
       String errorMessage = 'Gagal mengambil foto';
       bool canRetry = true;
-      
-      if (e.toString().contains('ImageReader') || e.toString().contains('buffer')) {
+
+      if (e.toString().contains('ImageReader') ||
+          e.toString().contains('buffer')) {
         errorMessage = 'Kamera sedang sibuk, coba lagi dalam beberapa detik';
-      } else if (e.toString().contains('camera') || e.toString().contains('CameraException')) {
+      } else if (e.toString().contains('camera') ||
+          e.toString().contains('CameraException')) {
         errorMessage = 'Kamera tidak tersedia';
         canRetry = false;
       } else if (e.toString().contains('permission')) {
@@ -192,7 +171,7 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
       } else {
         errorMessage = 'Gagal mengambil foto: ${e.toString()}';
       }
-      
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -207,18 +186,20 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
             ),
             backgroundColor: Colors.red,
             duration: Duration(seconds: 4),
-            action: canRetry ? SnackBarAction(
-              label: 'COBA LAGI',
-              textColor: Colors.white,
-              onPressed: () {
-                // Retry after a short delay to prevent buffer overflow
-                Future.delayed(const Duration(milliseconds: 1500), () {
-                  if (mounted && _isInitialized) {
-                    _capturePhoto();
-                  }
-                });
-              },
-            ) : null,
+            action: canRetry
+                ? SnackBarAction(
+                    label: 'COBA LAGI',
+                    textColor: Colors.white,
+                    onPressed: () {
+                      // Retry after a short delay to prevent buffer overflow
+                      Future.delayed(const Duration(milliseconds: 1500), () {
+                        if (mounted && _isInitialized) {
+                          _capturePhoto();
+                        }
+                      });
+                    },
+                  )
+                : null,
           ),
         );
       }
@@ -331,11 +312,11 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
               children: [
                 TextButton(
                   onPressed: () {
-                if (widget.onCancel != null) {
-                  widget.onCancel!();
-                }
-                Navigator.of(context).pop(null);
-              },
+                    if (widget.onCancel != null) {
+                      widget.onCancel!();
+                    }
+                    Navigator.of(context).pop(null);
+                  },
                   child: Text('Batal'),
                 ),
                 SizedBox(width: 16),
@@ -511,7 +492,8 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
                           height: 24,
                           child: CircularProgressIndicator(
                             strokeWidth: 3,
-                            valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.blue),
                           ),
                         )
                       : Icon(
@@ -537,7 +519,8 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
                 // TODO: Implement photo gallery/preview
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text('Gallery akan tersedia dalam update mendatang'),
+                    content:
+                        Text('Gallery akan tersedia dalam update mendatang'),
                     backgroundColor: Colors.orange,
                   ),
                 );
@@ -553,7 +536,7 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
     try {
       final screenHeight = MediaQuery.of(context).size.height;
       final screenWidth = MediaQuery.of(context).size.width;
-      
+
       // Show captured photo preview dialog
       final result = await showDialog<bool>(
         context: context,
@@ -577,10 +560,12 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
                     width: double.infinity,
                     decoration: BoxDecoration(
                       color: Colors.black,
-                      borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+                      borderRadius:
+                          BorderRadius.vertical(top: Radius.circular(12)),
                     ),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+                      borderRadius:
+                          BorderRadius.vertical(top: Radius.circular(12)),
                       child: Image.file(
                         File(photo.filePath),
                         fit: BoxFit.contain,
@@ -601,7 +586,7 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
                     ),
                   ),
                 ),
-                
+
                 // Info and actions - fixed height
                 Container(
                   padding: EdgeInsets.all(16),
@@ -624,7 +609,7 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
                         style: TextStyle(color: Colors.grey[600], fontSize: 12),
                       ),
                       SizedBox(height: 12),
-                      
+
                       // Action buttons
                       Row(
                         children: [
@@ -664,7 +649,7 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
       if (result == true) {
         // User confirmed - use the photo
         _logger.i('Photo confirmed by user');
-        
+
         // Show success feedback
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -692,7 +677,7 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
       } else {
         // User wants to retake - reset capture state and delete failed photo
         _logger.i('User chose to retake photo');
-        
+
         // Delete the captured file
         try {
           final file = File(photo.filePath);
@@ -703,7 +688,7 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
         } catch (e) {
           _logger.w('Could not delete photo file: $e');
         }
-        
+
         // Reset capture state - user can take another photo
         if (mounted) {
           setState(() {
@@ -713,7 +698,7 @@ class _VehicleCameraWidgetState extends State<VehicleCameraWidget>
       }
     } catch (e) {
       _logger.e('Error showing photo preview', error: e);
-      
+
       // Fallback - just use the photo if preview fails
       widget.onPhotoTaken(photo);
       if (mounted) {

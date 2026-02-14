@@ -8,7 +8,7 @@ import { Sprout, Shield, Clock, Users, TrendingUp, ChevronRight, LucideIcon, Sma
 
 import { LoginForm } from '@/components/auth/login-form';
 import { useAuth } from '@/hooks/use-auth';
-import { LoginFormData, DEFAULT_DASHBOARD_PATH, UserRole } from '@/types/auth';
+import { LoginFormData } from '@/types/auth';
 import { PermissionManager } from '@/lib/auth/permissions';
 import cookieAuthService from '@/lib/auth/cookie-auth-service';
 import SplashCursor from '@/components/animations/splash-cursor';
@@ -87,17 +87,17 @@ function LoginPageContent() {
     if (isAuthenticated && user) {
       const roleBasedPath = PermissionManager.getRoleBasedRedirectPath(user);
       // Additional safety check for the redirect path
-      const safePath = typeof roleBasedPath === 'string' && roleBasedPath.length > 0 
-        ? roleBasedPath 
-        : '/dashboard';
-      
+      const safePath = typeof roleBasedPath === 'string' && roleBasedPath.length > 0
+        ? roleBasedPath
+        : '/';
+
       console.log('🔍 Authenticated user redirect:', {
         userRole: user.role,
         userEmail: user.email,
         roleBasedPath,
         safePath
       });
-      
+
       router.push(safePath);
     }
   }, [isAuthenticated, user, router]);
@@ -107,16 +107,16 @@ function LoginPageContent() {
 
     try {
       console.log('🔍 Using Cookie-based authentication');
-      
+
       const response = await cookieAuthService.login(data);
 
       console.log('🔍 Cookie Login response:', response);
       console.log('🔍 User data:', response.data?.user);
-      console.log('🔍 User name:', response.data?.user?.nama);
+      console.log('🔍 User name:', response.data?.user?.name);
 
       if (response.success && response.data) {
-        const userName = response.data.user?.nama || response.data.user?.username || response.data.user?.email || 'User';
-        
+        const userName = response.data.user?.name || response.data.user?.username || response.data.user?.email || 'User';
+
         // Enhanced debugging with cookie response validation
         console.log('🔍 [Cookie Login] API Response details:', {
           hasResponse: !!response,
@@ -125,56 +125,52 @@ function LoginPageContent() {
           userRole: response.data?.user?.role,
           success: response.success
         });
-        
+
         login(response.data);
-        
+
         // Robust path resolution with fallbacks to prevent undefined targetPath
-        const userRole = response.data?.user?.role;
-        // Handle case-insensitive role matching (GraphQL API returns uppercase, frontend expects lowercase)
-        const normalizedRole = userRole ? userRole.toLowerCase() as UserRole : null;
-        const roleBasedPath = DEFAULT_DASHBOARD_PATH;
-        const targetPath = redirectPath || roleBasedPath || '/dashboard';
-        
+        const roleBasedPath = PermissionManager.getRoleBasedRedirectPath(response.data.user);
+        const targetPath = redirectPath || roleBasedPath || '/';
+
         // Additional safety check to ensure targetPath is a valid string
-        const safePath = typeof targetPath === 'string' && targetPath.length > 0 
-          ? targetPath 
-          : '/dashboard';
-          
+        const safePath = typeof targetPath === 'string' && targetPath.length > 0
+          ? targetPath
+          : '/';
+
         console.log('🔍 Navigation path resolution:', {
           redirectPath,
-          userRole,
-          normalizedRole,
+          userRole: response.data?.user?.role,
           roleBasedPath,
           targetPath,
           safePath,
           userData: response.data?.user
         });
-        
+
         router.push(safePath);
       } else {
         // Login failed - throw error so LoginForm can handle it properly
         const errorMessage = response.message || 'Login gagal. Periksa kredensial Anda.';
-        
+
         // Don't set error state here to avoid duplicate error display
         // LoginForm will handle all error display including toast notifications
-        
+
         // Throw error to let LoginForm handle error display
         throw new Error(errorMessage);
       }
     } catch (error: any) {
       console.error('Cookie Login error:', error);
-      
-      if (error.message === 'Password change required' || 
-          error.details === 'Password change required' ||
-          (error.statusCode === 401 && error.message?.includes('Password change required'))) {
+
+      if (error.message === 'Password change required' ||
+        error.details === 'Password change required' ||
+        (error.statusCode === 401 && error.message?.includes('Password change required'))) {
         toast.info('Password Anda perlu diubah sebelum melanjutkan.');
         router.push(`/change-password?username=${encodeURIComponent(data.email)}`);
         return;
       }
-      
+
       // For login failures, don't set error state or show notifications here 
       // LoginForm will handle all error display including toast notifications
-      
+
       // Re-throw error so LoginForm can handle it properly  
       throw error;
     } finally {
@@ -190,32 +186,28 @@ function LoginPageContent() {
     setLoading(true);
 
     try {
-      toast.success(`Selamat datang via QR, ${data.user.nama}!`);
-      
+      toast.success(`Selamat datang via QR, ${data.user.name}!`);
+
       login(data);
-      
-      // Robust path resolution with fallbacks to prevent undefined targetPath  
-      const userRole = data?.user?.role;
-      // Handle case-insensitive role matching (GraphQL API returns uppercase, frontend expects lowercase)
-      const normalizedRole = userRole ? userRole.toLowerCase() as UserRole : null;
-      const roleBasedPath = DEFAULT_DASHBOARD_PATH;
-      const targetPath = redirectPath || roleBasedPath || '/dashboard';
-      
+
+      // Robust path resolution with fallbacks to prevent undefined targetPath
+      const roleBasedPath = PermissionManager.getRoleBasedRedirectPath(data.user);
+      const targetPath = redirectPath || roleBasedPath || '/';
+
       // Additional safety check to ensure targetPath is a valid string
-      const safePath = typeof targetPath === 'string' && targetPath.length > 0 
-        ? targetPath 
-        : '/dashboard';
-        
+      const safePath = typeof targetPath === 'string' && targetPath.length > 0
+        ? targetPath
+        : '/';
+
       console.log('🔍 QR Login navigation path resolution:', {
         redirectPath,
-        userRole,
-        normalizedRole,
+        userRole: data?.user?.role,
         roleBasedPath,
         targetPath,
         safePath,
         userData: data?.user
       });
-      
+
       router.push(safePath);
     } catch (error) {
       console.error('QR Login error:', error);
@@ -228,22 +220,22 @@ function LoginPageContent() {
   // Animation variants that respect reduced motion preference
   const containerVariants = {
     initial: { opacity: shouldReduceMotion ? 1 : 0 },
-    animate: { 
+    animate: {
       opacity: 1,
-      transition: { 
+      transition: {
         duration: shouldReduceMotion ? 0 : 0.6,
-        staggerChildren: shouldReduceMotion ? 0 : 0.1 
+        staggerChildren: shouldReduceMotion ? 0 : 0.1
       }
     }
   };
 
   const itemVariants = {
-    initial: { 
-      opacity: shouldReduceMotion ? 1 : 0, 
-      y: shouldReduceMotion ? 0 : 20 
+    initial: {
+      opacity: shouldReduceMotion ? 1 : 0,
+      y: shouldReduceMotion ? 0 : 20
     },
-    animate: { 
-      opacity: 1, 
+    animate: {
+      opacity: 1,
       y: 0,
       transition: { duration: shouldReduceMotion ? 0 : 0.5 }
     }
@@ -287,13 +279,13 @@ function LoginPageContent() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-emerald-50 dark:from-slate-950 dark:via-slate-900 dark:to-emerald-950">
       {/* Skip to main content for screen readers */}
-      <a 
+      <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 z-50 bg-emerald-600 text-white px-4 py-2 rounded-lg font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2"
       >
         Skip to main content
       </a>
-      
+
       {/* Interactive Fluid Cursor Effect */}
       <SplashCursor
         SPLAT_RADIUS={0.15}
@@ -304,18 +296,18 @@ function LoginPageContent() {
         BACK_COLOR={{ r: 0.02, g: 0.05, b: 0.02 }}
         TRANSPARENT={true}
       />
-      
+
       {/* Subtle Background Pattern */}
-      <div 
-        className="absolute inset-0 opacity-[0.02] dark:opacity-[0.01]" 
+      <div
+        className="absolute inset-0 opacity-[0.02] dark:opacity-[0.01]"
         style={{
           backgroundImage: `radial-gradient(circle at 25% 25%, rgba(34, 197, 94, 0.1) 0%, transparent 50%), 
                             radial-gradient(circle at 75% 75%, rgba(59, 130, 246, 0.1) 0%, transparent 50%)`
         }}
         aria-hidden="true"
       />
-      
-      <motion.div 
+
+      <motion.div
         variants={containerVariants}
         initial="initial"
         animate="animate"
@@ -327,9 +319,9 @@ function LoginPageContent() {
         <div className="w-full max-w-7xl mx-auto">
           {/* Mobile-first responsive grid layout */}
           <div className="flex flex-col lg:grid lg:grid-cols-2 gap-4 sm:gap-6 md:gap-8 lg:gap-16 items-start min-h-[calc(100vh-2rem)] sm:min-h-[calc(100vh-3rem)]">
-            
+
             {/* Left Side - Brand & Value Proposition - Hidden on mobile, shown on tablet+ */}
-            <motion.div 
+            <motion.div
               variants={itemVariants}
               className="hidden md:block order-2 lg:order-1 space-y-6 sm:space-y-8 lg:space-y-12 flex flex-col justify-start items-start"
               role="region"
@@ -338,7 +330,7 @@ function LoginPageContent() {
               {/* Brand Header */}
               <header className="text-center lg:text-left mt-0">
                 <div className="flex items-center justify-center lg:justify-start gap-4 mb-6">
-                  <div 
+                  <div
                     className="flex-shrink-0 p-3 bg-emerald-100 dark:bg-emerald-900/30 rounded-2xl"
                     role="img"
                     aria-label="AgrInova logo - palm oil plantation management"
@@ -346,7 +338,7 @@ function LoginPageContent() {
                     <Sprout className="h-10 w-10 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                   </div>
                   <div>
-                    <h1 
+                    <h1
                       id="brand-heading"
                       className="text-4xl sm:text-5xl lg:text-6xl xl:text-7xl font-black text-slate-800 dark:text-slate-100 tracking-tight"
                     >
@@ -354,7 +346,7 @@ function LoginPageContent() {
                     </h1>
                     <div className="flex items-center gap-2 mt-1">
                       <div className="h-1 w-8 bg-emerald-500 rounded-full" aria-hidden="true"></div>
-                      <p 
+                      <p
                         className="text-lg font-medium text-slate-600 dark:text-slate-400"
                         id="brand-tagline"
                       >
@@ -364,7 +356,7 @@ function LoginPageContent() {
                   </div>
                 </div>
 
-                <motion.p 
+                <motion.p
                   variants={itemVariants}
                   className="text-lg sm:text-xl lg:text-2xl text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl mx-auto lg:mx-0 px-4 sm:px-0"
                   aria-describedby="brand-tagline"
@@ -376,7 +368,7 @@ function LoginPageContent() {
               </header>
 
               {/* Key Features Grid */}
-              <motion.div 
+              <motion.div
                 variants={itemVariants}
                 className="grid grid-cols-1 sm:grid-cols-2 gap-4 lg:gap-6 px-4 sm:px-0"
                 role="region"
@@ -385,20 +377,19 @@ function LoginPageContent() {
                 <h2 id="features-heading" className="sr-only">Key Features</h2>
                 {features.map((feature, index) => {
                   const Icon = feature.icon;
-                  
+
                   const FeatureCard = (
                     <motion.article
                       variants={itemVariants}
-                      whileHover={shouldReduceMotion ? {} : { 
+                      whileHover={shouldReduceMotion ? {} : {
                         scale: 1.02,
                         transition: { duration: 0.2 }
                       }}
-                      className={`p-6 rounded-2xl border transition-all duration-300 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 ${
-                        index === 0 ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800' :
-                        index === 1 ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800' :
-                        index === 2 ? 'bg-purple-50 dark:bg-purple-900/20 border-purple-200 dark:border-purple-800' :
-                        'bg-orange-50 dark:bg-orange-900/20 border-orange-200 dark:border-orange-800'
-                      }`}
+                      className={`p-6 rounded-2xl border transition-all duration-300 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 ${index === 0 ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800' :
+                          index === 1 ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800' :
+                            index === 2 ? 'bg-purple-50 dark:bg-purple-900/20 border-purple-200 dark:border-purple-800' :
+                              'bg-orange-50 dark:bg-orange-900/20 border-orange-200 dark:border-orange-800'
+                        }`}
                       tabIndex={0}
                       role="article"
                       aria-labelledby={`feature-${index}-title`}
@@ -411,26 +402,25 @@ function LoginPageContent() {
                       }}
                     >
                       <div className="flex items-start gap-4">
-                        <div 
+                        <div
                           className="flex-shrink-0"
                           role="img"
                           aria-label={feature.title}
                         >
-                          <Icon className={`h-6 w-6 ${
-                            index === 0 ? 'text-emerald-600 dark:text-emerald-400' :
-                            index === 1 ? 'text-blue-600 dark:text-blue-400' :
-                            index === 2 ? 'text-purple-600 dark:text-purple-400' :
-                            'text-orange-600 dark:text-orange-400'
-                          }`} aria-hidden="true" />
+                          <Icon className={`h-6 w-6 ${index === 0 ? 'text-emerald-600 dark:text-emerald-400' :
+                              index === 1 ? 'text-blue-600 dark:text-blue-400' :
+                                index === 2 ? 'text-purple-600 dark:text-purple-400' :
+                                  'text-orange-600 dark:text-orange-400'
+                            }`} aria-hidden="true" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <h3 
+                          <h3
                             id={`feature-${index}-title`}
                             className="font-semibold text-slate-800 dark:text-slate-200 mb-1"
                           >
                             {feature.title}
                           </h3>
-                          <p 
+                          <p
                             id={`feature-${index}-desc`}
                             className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed"
                           >
@@ -440,7 +430,7 @@ function LoginPageContent() {
                       </div>
                     </motion.article>
                   );
-                  
+
                   // Return the FeatureCard directly since SplashCursor is a global overlay
                   return <div key={index}>{FeatureCard}</div>;
                 })}
@@ -448,7 +438,7 @@ function LoginPageContent() {
 
 
               {/* 30-Day Offline Mode Card */}
-              <motion.div 
+              <motion.div
                 variants={itemVariants}
                 className=""
               >
@@ -484,7 +474,7 @@ function LoginPageContent() {
               </motion.div>
 
               {/* Mobile App Download Card */}
-              <motion.div 
+              <motion.div
                 variants={itemVariants}
                 className=""
               >
@@ -497,7 +487,7 @@ function LoginPageContent() {
                       📱 Download Mobile Apps
                     </h3>
                   </div>
-                  
+
                   <p className="text-sm text-slate-600 dark:text-slate-400 mb-4">
                     Akses offline-first untuk Mandor, Asisten, Satpam, dan Manager
                   </p>
@@ -565,12 +555,12 @@ function LoginPageContent() {
             </motion.div>
 
             {/* Mobile Brand Header - Only shown on mobile */}
-            <motion.div 
+            <motion.div
               variants={itemVariants}
               className="md:hidden order-1 text-center mb-6 px-2"
             >
               <div className="flex items-center justify-center gap-2 mb-3">
-                <div 
+                <div
                   className="flex-shrink-0 p-2 bg-emerald-100 dark:bg-emerald-900/30 rounded-lg"
                   role="img"
                   aria-label="AgrInova logo"
@@ -588,7 +578,7 @@ function LoginPageContent() {
             </motion.div>
 
             {/* Login Form Section - Mobile-first responsive with fixed height container */}
-            <motion.section 
+            <motion.section
               variants={itemVariants}
               className="order-2 lg:order-2 flex flex-col items-center justify-start w-full"
               role="form"
@@ -596,60 +586,68 @@ function LoginPageContent() {
             >
               <div className="w-full max-w-md mx-auto px-2 sm:px-0 mt-0">
                 <motion.div
-                  whileHover={shouldReduceMotion ? {} : { 
+                  whileHover={shouldReduceMotion ? {} : {
                     y: -2,
                     transition: { duration: 0.3 }
                   }}
                   className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl rounded-xl sm:rounded-2xl lg:rounded-3xl shadow-lg sm:shadow-xl lg:shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden focus-within:ring-2 focus-within:ring-emerald-500 focus-within:ring-offset-2 w-full"
                   tabIndex={-1}
                 >
-                    {/* Login Header - Mobile optimized */}
-                    <header className="p-4 sm:p-6 lg:p-8 pb-3 sm:pb-4 lg:pb-6 text-center border-b border-slate-200 dark:border-slate-700">
-                      {/* Hide logo on mobile since we have it above */}
-                      <motion.div
-                        variants={itemVariants}
-                        className="hidden md:flex justify-center mb-3 sm:mb-4"
+                  {/* Login Header - Mobile optimized */}
+                  <header className="p-4 sm:p-6 lg:p-8 pb-3 sm:pb-4 lg:pb-6 text-center border-b border-slate-200 dark:border-slate-700">
+                    {/* Hide logo on mobile since we have it above */}
+                    <motion.div
+                      variants={itemVariants}
+                      className="hidden md:flex justify-center mb-3 sm:mb-4"
+                    >
+                      <div
+                        className="p-2 sm:p-3 bg-emerald-100 dark:bg-emerald-900/30 rounded-xl sm:rounded-2xl"
+                        role="img"
+                        aria-label="AgrInova login"
                       >
-                        <div 
-                          className="p-2 sm:p-3 bg-emerald-100 dark:bg-emerald-900/30 rounded-xl sm:rounded-2xl"
-                          role="img"
-                          aria-label="AgrInova login"
-                        >
-                          <Sprout className="h-6 w-6 sm:h-8 sm:w-8 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                        </div>
-                      </motion.div>
-                      <h2 
-                        id="login-heading"
-                        className="text-lg sm:text-xl lg:text-2xl font-bold text-slate-800 dark:text-slate-100 mb-1 sm:mb-2"
-                      >
-                        Masuk ke AgrInova
-                      </h2>
-                      <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400">
-                        Akses platform manajemen kebun sawit Anda
-                      </p>
-                    </header>
-
-                    {/* Login Form - Mobile responsive padding with stable container */}
-                    <div className="p-4 sm:p-6 lg:p-8 pt-4 sm:pt-6">
-                      {/* Fixed height container to prevent layout shifts */}
-                      <div className="min-h-[480px] sm:min-h-[520px] lg:min-h-[560px] flex flex-col">
-                        <LoginForm
-                          onSubmit={handleLogin}
-                          onQRLogin={handleQRLogin}
-                          loading={loading}
-                          onForgotPassword={handleForgotPassword}
-                          defaultUsername={usernameParam || undefined}
-                        />
+                        <Sprout className="h-6 w-6 sm:h-8 sm:w-8 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                       </div>
+                    </motion.div>
+                    <h2
+                      id="login-heading"
+                      className="text-lg sm:text-xl lg:text-2xl font-bold text-slate-800 dark:text-slate-100 mb-1 sm:mb-2"
+                    >
+                      Masuk ke AgrInova
+                    </h2>
+                    <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400">
+                      Akses platform manajemen kebun sawit Anda
+                    </p>
+                  </header>
+
+                  {/* Login Form - Mobile responsive padding with stable container */}
+                  <div className="p-4 sm:p-6 lg:p-8 pt-4 sm:pt-6">
+                    {/* Fixed height container to prevent layout shifts */}
+                    <div className="min-h-[480px] sm:min-h-[520px] lg:min-h-[560px] flex flex-col">
+                      <LoginForm
+                        onSubmit={handleLogin}
+                        onQRLogin={handleQRLogin}
+                        loading={loading}
+                        onForgotPassword={handleForgotPassword}
+                        defaultUsername={usernameParam || undefined}
+                      />
                     </div>
+                  </div>
 
-                    {/* Footer - Mobile responsive */}
-                    <footer className="px-4 sm:px-6 lg:px-8 pb-4 sm:pb-6 lg:pb-8 pt-2 sm:pt-3">
-                      <div className="flex items-center justify-center gap-1.5 sm:gap-2 text-xs text-slate-500 dark:text-slate-400">
-                        <Shield className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
-                        <span className="text-center">Dilindungi dengan enkripsi end to end</span>
-                      </div>
-                    </footer>
+                  {/* Footer - Mobile responsive */}
+                  <footer className="px-4 sm:px-6 lg:px-8 pb-4 sm:pb-6 lg:pb-8 pt-2 sm:pt-3 flex flex-col items-center gap-2">
+                    <div className="flex items-center justify-center gap-1.5 sm:gap-2 text-xs text-slate-500 dark:text-slate-400">
+                      <Shield className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
+                      <span className="text-center">Dilindungi dengan enkripsi end to end</span>
+                    </div>
+                    <a
+                      href="/privacy-policy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
+                    >
+                      Kebijakan Privasi
+                    </a>
+                  </footer>
                 </motion.div>
 
               </div>
@@ -664,7 +662,7 @@ function LoginPageContent() {
 export default function LoginPage() {
   return (
     <LoginErrorBoundary>
-      <React.Suspense 
+      <React.Suspense
         fallback={
           <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900">
             <div className="text-center">

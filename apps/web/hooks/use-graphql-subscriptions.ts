@@ -1,7 +1,14 @@
-import { useSubscription } from '@apollo/client';
-import { useCallback, useEffect } from 'react';
+import { useSubscription } from '@apollo/client/react';
+import { useEffect } from 'react';
+import { useAuth } from '@/hooks/use-auth';
 import { APPROVAL_UPDATES_SUBSCRIPTION } from '@/lib/apollo/queries/approvals';
 import { HIERARCHY_CHANGES_SUBSCRIPTION } from '@/lib/apollo/queries/hierarchy';
+import {
+  HARVEST_RECORD_CREATED,
+  HARVEST_RECORD_APPROVED,
+  HARVEST_RECORD_REJECTED,
+  type HarvestRecord
+} from '@/lib/apollo/queries/harvest';
 
 export interface UseGraphQLSubscriptionsOptions {
   userId?: string;
@@ -17,9 +24,9 @@ export function useGraphQLSubscriptions({
   onApprovalUpdate,
   onHierarchyChange,
 }: UseGraphQLSubscriptionsOptions = {}) {
-  
+
   // Subscribe to approval updates
-  const { data: approvalData, error: approvalError } = useSubscription(
+  const { data: approvalData, error: approvalError } = useSubscription<any>(
     APPROVAL_UPDATES_SUBSCRIPTION,
     {
       variables: { userId },
@@ -36,7 +43,7 @@ export function useGraphQLSubscriptions({
   );
 
   // Subscribe to hierarchy changes
-  const { data: hierarchyData, error: hierarchyError } = useSubscription(
+  const { data: hierarchyData, error: hierarchyError } = useSubscription<any>(
     HIERARCHY_CHANGES_SUBSCRIPTION,
     {
       variables: { nodeId: null, includeChildren: false },
@@ -80,7 +87,7 @@ export function useGraphQLSubscriptions({
  * Hook specifically for approval updates subscription
  */
 export function useApprovalUpdates(userId?: string) {
-  const { data, error, loading } = useSubscription(
+  const { data, error, loading } = useSubscription<any>(
     APPROVAL_UPDATES_SUBSCRIPTION,
     {
       variables: { userId },
@@ -100,7 +107,7 @@ export function useApprovalUpdates(userId?: string) {
  * Hook specifically for hierarchy changes subscription
  */
 export function useHierarchyChanges(nodeId?: string, includeChildren = false) {
-  const { data, error, loading } = useSubscription(
+  const { data, error, loading } = useSubscription<any>(
     HIERARCHY_CHANGES_SUBSCRIPTION,
     {
       variables: { nodeId, includeChildren },
@@ -113,6 +120,65 @@ export function useHierarchyChanges(nodeId?: string, includeChildren = false) {
     loading,
     error,
   };
+}
+
+export interface UseHarvestSubscriptionsOptions {
+  onCreated?: (record: HarvestRecord) => void;
+  onApproved?: (record: HarvestRecord) => void;
+  onRejected?: (record: HarvestRecord) => void;
+}
+
+const HARVEST_SUBSCRIPTION_ALLOWED_ROLES = new Set([
+  'MANDOR',
+  'ASISTEN',
+  'MANAGER',
+  'AREA_MANAGER',
+  'COMPANY_ADMIN',
+  'SUPER_ADMIN',
+]);
+
+/**
+ * Hook specifically for harvest record subscriptions
+ */
+export function useHarvestSubscriptions({
+  onCreated,
+  onApproved,
+  onRejected
+}: UseHarvestSubscriptionsOptions = {}) {
+  const { user, isAuthenticated } = useAuth();
+
+  const canSubscribeHarvestRecords = Boolean(
+    isAuthenticated &&
+    user?.role &&
+    HARVEST_SUBSCRIPTION_ALLOWED_ROLES.has(user.role)
+  );
+
+  useSubscription<any>(HARVEST_RECORD_CREATED, {
+    skip: !canSubscribeHarvestRecords || !onCreated,
+    onData: ({ data }) => {
+      if (data.data?.harvestRecordCreated && onCreated) {
+        onCreated(data.data.harvestRecordCreated);
+      }
+    }
+  });
+
+  useSubscription<any>(HARVEST_RECORD_APPROVED, {
+    skip: !canSubscribeHarvestRecords || !onApproved,
+    onData: ({ data }) => {
+      if (data.data?.harvestRecordApproved && onApproved) {
+        onApproved(data.data.harvestRecordApproved);
+      }
+    }
+  });
+
+  useSubscription<any>(HARVEST_RECORD_REJECTED, {
+    skip: !canSubscribeHarvestRecords || !onRejected,
+    onData: ({ data }) => {
+      if (data.data?.harvestRecordRejected && onRejected) {
+        onRejected(data.data.harvestRecordRejected);
+      }
+    }
+  });
 }
 
 export default useGraphQLSubscriptions;

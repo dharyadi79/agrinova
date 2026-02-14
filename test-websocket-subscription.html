@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>GraphQL WebSocket Subscription Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .container { max-width: 800px; margin: 0 auto; }
+        .status { padding: 10px; margin: 10px 0; border-radius: 5px; }
+        .connected { background-color: #d4edda; color: #155724; }
+        .disconnected { background-color: #f8d7da; color: #721c24; }
+        .messages {
+            border: 1px solid #ddd;
+            padding: 10px;
+            height: 300px;
+            overflow-y: auto;
+            margin: 10px 0;
+            background-color: #f8f9fa;
+        }
+        .message {
+            margin: 5px 0;
+            padding: 8px;
+            border-radius: 3px;
+            background-color: white;
+            border-left: 3px solid #007bff;
+        }
+        .timestamp { color: #666; font-size: 0.9em; }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            background-color: #007bff;
+            color: white;
+        }
+        button:hover { background-color: #0056b3; }
+        button:disabled { background-color: #6c757d; cursor: not-allowed; }
+        .subscription-info {
+            background-color: #e7f3ff;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔌 GraphQL WebSocket Subscription Test</h1>
+
+        <div id="status" class="status disconnected">Disconnected</div>
+
+        <div class="subscription-info">
+            <strong>Available Subscriptions:</strong>
+            <ul>
+                <li>📊 notificationReceived - Personal notifications</li>
+                <li>🏭 harvestRecordCreated - New harvest records</li>
+                <li>🚪 gateCheckCreated - Gate check entries</li>
+                <li>🔄 syncStatusUpdate - Sync updates</li>
+            </ul>
+        </div>
+
+        <button onclick="connect()">🔌 Connect WebSocket</button>
+        <button onclick="disconnect()" disabled id="disconnect-btn">❌ Disconnect</button>
+        <button onclick="subscribeToNotifications()" disabled id="notify-btn">📨 Subscribe to Notifications</button>
+        <button onclick="clearMessages()">🧹 Clear Messages</button>
+
+        <div id="messages" class="messages">
+            <div class="message">
+                <em>WebSocket messages will appear here...</em>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let ws = null;
+        let subscriptionId = null;
+
+        function updateStatus(connected) {
+            const statusEl = document.getElementById('status');
+            const disconnectBtn = document.getElementById('disconnect-btn');
+            const notifyBtn = document.getElementById('notify-btn');
+
+            if (connected) {
+                statusEl.textContent = '✅ Connected to WebSocket';
+                statusEl.className = 'status connected';
+                disconnectBtn.disabled = false;
+                notifyBtn.disabled = false;
+            } else {
+                statusEl.textContent = '❌ Disconnected from WebSocket';
+                statusEl.className = 'status disconnected';
+                disconnectBtn.disabled = true;
+                notifyBtn.disabled = true;
+            }
+        }
+
+        function addMessage(content, type = 'info') {
+            const messagesEl = document.getElementById('messages');
+            const messageEl = document.createElement('div');
+            messageEl.className = 'message';
+
+            const timestamp = new Date().toLocaleTimeString();
+            messageEl.innerHTML = `
+                <div class="timestamp">[${timestamp}]</div>
+                <div>${content}</div>
+            `;
+
+            messagesEl.appendChild(messageEl);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+
+        function connect() {
+            if (ws) {
+                ws.close();
+            }
+
+            // Connect to WebSocket
+            ws = new WebSocket('ws://localhost:8080/graphql');
+
+            ws.onopen = function(event) {
+                updateStatus(true);
+                addMessage('🔌 WebSocket connection established');
+
+                // Send GraphQL connection init message
+                const initMessage = {
+                    type: "connection_init",
+                    payload: {}
+                };
+                ws.send(JSON.stringify(initMessage));
+            };
+
+            ws.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+
+                if (data.type === 'connection_ack') {
+                    addMessage('✅ GraphQL connection acknowledged');
+                } else if (data.type === 'ka') {
+                    // Keep-alive message
+                    addMessage('💓 Keep-alive received');
+                } else if (data.type === 'data') {
+                    // Subscription data
+                    addMessage(`📨 Subscription Data: ${JSON.stringify(data.payload, null, 2)}`, 'success');
+                } else if (data.type === 'error') {
+                    addMessage(`❌ Error: ${data.payload.message}`, 'error');
+                } else {
+                    addMessage(`📩 Unknown message type: ${data.type}`);
+                }
+            };
+
+            ws.onclose = function(event) {
+                updateStatus(false);
+                addMessage(`🔌 WebSocket closed: ${event.code} ${event.reason}`);
+                ws = null;
+                subscriptionId = null;
+            };
+
+            ws.onerror = function(error) {
+                addMessage(`❌ WebSocket error: ${error}`, 'error');
+            };
+        }
+
+        function disconnect() {
+            if (ws) {
+                ws.close();
+            }
+        }
+
+        function subscribeToNotifications() {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                addMessage('❌ WebSocket not connected');
+                return;
+            }
+
+            // GraphQL subscription query
+            const subscriptionQuery = `
+                subscription NotificationReceived {
+                    notificationReceived {
+                        id
+                        title
+                        message
+                        type
+                        priority
+                        status
+                        createdAt
+                    }
+                }
+            `;
+
+            const startMessage = {
+                id: Date.now().toString(),
+                type: "start",
+                payload: {
+                    query: subscriptionQuery
+                }
+            };
+
+            ws.send(JSON.stringify(startMessage));
+            addMessage('📨 Subscribed to notificationReceived');
+        }
+
+        function clearMessages() {
+            const messagesEl = document.getElementById('messages');
+            messagesEl.innerHTML = '<div class="message"><em>WebSocket messages will appear here...</em></div>';
+        }
+
+        // Auto-connect on page load
+        window.onload = function() {
+            setTimeout(connect, 1000);
+        };
+    </script>
+</body>
+</html>

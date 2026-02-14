@@ -174,30 +174,30 @@ export function OrganizationalHierarchy({
             }));
             
             // Add users to division
-            const divisiUsers = users.filter(u => 
-              u.role === 'asisten' && (
-                u.divisi === divisi.name || 
+            const divisiUsers = users.filter(u =>
+              u.role === 'ASISTEN' && (
+                u.divisi === divisi.name ||
                 u.assignedDivisions?.includes(divisi.id)
               )
             );
             divisiNode.users = divisiUsers.filter(u => !u.assignedDivisions || u.assignedDivisions.length <= 1);
             divisiNode.multiAssignmentUsers = divisiUsers.filter(u => u.assignedDivisions && u.assignedDivisions.length > 1);
-            
+
             // Add mandors to blocks
             divisiNode.children.forEach(blockNode => {
-              const blockUsers = users.filter(u => 
-                u.role === 'mandor' && u.divisi === divisi.name
+              const blockUsers = users.filter(u =>
+                u.role === 'MANDOR' && u.divisi === divisi.name
               );
               blockNode.users = blockUsers;
             });
-            
+
             return divisiNode;
           });
-          
+
           // Add users to estate
-          const estateUsers = users.filter(u => 
-            u.role === 'manager' && (
-              u.estate === estate.name || 
+          const estateUsers = users.filter(u =>
+            u.role === 'MANAGER' && (
+              u.estate === estate.name ||
               u.assignedEstates?.includes(estate.id)
             )
           );
@@ -210,13 +210,13 @@ export function OrganizationalHierarchy({
         // Add company-level users
         const companyUsers = users.filter(u => 
           u.companyId === company.id && 
-          ['company_admin', 'area_manager'].includes(u.role)
+          ['COMPANY_ADMIN', 'AREA_MANAGER'].includes(u.role)
         );
         
-        companyNode.users = companyUsers.filter(u => u.role === 'company_admin');
+        companyNode.users = companyUsers.filter(u => u.role === 'COMPANY_ADMIN');
         
         // Area managers with multi-company assignments
-        const areaManagers = companyUsers.filter(u => u.role === 'area_manager');
+        const areaManagers = companyUsers.filter(u => u.role === 'AREA_MANAGER');
         companyNode.multiAssignmentUsers = areaManagers.filter(u => 
           u.assignedCompanies && u.assignedCompanies.length > 1
         );
@@ -351,25 +351,29 @@ export function OrganizationalHierarchy({
   
   const getUserRoleIcon = (role: UserRole) => {
     switch (role) {
-      case 'super_admin': return Crown;
-      case 'company_admin': return Building;
-      case 'area_manager': return Globe;
-      case 'manager': return MapPin;
-      case 'asisten': return UserCheck;
-      case 'mandor': return Users;
-      case 'satpam': return Shield;
+      case 'SUPER_ADMIN': return Crown;
+      case 'COMPANY_ADMIN': return Building;
+      case 'AREA_MANAGER': return Globe;
+      case 'MANAGER': return MapPin;
+      case 'ASISTEN': return UserCheck;
+      case 'MANDOR': return Users;
+      case 'SATPAM': return Shield;
+      case 'TIMBANGAN': return Users;
+      case 'GRADING': return Users;
     }
   };
-  
+
   const getUserRoleColor = (role: UserRole) => {
     switch (role) {
-      case 'super_admin': return 'text-purple-600 bg-purple-100';
-      case 'company_admin': return 'text-blue-600 bg-blue-100';
-      case 'area_manager': return 'text-indigo-600 bg-indigo-100';
-      case 'manager': return 'text-green-600 bg-green-100';
-      case 'asisten': return 'text-yellow-600 bg-yellow-100';
-      case 'mandor': return 'text-orange-600 bg-orange-100';
-      case 'satpam': return 'text-red-600 bg-red-100';
+      case 'SUPER_ADMIN': return 'text-purple-600 bg-purple-100';
+      case 'COMPANY_ADMIN': return 'text-blue-600 bg-blue-100';
+      case 'AREA_MANAGER': return 'text-indigo-600 bg-indigo-100';
+      case 'MANAGER': return 'text-green-600 bg-green-100';
+      case 'ASISTEN': return 'text-yellow-600 bg-yellow-100';
+      case 'MANDOR': return 'text-orange-600 bg-orange-100';
+      case 'SATPAM': return 'text-red-600 bg-red-100';
+      case 'TIMBANGAN': return 'text-cyan-600 bg-cyan-100';
+      case 'GRADING': return 'text-pink-600 bg-pink-100';
     }
   };
   

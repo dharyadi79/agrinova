@@ -7,6 +7,7 @@ class SatpamDashboardConstants {
   static const int registrationTabIndex = 1;
   static const int validationTabIndex = 2;
   static const int historyTabIndex = 3;
+  static const int profileTabIndex = 4;
   
   // Auto-refresh intervals
   static const Duration autoRefreshInterval = Duration(seconds: 30);
@@ -41,7 +42,7 @@ class SatpamDashboardConstants {
   // Default values
   static const String defaultShiftInfo = 'Loading...';
   static const String defaultValidationAction = 'entry';
-  static const int defaultTabLength = 4;
+  static const int defaultTabLength = 5;
 }
 
 /// Dashboard utilities class 
@@ -190,6 +191,8 @@ class TabNavigationHelper {
         return 'Validasi';
       case SatpamDashboardConstants.historyTabIndex:
         return 'History';
+      case SatpamDashboardConstants.profileTabIndex:
+        return 'Profil';
       default:
         return 'Tab $index';
     }
@@ -206,6 +209,8 @@ class TabNavigationHelper {
         return Icons.verified_user;
       case SatpamDashboardConstants.historyTabIndex:
         return Icons.history;
+      case SatpamDashboardConstants.profileTabIndex:
+        return Icons.person;
       default:
         return Icons.tab;
     }

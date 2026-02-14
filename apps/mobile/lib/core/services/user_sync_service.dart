@@ -12,7 +12,7 @@ class UserSyncService {
 
   /// Sync user data from login response to local database
   /// This is called after successful login to ensure user exists in local DB
-  Future<void> syncUserDataToLocal(User user, Session session, String companyId) async {
+  Future<void> syncUserDataToLocal(User user, Session? session, String companyId) async {
     try {
       print('📱 UserSyncService: Starting user data sync for user: ${user.username}');
       
@@ -24,8 +24,10 @@ class UserSyncService {
         // 2. Insert or update user data
         await _upsertUser(txn, user, companyId);
         
-        // 3. Insert or update user devices
-        await _upsertUserDevice(txn, user.id, session);
+        // 3. Insert or update user devices (only if session is available)
+        if (session != null) {
+          await _upsertUserDevice(txn, user.id, session);
+        }
         
         print('✅ UserSyncService: User data sync completed successfully for: ${user.username}');
       });

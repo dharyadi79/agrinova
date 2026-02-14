@@ -7,6 +7,7 @@ import '../../../core/network/dio_client.dart'; // Minimal REST client for setti
 import '../../../core/models/app_update_models.dart';
 import '../../../shared/widgets/app_update_widgets.dart';
 import 'network_settings_page.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({Key? key}) : super(key: key);
@@ -188,6 +189,13 @@ class _SettingsPageState extends State<SettingsPage> {
             
             // Network Settings
             _buildNetworkSettingsSection(),
+            
+
+            
+            const Divider(),
+
+            // About Section
+            _buildAboutSection(),
             
             const SizedBox(height: 16),
           ],
@@ -381,5 +389,66 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ],
     );
+  }
+
+  Widget _buildAboutSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text(
+            'About',
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        
+        Card(
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.privacy_tip, color: Colors.blue),
+                title: const Text('Privacy Policy'),
+                subtitle: const Text('View our privacy policy'),
+                trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                onTap: _launchPrivacyPolicy,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _launchPrivacyPolicy() async {
+    const url = 'https://agrinova.kskgroup.web.id/privacy-policy';
+    final uri = Uri.parse(url);
+    try {
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not launch privacy policy'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      _logger.e('Error launching privacy policy: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 }

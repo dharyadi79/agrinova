@@ -94,7 +94,7 @@ export class PermissionValidator {
 
     // Validate scope constraints based on current user's role
     switch (currentUser.role) {
-      case 'super_admin':
+      case 'SUPER_ADMIN':
         // Super admin can manage anywhere
         result.scope = {
           companyIds: ['*'], // All companies
@@ -103,7 +103,7 @@ export class PermissionValidator {
         };
         break;
 
-      case 'company_admin':
+      case 'COMPANY_ADMIN':
         // Company admin restricted to their company
         if (context.targetScope?.companyId && 
             context.targetScope.companyId !== currentUser.companyId) {
@@ -119,7 +119,7 @@ export class PermissionValidator {
         };
         break;
 
-      case 'area_manager':
+      case 'AREA_MANAGER':
         // Area manager restricted to their company
         if (context.targetScope?.companyId && 
             context.targetScope.companyId !== currentUser.companyId) {
@@ -135,7 +135,7 @@ export class PermissionValidator {
         };
         break;
 
-      case 'manager':
+      case 'MANAGER':
         // Manager restricted to their company and estate
         if (context.targetScope?.companyId && 
             context.targetScope.companyId !== currentUser.companyId) {
@@ -158,9 +158,9 @@ export class PermissionValidator {
         };
         break;
 
-      case 'asisten':
-      case 'mandor':
-      case 'satpam':
+      case 'ASISTEN':
+      case 'MANDOR':
+      case 'SATPAM':
         // Field level users cannot manage others
         result.errors.push(
           `Role ${currentUser.role} does not have user management permissions`
@@ -177,13 +177,15 @@ export class PermissionValidator {
    */
   static getUserHierarchyLevel(role: UserRole): number {
     const levels = {
-      'super_admin': 0,
-      'company_admin': 1,
-      'area_manager': 2,
-      'manager': 3,
-      'asisten': 4,
-      'mandor': 4,
-      'satpam': 4,
+      'SUPER_ADMIN': 0,
+      'COMPANY_ADMIN': 1,
+      'AREA_MANAGER': 2,
+      'MANAGER': 3,
+      'ASISTEN': 4,
+      'MANDOR': 4,
+      'SATPAM': 4,
+      'TIMBANGAN': 4,
+      'GRADING': 4,
     };
     return levels[role] ?? 99;
   }
@@ -241,13 +243,15 @@ export class PermissionValidator {
     if (!role) return null;
     
     const permissionMap: Record<UserRole, string> = {
-      'super_admin': PERMISSIONS.SUPER_ADMIN_ALL,
-      'company_admin': PERMISSIONS.MANAGE_COMPANY_ADMIN,
-      'area_manager': PERMISSIONS.MANAGE_AREA_MANAGER,
-      'manager': PERMISSIONS.MANAGE_MANAGER,
-      'asisten': PERMISSIONS.MANAGE_ASISTEN,
-      'mandor': PERMISSIONS.MANAGE_MANDOR,
-      'satpam': PERMISSIONS.MANAGE_SATPAM,
+      'SUPER_ADMIN': PERMISSIONS.SUPER_ADMIN_ALL,
+      'COMPANY_ADMIN': PERMISSIONS.MANAGE_COMPANY_ADMIN,
+      'AREA_MANAGER': PERMISSIONS.MANAGE_AREA_MANAGER,
+      'MANAGER': PERMISSIONS.MANAGE_MANAGER,
+      'ASISTEN': PERMISSIONS.MANAGE_ASISTEN,
+      'MANDOR': PERMISSIONS.MANAGE_MANDOR,
+      'SATPAM': PERMISSIONS.MANAGE_SATPAM,
+      'TIMBANGAN': PERMISSIONS.MANAGE_SATPAM,
+      'GRADING': PERMISSIONS.MANAGE_SATPAM,
     };
     
     return permissionMap[role] || null;
@@ -268,7 +272,7 @@ export class PermissionValidator {
     };
 
     // Rule 1: Company Admin can only be assigned by Super Admin
-    if (targetUserData.role === 'company_admin' && currentUser.role !== 'super_admin') {
+    if (targetUserData.role === 'COMPANY_ADMIN' && currentUser.role !== 'SUPER_ADMIN') {
       result.errors.push('Only Super Admin can assign Company Admin role');
       result.isValid = false;
     }
@@ -287,14 +291,14 @@ export class PermissionValidator {
     }
 
     // Rule 3: Estate/Division assignments must be within scope
-    if (targetUserData.estate && currentUser.role !== 'super_admin') {
-      if (currentUser.role === 'company_admin' || currentUser.role === 'area_manager') {
+    if (targetUserData.estate && currentUser.role !== 'SUPER_ADMIN') {
+      if (currentUser.role === 'COMPANY_ADMIN' || currentUser.role === 'AREA_MANAGER') {
         // Can assign to any estate in their company
         if (targetUserData.companyId !== currentUser.companyId) {
           result.errors.push('Estate must be within your assigned company');
           result.isValid = false;
         }
-      } else if (currentUser.role === 'manager') {
+      } else if (currentUser.role === 'MANAGER') {
         // Can only assign within their estate
         if (targetUserData.estate !== currentUser.estate) {
           result.errors.push('Can only assign users within your estate');
@@ -311,21 +315,21 @@ export class PermissionValidator {
     }
 
     // Rule 5: Role-specific constraints
-    if (targetUserData.role === 'area_manager' || targetUserData.role === 'manager') {
+    if (targetUserData.role === 'AREA_MANAGER' || targetUserData.role === 'MANAGER') {
       if (!targetUserData.companyId) {
         result.errors.push(`${targetUserData.role} must be assigned to a company`);
         result.isValid = false;
       }
     }
 
-    if (targetUserData.role === 'manager') {
+    if (targetUserData.role === 'MANAGER') {
       if (!targetUserData.estate) {
         result.errors.push('Manager must be assigned to an estate');
         result.isValid = false;
       }
     }
 
-    if (['asisten', 'mandor'].includes(targetUserData.role || '')) {
+    if (['ASISTEN', 'MANDOR'].includes(targetUserData.role || '')) {
       if (!targetUserData.companyId || !targetUserData.estate || !targetUserData.divisi) {
         result.errors.push(
           `${targetUserData.role} must be assigned to company, estate, and division`
@@ -334,7 +338,7 @@ export class PermissionValidator {
       }
     }
 
-    if (targetUserData.role === 'satpam') {
+    if (targetUserData.role === 'SATPAM') {
       if (!targetUserData.companyId || !targetUserData.estate) {
         result.errors.push('Satpam must be assigned to company and estate');
         result.isValid = false;
@@ -353,37 +357,37 @@ export class PermissionValidator {
     divisions: string[];
   } {
     switch (user.role) {
-      case 'super_admin':
+      case 'SUPER_ADMIN':
         return {
           companies: ['*'],
           estates: ['*'],
           divisions: ['*']
         };
       
-      case 'company_admin':
-      case 'area_manager':
+      case 'COMPANY_ADMIN':
+      case 'AREA_MANAGER':
         return {
           companies: user.companyId ? [user.companyId] : [],
           estates: ['*'], // All estates in company
           divisions: ['*'] // All divisions in company
         };
       
-      case 'manager':
+      case 'MANAGER':
         return {
           companies: user.companyId ? [user.companyId] : [],
           estates: user.estate ? [user.estate] : [],
           divisions: ['*'] // All divisions in estate
         };
       
-      case 'asisten':
-      case 'mandor':
+      case 'ASISTEN':
+      case 'MANDOR':
         return {
           companies: user.companyId ? [user.companyId] : [],
           estates: user.estate ? [user.estate] : [],
           divisions: user.divisi ? [user.divisi] : []
         };
       
-      case 'satpam':
+      case 'SATPAM':
         return {
           companies: user.companyId ? [user.companyId] : [],
           estates: user.estate ? [user.estate] : [],

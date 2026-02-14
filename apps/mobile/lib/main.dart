@@ -1,41 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:hive_flutter/hive_flutter.dart';
-import 'package:firebase_core/firebase_core.dart';
 
 import 'core/config/app_config.dart';
 import 'core/di/service_locator.dart';
-import 'core/services/config_service.dart';
-import 'core/services/auth_service.dart';
-import 'core/constants/api_constants.dart';
+import 'core/init/app_initializer.dart';
 import 'features/auth/presentation/blocs/auth_bloc.dart';
 import 'core/theme/app_theme.dart';
 import 'core/routes/app_routes.dart';
-import 'features/auth/presentation/pages/auth_wrapper.dart';
+import 'features/auth/presentation/pages/splash_screen.dart';
 import 'shared/widgets/app_bloc_observer.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  
-  // Initialize Firebase
-  await Firebase.initializeApp();
-  
-  // Initialize Hive for local storage
-  await Hive.initFlutter();
-  
-  // Initialize configuration service
-  print('🚀 Initializing Agrinova Mobile App...');
-  await _initializeConfiguration();
-  
-  // Initialize dependency injection
-  await ServiceLocator.initialize();
-  
-  // Set preferred orientations
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
-  ]);
   
   // Set BLoC observer for debugging
   Bloc.observer = AppBlocObserver();
@@ -43,62 +20,100 @@ void main() async {
   runApp(const AgrinovaApp());
 }
 
-/// Initialize configuration service
-Future<void> _initializeConfiguration() async {
-  try {
-    print('🔧 Starting configuration initialization...');
-    
-    // Initialize ConfigService (manual configuration only)
-    final config = await ConfigService.initialize();
-    
-    // Update ApiConstants with configuration
-    print('📡 Setting ApiConstants base URL from: ${ApiConstants.baseUrl}');
-    ApiConstants.setBaseUrl(config.baseUrl);
-    print('📡 ApiConstants base URL updated to: ${ApiConstants.baseUrl}');
-    
-    print('✅ Configuration initialization completed');
-    print('   Environment: ${config.environment.name}');
-    print('   Base URL: ${config.baseUrl}');
-    print('   Configuration Mode: Manual Only');
-    print('   Online Status: ${config.isOnline ? 'Connected' : 'Offline'}');
-    
-    // Add a small delay to ensure config is fully propagated
-    await Future.delayed(const Duration(milliseconds: 100));
-    
-  } catch (e) {
-    print('❌ Configuration initialization failed: $e');
-    print('🔄 Using fallback configuration...');
-    
-    // Fallback to default configuration
-    ApiConstants.resetBaseUrl();
-    print('📡 ApiConstants reset to fallback: ${ApiConstants.baseUrl}');
-  }
-}
-
-class AgrinovaApp extends StatelessWidget {
+/// Root widget that handles initialization and provides AuthBloc globally
+class AgrinovaApp extends StatefulWidget {
   const AgrinovaApp({super.key});
 
   @override
+  State<AgrinovaApp> createState() => _AgrinovaAppState();
+}
+
+class _AgrinovaAppState extends State<AgrinovaApp> {
+  bool _isInitialized = false;
+  String? _initError;
+  AuthBloc? _authBloc;
+
+  @override
+  void initState() {
+    super.initState();
+    _initialize();
+  }
+
+  Future<void> _initialize() async {
+    try {
+      await AppInitializer.initialize();
+      
+      if (mounted) {
+        final authBloc = ServiceLocator.get<AuthBloc>()..add(const AuthCheckRequested());
+        setState(() {
+          _isInitialized = true;
+          _authBloc = authBloc;
+        });
+      }
+    } catch (e) {
+      debugPrint('❌ Failed to initialize: $e');
+      if (mounted) {
+        setState(() {
+          _initError = e.toString();
+        });
+      }
+    }
+  }
+
+  void _retry() {
+    setState(() {
+      _isInitialized = false;
+      _initError = null;
+      _authBloc = null;
+    });
+    _initialize();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) => ServiceLocator.get<AuthBloc>()..add(const AuthCheckRequested()),
-      child: MaterialApp(
-        title: AppConfig.appName,
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: ThemeMode.system,
-        home: const AuthWrapper(),
-        onGenerateRoute: AppRoutes.generateRoute,
-        builder: (context, child) {
-          return MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: const TextScaler.linear(1.0),
-            ),
-            child: child!,
+    // Single MaterialApp - use a wrapper to conditionally provide AuthBloc
+    return MaterialApp(
+      navigatorKey: AppRoutes.navigatorKey,
+      title: AppConfig.appName,
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: ThemeMode.system,
+      home: _buildHome(),
+      onGenerateRoute: (settings) {
+        // Only allow route generation after initialization
+        if (!_isInitialized || _authBloc == null) {
+          return null;
+        }
+        return AppRoutes.generateRoute(settings);
+      },
+      builder: (context, child) {
+        Widget result = MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(1.0),
+          ),
+          child: child!,
+        );
+        
+        // Wrap with BlocProvider if AuthBloc is available
+        if (_authBloc != null) {
+          result = BlocProvider<AuthBloc>.value(
+            value: _authBloc!,
+            child: result,
           );
-        },
-      ),
+        }
+        
+        return result;
+      },
+    );
+  }
+  
+  Widget _buildHome() {
+    return SplashScreen(
+      key: const ValueKey('splash'), // Keep same key to prevent recreation
+      isInitialized: _isInitialized,
+      initError: _initError,
+      onRetry: _retry,
     );
   }
 }

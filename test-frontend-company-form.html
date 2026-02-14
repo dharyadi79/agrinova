@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Company Form Frontend</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background-color: #f5f5f5;
+        }
+        .test-container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .test-section {
+            margin-bottom: 30px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .success {
+            background-color: #d4edda;
+            border-color: #c3e6cb;
+            color: #155724;
+        }
+        .error {
+            background-color: #f8d7da;
+            border-color: #f5c6cb;
+            color: #721c24;
+        }
+        .info {
+            background-color: #d1ecf1;
+            border-color: #bee5eb;
+            color: #0c5460;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        pre {
+            background-color: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .form-test {
+            border: 1px solid #ccc;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        input, textarea, select {
+            width: 100%;
+            padding: 8px;
+            margin: 5px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        label {
+            display: block;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="test-container">
+        <h1>🧪 Frontend Company Form Test</h1>
+        <p>This page tests the Create New Company functionality directly in the browser</p>
+
+        <div id="authStatus" class="test-section info">
+            <h3>Authentication Status</h3>
+            <p>Checking authentication...</p>
+        </div>
+
+        <div id="loginSection" class="test-section" style="display: none;">
+            <h3>Login Required</h3>
+            <p>You need to login first to test the company creation functionality.</p>
+            <button onclick="window.location.href='http://localhost:3000/login'">Go to Login Page</button>
+        </div>
+
+        <div id="formTestSection" class="test-section" style="display: none;">
+            <h3>Test Company Creation Form</h3>
+            <div class="form-test">
+                <h4>Create New Company</h4>
+                <form id="companyForm">
+                    <label for="nama">Company Name *</label>
+                    <input type="text" id="nama" name="nama" placeholder="Enter company name" required>
+
+                    <label for="alamat">Address</label>
+                    <textarea id="alamat" name="alamat" placeholder="Enter company address" rows="3"></textarea>
+
+                    <label for="telepon">Phone Number</label>
+                    <input type="text" id="telepon" name="telepon" placeholder="Enter phone number">
+
+                    <label for="status">Status</label>
+                    <select id="status" name="status">
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                        <option value="SUSPENDED">Suspended</option>
+                    </select>
+
+                    <button type="submit" style="width: auto; margin-top: 15px;">Create Company</button>
+                </form>
+            </div>
+        </div>
+
+        <div id="testResults" class="test-section">
+            <h3>Test Results</h3>
+            <div id="results"></div>
+        </div>
+
+        <div class="test-section">
+            <h3>Quick Actions</h3>
+            <button onclick="testGraphQLConnection()">Test GraphQL Connection</button>
+            <button onclick="testAuthentication()">Test Authentication</button>
+            <button onclick="checkConsoleErrors()">Check Console Errors</button>
+            <button onclick="window.location.href='http://localhost:3000/dashboard/companies'">Go to Companies Page</button>
+        </div>
+    </div>
+
+    <script>
+        let authCookies = '';
+        
+        // Check authentication status on page load
+        window.onload = function() {
+            checkAuthenticationStatus();
+        };
+
+        async function checkAuthenticationStatus() {
+            const authStatus = document.getElementById('authStatus');
+            const loginSection = document.getElementById('loginSection');
+            const formTestSection = document.getElementById('formTestSection');
+            
+            try {
+                // Try to access a protected GraphQL query
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        query: 'query { companies { id nama } }'
+                    })
+                });
+
+                const result = await response.json();
+                
+                if (result.errors && result.errors[0].message === 'authentication required') {
+                    authStatus.className = 'test-section error';
+                    authStatus.innerHTML = '<h3>Authentication Status</h3><p>❌ Not authenticated. Please login first.</p>';
+                    loginSection.style.display = 'block';
+                } else if (result.data && result.data.companies) {
+                    authStatus.className = 'test-section success';
+                    authStatus.innerHTML = `<h3>Authentication Status</h3><p>✅ Authenticated successfully. Found ${result.data.companies.length} companies.</p>`;
+                    formTestSection.style.display = 'block';
+                    
+                    // Set up form submission
+                    setupFormSubmission();
+                } else {
+                    authStatus.className = 'test-section error';
+                    authStatus.innerHTML = '<h3>Authentication Status</h3><p>⚠️ Unexpected response from server.</p>';
+                }
+            } catch (error) {
+                authStatus.className = 'test-section error';
+                authStatus.innerHTML = `<h3>Authentication Status</h3><p>❌ Connection error: ${error.message}</p>`;
+            }
+        }
+
+        function setupFormSubmission() {
+            const form = document.getElementById('companyForm');
+            form.addEventListener('submit', async function(e) {
+                e.preventDefault();
+                
+                const formData = new FormData(form);
+                const companyData = {
+                    nama: formData.get('nama'),
+                    alamat: formData.get('alamat') || undefined,
+                    telepon: formData.get('telepon') || undefined,
+                    status: formData.get('status')
+                };
+
+                await testCreateCompany(companyData);
+            });
+        }
+
+        async function testCreateCompany(companyData) {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Testing company creation...</p>';
+
+            const createCompanyMutation = `
+                mutation CreateCompany($input: CreateCompanyInput!) {
+                    createCompany(input: $input) {
+                        id
+                        nama
+                        alamat
+                        telepon
+                        status
+                        createdAt
+                        updatedAt
+                    }
+                }
+            `;
+
+            try {
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        query: createCompanyMutation,
+                        variables: {
+                            input: companyData
+                        }
+                    })
+                });
+
+                const result = await response.json();
+                
+                if (result.errors) {
+                    resultsDiv.innerHTML = `
+                        <div class="error">
+                            <h4>❌ Company Creation Failed</h4>
+                            <p><strong>Error:</strong> ${result.errors[0].message}</p>
+                            <pre>${JSON.stringify(result.errors, null, 2)}</pre>
+                        </div>
+                    `;
+                } else if (result.data && result.data.createCompany) {
+                    const company = result.data.createCompany;
+                    resultsDiv.innerHTML = `
+                        <div class="success">
+                            <h4>✅ Company Created Successfully!</h4>
+                            <p><strong>ID:</strong> ${company.id}</p>
+                            <p><strong>Name:</strong> ${company.nama}</p>
+                            <p><strong>Address:</strong> ${company.alamat || 'N/A'}</p>
+                            <p><strong>Phone:</strong> ${company.telepon || 'N/A'}</p>
+                            <p><strong>Status:</strong> ${company.status}</p>
+                            <p><strong>Created:</strong> ${company.createdAt}</p>
+                        </div>
+                    `;
+                    
+                    // Clear the form
+                    document.getElementById('companyForm').reset();
+                } else {
+                    resultsDiv.innerHTML = `
+                        <div class="error">
+                            <h4>⚠️ Unexpected Response</h4>
+                            <pre>${JSON.stringify(result, null, 2)}</pre>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                resultsDiv.innerHTML = `
+                    <div class="error">
+                        <h4>❌ Request Error</h4>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+
+        async function testGraphQLConnection() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Testing GraphQL connection...</p>';
+
+            try {
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        query: 'query { __schema { queryType { name } } }'
+                    })
+                });
+
+                const result = await response.json();
+                
+                if (result.data) {
+                    resultsDiv.innerHTML = `
+                        <div class="success">
+                            <h4>✅ GraphQL Connection Working</h4>
+                            <p>Server responded successfully</p>
+                        </div>
+                    `;
+                } else {
+                    resultsDiv.innerHTML = `
+                        <div class="error">
+                            <h4>❌ GraphQL Connection Failed</h4>
+                            <pre>${JSON.stringify(result, null, 2)}</pre>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                resultsDiv.innerHTML = `
+                    <div class="error">
+                        <h4>❌ Connection Error</h4>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+
+        async function testAuthentication() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Testing authentication...</p>';
+
+            try {
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        query: 'query { companies { id nama status } }'
+                    })
+                });
+
+                const result = await response.json();
+                
+                if (result.data && result.data.companies) {
+                    resultsDiv.innerHTML = `
+                        <div class="success">
+                            <h4>✅ Authentication Working</h4>
+                            <p>Retrieved ${result.data.companies.length} companies</p>
+                        </div>
+                    `;
+                } else if (result.errors) {
+                    resultsDiv.innerHTML = `
+                        <div class="error">
+                            <h4>❌ Authentication Failed</h4>
+                            <p>${result.errors[0].message}</p>
+                        </div>
+                    `;
+                } else {
+                    resultsDiv.innerHTML = `
+                        <div class="error">
+                            <h4>⚠️ Unexpected Response</h4>
+                            <pre>${JSON.stringify(result, null, 2)}</pre>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                resultsDiv.innerHTML = `
+                    <div class="error">
+                        <h4>❌ Request Error</h4>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+
+        function checkConsoleErrors() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = `
+                <div class="info">
+                    <h4>Console Error Check</h4>
+                    <p>Open your browser's Developer Tools (F12) and check the Console tab for any JavaScript errors.</p>
+                    <p>Common issues to look for:</p>
+                    <ul>
+                        <li>Network errors (CORS, 404, 500)</li>
+                        <li>GraphQL mutation errors</li>
+                        <li>React component errors</li>
+                        <li>Apollo Client errors</li>
+                        <li>Form validation errors</li>
+                    </ul>
+                    <p>If you see any red error messages, that might explain why the form isn't working properly.</p>
+                </div>
+            `;
+        }
+    </script>
+</body>
+</html>

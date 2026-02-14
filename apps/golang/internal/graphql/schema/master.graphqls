@@ -7,11 +7,15 @@ Company represents a palm oil company entity.
 """
 type Company {
   id: ID!
-  nama: String!
-  alamat: String
-  telepon: String
+  name: String!
+  companyCode: String!
+  code: String! @goField(name: "CompanyCode")
+  description: String
+  logoUrl: String
+  address: String
+  phone: String
   status: CompanyStatus!
-  users: [User!]!
+  isActive: Boolean!
   estates: [Estate!]!
   createdAt: Time!
   updatedAt: Time!
@@ -28,8 +32,9 @@ Estate represents a plantation estate.
 """
 type Estate {
   id: ID!
-  nama: String!
-  lokasi: String
+  name: String!
+  code: String!
+  location: String
   luasHa: Float
   companyId: String!
   company: Company!
@@ -43,14 +48,15 @@ Block represents a plantation block within a division.
 """
 type Block {
   id: ID!
-  kodeBlok: String!
-  nama: String!
+  blockCode: String!
+  name: String!
   luasHa: Float
-  jenisTanaman: String
-  tahunTanam: Int
+  cropType: String
+  plantingYear: Int
   divisionId: String!
   division: Division!
   harvestRecords: [HarvestRecord!]!
+  isActive: Boolean!
   createdAt: Time!
   updatedAt: Time!
 }
@@ -60,8 +66,8 @@ Division represents a division within an estate for organizational structure.
 """
 type Division {
   id: ID!
-  nama: String!
-  kode: String!
+  name: String!
+  code: String!
   estateId: ID!
   estate: Estate!
   blocks: [Block!]!
@@ -91,15 +97,17 @@ UserEstateAssignment represents Manager assignments to multiple estates.
 """
 type UserEstateAssignment {
   id: ID!
+  assignmentId: ID!
   userId: ID!
-  user: User!
   estateId: ID!
   estate: Estate!
+  divisionAssignments: [UserDivisionAssignment!]
   isActive: Boolean!
-  assignedBy: ID!
+  assignedBy: ID
   assignedAt: Time!
   createdAt: Time!
   updatedAt: Time!
+  user: User
 }
 
 """
@@ -107,15 +115,16 @@ UserDivisionAssignment represents Asisten assignments to multiple divisions.
 """
 type UserDivisionAssignment {
   id: ID!
+  estateAssignmentId: ID!
   userId: ID!
-  user: User!
   divisionId: ID!
   division: Division!
   isActive: Boolean!
-  assignedBy: ID!
+  assignedBy: ID
   assignedAt: Time!
   createdAt: Time!
   updatedAt: Time!
+  user: User
 }
 
 """
@@ -124,81 +133,117 @@ UserCompanyAssignment represents Area Manager assignments to multiple companies.
 type UserCompanyAssignment {
   id: ID!
   userId: ID!
-  user: User!
   companyId: ID!
   company: Company!
+  estateAssignments: [UserEstateAssignment!]
   isActive: Boolean!
-  assignedBy: ID!
+  assignedBy: ID
   assignedAt: Time!
   createdAt: Time!
   updatedAt: Time!
+  user: User
 }
 
 input CreateCompanyInput {
-  nama: String!
-  alamat: String
-  telepon: String
+  name: String!
+  companyCode: String!
+  description: String
+  logoUrl: String
+  address: String
+  phone: String
+  status: CompanyStatus
+  isActive: Boolean
 }
 
 input UpdateCompanyInput {
   id: ID!
-  nama: String
-  alamat: String
-  telepon: String
+  name: String
+  companyCode: String
+  description: String
+  logoUrl: String
+  address: String
+  phone: String
   status: CompanyStatus
 }
 
 input CreateEstateInput {
-  nama: String!
-  lokasi: String
+  name: String!
+  code: String!
+  location: String
   luasHa: Float
   companyId: String!
 }
 
 input UpdateEstateInput {
   id: ID!
-  nama: String
-  lokasi: String
+  name: String
+  code: String
+  location: String
   luasHa: Float
 }
 
 input CreateBlockInput {
-  kodeBlok: String!
-  nama: String!
+  blockCode: String!
+  name: String!
   luasHa: Float
-  jenisTanaman: String
-  tahunTanam: Int
+  cropType: String
+  plantingYear: Int
   divisionId: String!
 }
 
 input UpdateBlockInput {
   id: ID!
-  kodeBlok: String
-  nama: String
+  blockCode: String
+  name: String
   luasHa: Float
-  jenisTanaman: String
-  tahunTanam: Int
+  cropType: String
+  plantingYear: Int
 }
 
 input CreateDivisionInput {
-  nama: String!
-  kode: String!
+  name: String!
+  code: String!
   estateId: String!
 }
 
 input UpdateDivisionInput {
   id: ID!
-  nama: String
-  kode: String
+  name: String
+  code: String
+}
+
+"""
+CompanyPaginationResponse represents a paginated list of companies.
+"""
+type CompanyPaginationResponse {
+  "List of companies"
+  data: [Company!]!
+  "Pagination metadata"
+  pagination: Pagination!
+}
+
+"""
+Pagination metadata for list responses.
+"""
+type Pagination {
+  "Current page number"
+  page: Int!
+  "Number of items per page"
+  limit: Int!
+  "Total number of items"
+  total: Int!
+  "Total number of pages"
+  pages: Int!
 }
 
 # Master data queries
 extend type Query {
   # Company Management Queries
-  "Retrieve all companies"
-  companies: [Company!]!
-  "Get a specific company by ID"
-  company(id: ID!): Company
+  "Get all companies with optional filtering and pagination"
+  companies(search: String, isActive: Boolean, page: Int, limit: Int): CompanyPaginationResponse! @requireAuth
+  
+  "Get specific company by ID"
+  company(id: ID!): Company @requireAuth
   
   # Estate Management Queries
   "Retrieve all estates across companies"
@@ -264,4 +309,71 @@ extend type Mutation {
   removeDivisionAssignment(id: ID!): Boolean!
   "Remove company assignment"
   removeCompanyAssignment(id: ID!): Boolean!
+}# Employee Schema for HRIS Integration
+
+type Employee {
+  id: ID!
+  nik: String!
+  name: String!
+  role: String! # e.g., "HARVESTER", "DRIVER", "SECURITY"
+  companyId: ID!
+  divisionId: ID
+  photoUrl: String
+  isActive: Boolean!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+input CreateEmployeeInput {
+  nik: String!
+  name: String!
+  role: String!
+  companyId: ID!
+  divisionId: ID
+  photoUrl: String
+}
+
+input UpdateEmployeeInput {
+  id: ID!
+  name: String
+  role: String
+  companyId: ID
+  divisionId: ID
+  photoUrl: String
+  isActive: Boolean
+}
+
+input SyncEmployeeInput {
+  nik: String!
+  name: String!
+  role: String!
+  companyId: ID!
+  photoUrl: String
+  isActive: Boolean!
+}
+
+extend type Query {
+  employees: [Employee!]!
+  employee(id: ID!): Employee
+  employeeByNIK(nik: String!, companyId: ID!): Employee
+  employeesByCompany(companyId: ID!): [Employee!]!
+}
+
+extend type Mutation {
+  createEmployee(input: CreateEmployeeInput!): Employee!
+  updateEmployee(input: UpdateEmployeeInput!): Employee!
+  syncEmployees(input: [SyncEmployeeInput!]!): [Employee!]!
+}
+extend type Subscription {
+  "Company created"
+  companyCreated: Company! @requireAuth @hasRole(roles: [SUPER_ADMIN, AREA_MANAGER, COMPANY_ADMIN])
+  
+  "Company updated"
+  companyUpdated: Company! @requireAuth @hasRole(roles: [SUPER_ADMIN, AREA_MANAGER, COMPANY_ADMIN])
+  
+  "Company deleted"
+  companyDeleted: ID! @requireAuth @hasRole(roles: [SUPER_ADMIN])
+  
+  "Company status changed"
+  companyStatusChanged: Company! @requireAuth @hasRole(roles: [SUPER_ADMIN, AREA_MANAGER, COMPANY_ADMIN])
 }

@@ -34,31 +34,52 @@ class EnhancedDatabaseService {
   final Logger _logger = Logger();
   
   // Service instances
-  late final DatabaseTablesService _tablesService;
-  late final DatabaseOperationsService _operationsService;
-  late final DatabaseSyncService _syncService;
+  final DatabaseTablesService _tablesService = DatabaseTablesService();
+  final DatabaseOperationsService _operationsService = DatabaseOperationsService();
+  final DatabaseSyncService _syncService = DatabaseSyncService();
   
   // Development mode - always recreate database for fresh schema
-  static const int _currentDatabaseVersion = 6; // Final schema: usage_metadata in used_tokens, removed redundant username from guest_logs
-  static const bool _isDevelopmentMode = true;
+  static const int _currentDatabaseVersion = 15; // Bumped: add sync_error to gate_check_photos
+  static const bool _isDevelopmentMode = false;
   
-  // Initialize services
-  void _initializeServices() {
-    _tablesService = DatabaseTablesService();
-    _operationsService = DatabaseOperationsService();
-    _syncService = DatabaseSyncService();
-  }
+
   
-  // Get database instance (singleton)
+  // Get database instance (singleton) with connection validation
   Future<Database> get database async {
+    if (_database != null) {
+      // Validate the connection is still usable
+      try {
+        await _database!.rawQuery('SELECT 1');
+      } catch (e) {
+        _logger.w('Database connection stale, reopening: $e');
+        try {
+          await _database!.close();
+        } catch (_) {}
+        _database = null;
+      }
+    }
     _database ??= await _initDatabase();
     return _database!;
+  }
+  
+  /// Force refresh database connection (call this if you get SQLITE_READONLY_DBMOVED)
+  Future<Database> refreshConnection() async {
+    _logger.i('Forcing database connection refresh...');
+    if (_database != null) {
+      try {
+        await _database!.close();
+      } catch (e) {
+        _logger.w('Error closing stale database: $e');
+      }
+      _database = null;
+    }
+    return await database;
   }
   
   // Initialize enhanced database with new schema
   Future<Database> _initDatabase() async {
     try {
-      _initializeServices();
+
       
       final Directory documentsDirectory = await getApplicationDocumentsDirectory();
       final String dbPath = path.join(documentsDirectory.path, 'agrinova_dev.db');
@@ -94,10 +115,11 @@ class EnhancedDatabaseService {
           dbPath,
           version: _currentDatabaseVersion,
           onCreate: _createEnhancedTables,
+          onUpgrade: _onUpgradeDatabase,
           onOpen: _onOpenDatabase,
         );
         _logger.i('✅ Database created successfully with NEW SCHEMA v$_currentDatabaseVersion');
-        _logger.i('✅ Schema: usage_metadata in used_tokens, removed redundant username from guest_logs');
+        _logger.i('✅ Schema: usage_metadata in used_tokens, removed redundant username from gate_guest_logs');
       } catch (error) {
         _logger.e('Database initialization failed', error: error);
         rethrow;
@@ -121,50 +143,170 @@ class EnhancedDatabaseService {
     _logger.i('Enhanced database tables created successfully');
   }
   
+  // Database upgrade handler
+  Future<void> _onUpgradeDatabase(Database db, int oldVersion, int newVersion) async {
+    _logger.i('Upgrading database from v$oldVersion to v$newVersion');
+
+    if (oldVersion < 12) {
+      // v12: Fix gate_check_photos CHECK constraints for photo sync
+      // Recreate table with expanded photo_type CHECK (adds VEHICLE_FRONT, VEHICLE_BACK)
+      // and default values for file_extension/mime_type
+      _logger.i('Applying v12 migration: expanding gate_check_photos constraints');
+      try {
+        // Backup existing data
+        await db.execute('CREATE TABLE IF NOT EXISTS gate_check_photos_backup_v11 AS SELECT * FROM gate_check_photos');
+
+        // Drop and recreate with corrected CHECK constraints
+        await db.execute('DROP TABLE IF EXISTS gate_check_photos');
+        await db.execute('''
+          CREATE TABLE gate_check_photos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            photo_id TEXT UNIQUE NOT NULL,
+            related_record_type TEXT NOT NULL CHECK (related_record_type IN ('GATE_CHECK', 'GUEST_LOG', 'QR_SCAN')),
+            related_record_id TEXT NOT NULL,
+            file_path TEXT NOT NULL,
+            file_name TEXT NOT NULL,
+            original_file_name TEXT,
+            file_size INTEGER NOT NULL,
+            file_extension TEXT NOT NULL DEFAULT '.jpg',
+            mime_type TEXT NOT NULL DEFAULT 'image/jpeg',
+            photo_type TEXT NOT NULL CHECK (photo_type IN ('ENTRY', 'EXIT', 'VEHICLE', 'VEHICLE_FRONT', 'VEHICLE_BACK', 'GUEST', 'DOCUMENT', 'QR_CODE')),
+            latitude REAL,
+            longitude REAL,
+            taken_at INTEGER NOT NULL,
+            created_by TEXT NOT NULL,
+            created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
+            synced_at INTEGER,
+            sync_status TEXT DEFAULT 'PENDING',
+            is_uploaded INTEGER DEFAULT 0,
+            upload_url TEXT,
+            server_photo_id TEXT,
+            FOREIGN KEY (created_by) REFERENCES users (user_id) ON DELETE RESTRICT
+          )
+        ''');
+
+        // Restore data from backup (if any existed)
+        try {
+          await db.execute('''
+            INSERT INTO gate_check_photos (photo_id, related_record_type, related_record_id, file_path, file_name, file_size, photo_type, latitude, longitude, taken_at, created_by, synced_at, sync_status, is_uploaded, upload_url, server_photo_id)
+            SELECT photo_id, related_record_type, related_record_id, file_path, file_name, file_size,
+              CASE WHEN photo_type IN ('ENTRY', 'EXIT', 'VEHICLE', 'VEHICLE_FRONT', 'VEHICLE_BACK', 'GUEST', 'DOCUMENT', 'QR_CODE') THEN photo_type ELSE 'VEHICLE' END,
+              latitude, longitude, taken_at, created_by, synced_at, sync_status, is_uploaded, upload_url, server_photo_id
+            FROM gate_check_photos_backup_v11
+          ''');
+        } catch (e) {
+          _logger.w('No data to restore from backup: $e');
+        }
+
+        // Recreate indexes
+        await db.execute('CREATE INDEX IF NOT EXISTS idx_gate_check_photos_photo_id ON gate_check_photos (photo_id)');
+        await db.execute('CREATE INDEX IF NOT EXISTS idx_gate_check_photos_sync_status ON gate_check_photos (sync_status)');
+        await db.execute('CREATE INDEX IF NOT EXISTS idx_gate_check_photos_related_record ON gate_check_photos (related_record_type, related_record_id)');
+
+        // Cleanup backup
+        await db.execute('DROP TABLE IF EXISTS gate_check_photos_backup_v11');
+
+        _logger.i('v12 migration completed successfully');
+      } catch (e) {
+        _logger.e('v12 migration failed', error: e);
+      }
+    }
+
+    if (oldVersion < 14) {
+      // v14: Remove FK from gate_check_photos & ensure updated_at exists
+      _logger.i('Applying v14 migration: recreating gate_check_photos without FK constraint');
+      try {
+        await db.execute('DROP TABLE IF EXISTS gate_check_photos');
+        await db.execute('''
+          CREATE TABLE gate_check_photos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            photo_id TEXT UNIQUE NOT NULL,
+            related_record_type TEXT NOT NULL CHECK (related_record_type IN ('GATE_CHECK', 'GUEST_LOG', 'QR_SCAN')),
+            related_record_id TEXT NOT NULL,
+            file_path TEXT NOT NULL,
+            file_name TEXT NOT NULL,
+            original_file_name TEXT,
+            file_size INTEGER NOT NULL,
+            file_extension TEXT NOT NULL DEFAULT '.jpg',
+            mime_type TEXT NOT NULL DEFAULT 'image/jpeg',
+            photo_type TEXT NOT NULL CHECK (photo_type IN ('ENTRY', 'EXIT', 'VEHICLE', 'VEHICLE_FRONT', 'VEHICLE_BACK', 'GUEST', 'DOCUMENT', 'QR_CODE')),
+            latitude REAL,
+            longitude REAL,
+            taken_at INTEGER NOT NULL,
+            created_by TEXT NOT NULL,
+            created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
+            updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
+            synced_at INTEGER,
+            sync_status TEXT DEFAULT 'PENDING',
+            is_uploaded INTEGER DEFAULT 0,
+            upload_url TEXT,
+            server_photo_id TEXT
+          )
+        ''');
+        _logger.i('✅ v14 migration finished successfully');
+      } catch (e) {
+        _logger.e('❌ v14 migration failed', error: e);
+      }
+    }
+
+    if (oldVersion < 15) {
+      // v15: Add sync_error to gate_check_photos table
+      _logger.i('Applying v15 migration: adding sync_error to gate_check_photos');
+      try {
+        await db.execute('ALTER TABLE gate_check_photos ADD COLUMN sync_error TEXT');
+        _logger.i('✅ v15 migration finished successfully');
+      } catch (e) {
+        _logger.w('⚠️ v15 migration skipped or failed (column might already exist): $e');
+      }
+    }
+  }
+
   // Database open handler
   Future<void> _onOpenDatabase(Database db) async {
     try {
       _logger.i('Configuring database PRAGMA settings');
       
       // Essential PRAGMA settings for performance and reliability
+      // Use rawQuery for PRAGMA commands as execute() doesn't work on some Android versions
       try {
-        // Temporarily disable foreign keys for development to fix guest_logs constraint issue
+        // Temporarily disable foreign keys for development to fix gate_guest_logs constraint issue
         _logger.i('Development mode: $_isDevelopmentMode');
         if (_isDevelopmentMode) {
-          await db.execute('PRAGMA foreign_keys = OFF');
+          await db.rawQuery('PRAGMA foreign_keys = OFF');
           _logger.w('🔥 Foreign keys DISABLED for development mode');
-          
+
           // Verify the setting
           final result = await db.rawQuery('PRAGMA foreign_keys');
           _logger.i('✅ Foreign keys pragma verification: $result');
         } else {
-          await db.execute('PRAGMA foreign_keys = ON');
+          await db.rawQuery('PRAGMA foreign_keys = ON');
           _logger.i('Foreign keys enabled for production mode');
         }
       } catch (e) {
         _logger.w('Failed to configure foreign keys', error: e);
       }
       
+      // Use rawQuery for PRAGMA commands as execute() doesn't work on some Android versions
       try {
-        await db.execute('PRAGMA journal_mode = WAL');
+        await db.rawQuery('PRAGMA journal_mode = WAL');
       } catch (e) {
         _logger.w('Failed to set journal mode', error: e);
       }
-      
+
       try {
-        await db.execute('PRAGMA synchronous = NORMAL');
+        await db.rawQuery('PRAGMA synchronous = NORMAL');
       } catch (e) {
         _logger.w('Failed to set synchronous mode', error: e);
       }
-      
+
       try {
-        await db.execute('PRAGMA cache_size = -2000');
+        await db.rawQuery('PRAGMA cache_size = -2000');
       } catch (e) {
         _logger.w('Failed to set cache size', error: e);
       }
-      
+
       try {
-        await db.execute('PRAGMA temp_store = MEMORY');
+        await db.rawQuery('PRAGMA temp_store = MEMORY');
       } catch (e) {
         _logger.w('Failed to set temp store', error: e);
       }
@@ -420,9 +562,9 @@ class EnhancedDatabaseService {
     return await _operationsService.insert(db, table, values);
   }
   
-  Future<int> update(String table, Map<String, dynamic> values, String whereClause, List<dynamic> whereArgs) async {
+  Future<int> update(String table, Map<String, dynamic> values, {String? where, List<Object?>? whereArgs}) async {
     final db = await database;
-    return await _operationsService.update(db, table, values, whereClause, whereArgs);
+    return await _operationsService.update(db, table, values, where: where, whereArgs: whereArgs);
   }
   
   Future<int> delete(String table, String whereClause, List<dynamic> whereArgs) async {
@@ -473,8 +615,8 @@ class EnhancedDatabaseService {
       final tables = [
         'users', 'companies', 'estates', 'divisions', 'blocks', 'employees',
         'harvest_records', 'harvest_employees', 'tbs_records',
-        'gate_check_records', 'gate_check_stats', 'qr_scan_history',
-        'guest_logs', 'gate_check_photos',
+        'gate_check_records', 'gate_check_stats', 'gate_qr_scan_history', 'gate_qr_tokens',
+        'gate_guest_logs', 'gate_employee_logs', 'gate_check_photos',
         'sync_queue', 'sync_conflicts', 'sync_log', 'sync_logs', 'notifications'
       ];
       

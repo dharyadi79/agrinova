@@ -1,25 +1,34 @@
 @echo off
+setlocal
 echo.
 echo ===============================================
 echo   Agrinova API Server Startup Manager
 echo ===============================================
 echo.
 
-REM Change to API directory
-cd /d "E:\agrinova\apps\api"
+REM Resolve repo root (one level up from scripts/)
+set "SCRIPT_DIR=%~dp0"
+set "ROOT_DIR=%SCRIPT_DIR%.."
 
-REM Check if port 3001 is in use and kill if necessary
-echo 🔍 Checking port 3001 availability...
-node "E:\agrinova\scripts\port-manager.js" kill 3001
+REM Change to API directory
+cd /d "%ROOT_DIR%\apps\golang"
+if errorlevel 1 (
+  echo ERROR: API directory not found: "%ROOT_DIR%\apps\golang"
+  exit /b 1
+)
+
+REM Check if port 8080 is in use and kill if necessary
+echo Checking port 8080 availability...
+node "%ROOT_DIR%\scripts\port-manager.js" kill 8080
 
 echo.
-echo 🚀 Starting NestJS API Server...
-echo    Server will be available at: http://localhost:3001
-echo    API Documentation: http://localhost:3001/docs
+echo Starting Go GraphQL API Server...
+echo    Server will be available at: http://localhost:8080/graphql
 echo    Press Ctrl+C to stop the server
 echo.
 
 REM Start the API server
-npm run start:dev
+go run ./cmd/server/main.go
 
 pause
+endlocal

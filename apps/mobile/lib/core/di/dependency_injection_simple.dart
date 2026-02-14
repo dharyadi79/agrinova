@@ -1,3 +1,19 @@
+/// @deprecated This file is deprecated and not used.
+/// Use [dependency_injection.dart] instead for all service registrations.
+/// This file will be removed in a future version.
+///
+/// The main DI file is `dependency_injection.dart` which contains:
+/// - External dependencies (SharedPreferences, Logger, Connectivity, etc.)
+/// - Core services (JWT, Database, GraphQL, etc.)
+/// - Repositories and BLoCs
+///
+/// Access services via `service_locator.dart`:
+/// ```dart
+/// import 'package:agrinova_mobile/core/di/service_locator.dart';
+/// final authService = ServiceLocator.get<AuthService>();
+/// ```
+library deprecated_di;
+
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:logger/logger.dart';
@@ -36,6 +52,7 @@ import '../../features/auth/data/services/graphql_auth_service.dart';
 
 final GetIt sl = GetIt.instance;
 
+@Deprecated('Use ServiceLocator from dependency_injection.dart instead')
 class ServiceLocator {
   static Future<void> init() async {
     await _registerExternalDependencies();
@@ -92,7 +109,6 @@ class ServiceLocator {
     sl.registerLazySingleton<BiometricAuthService>(() => BiometricAuthService(
       localAuth: sl<LocalAuthentication>(),
       jwtStorageService: sl<JWTStorageService>(),
-      deviceService: sl<DeviceService>(),
     ));
 
     // Register Enhanced Database Service

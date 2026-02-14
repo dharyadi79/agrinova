@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Language Switching Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        .test-section {
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success {
+            background-color: #d4edda;
+            border-color: #c3e6cb;
+            color: #155724;
+        }
+        .info {
+            background-color: #d1ecf1;
+            border-color: #bee5eb;
+            color: #0c5460;
+        }
+    </style>
+</head>
+<body>
+    <h1>Language Switching Fix Test</h1>
+
+    <div class="test-section info">
+        <h2>How to Test:</h2>
+        <ol>
+            <li>Open the web app at <a href="http://localhost:3001" target="_blank">http://localhost:3001</a></li>
+            <li>Login with any credentials (e.g., super-admin@agrinova.com / admin123)</li>
+            <li>Look for the language switcher in the topbar (globe icon)</li>
+            <li>Click the language switcher and select English or Indonesian</li>
+            <li>Observe the following:</li>
+        </ol>
+    </div>
+
+    <div class="test-section success">
+        <h2>Expected Behavior:</h2>
+        <ul>
+            <li>✅ Language should change WITHOUT page reload</li>
+            <li>✅ Topbar text should update immediately</li>
+            <li>✅ Sidebar menu items should update immediately</li>
+            <li>✅ Page content should update immediately</li>
+            <li>✅ A loading spinner should appear during language switch</li>
+            <li>✅ Language preference should be saved</li>
+        </ul>
+    </div>
+
+    <div class="test-section info">
+        <h2>What was fixed:</h2>
+        <ul>
+            <li>Removed window.location.reload() from TopbarLanguageSwitcher</li>
+            <li>Added LanguageContext for global language state management</li>
+            <li>Created useLanguageChange hook for dynamic translations</li>
+            <li>Updated all components to use dynamic translation hooks</li>
+        </ul>
+    </div>
+
+    <div class="test-section">
+        <h2>Test Checklist:</h2>
+        <input type="checkbox" id="test1"> <label for="test1">Language switcher has globe icon and shows current language</label><br>
+        <input type="checkbox" id="test2"> <label for="test2">Clicking language switcher shows dropdown with EN/ID options</label><br>
+        <input type="checkbox" id="test3"> <label for="test3">No page reload when switching languages</label><br>
+        <input type="checkbox" id="test4"> <label for="test4">Topbar text updates immediately</label><br>
+        <input type="checkbox" id="test5"> <label for="test5">Sidebar menu items update immediately</label><br>
+        <input type="checkbox" id="test6"> <label for="test6">Page content updates immediately</label><br>
+        <input type="checkbox" id="test7"> <label for="test7">Loading spinner shows during switch</label><br>
+        <input type="checkbox" id="test8"> <label for="test8">Language preference persists after refresh</label><br>
+    </div>
+</body>
+</html>

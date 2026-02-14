@@ -99,8 +99,8 @@ export function HierarchicalOrgChart({
   };
 
   const buildOrgHierarchy = (users: User[], defaultExpanded: boolean): OrgNode[] => {
-    const areaManagers = users.filter(u => u.role === 'area_manager');
-    const managers = users.filter(u => u.role === 'manager');
+    const areaManagers = users.filter(u => u.role === 'AREA_MANAGER');
+    const managers = users.filter(u => u.role === 'MANAGER');
 
     // Create area manager nodes with their direct reports
     const areaManagerNodes: OrgNode[] = areaManagers.map(areaManager => ({
@@ -124,7 +124,7 @@ export function HierarchicalOrgChart({
         user: {
           id: 'unassigned',
           name: 'Unassigned Managers',
-          role: 'manager' as const,
+          role: 'MANAGER' as const,
           email: 'unassigned@agrinova.com',
           permissions: [],
           createdAt: new Date(),

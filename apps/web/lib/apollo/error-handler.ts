@@ -1,5 +1,17 @@
-import { ApolloError, ServerError, ServerParseError } from '@apollo/client';
+import { ApolloError } from '@apollo/client/errors';
 import { GraphQLError } from 'graphql';
+
+// Local type definitions for network error types
+interface ServerError extends Error {
+  result: Record<string, unknown>;
+  statusCode: number;
+}
+
+interface ServerParseError extends Error {
+  response: Response;
+  bodyText: string;
+  statusCode: number;
+}
 
 export interface GraphQLErrorInfo {
   type: 'network' | 'graphql' | 'server' | 'authentication' | 'validation' | 'unknown';
@@ -34,9 +46,9 @@ export function parseGraphQLError(error: ApolloError): GraphQLErrorInfo[] {
   // Handle network errors
   if (error.networkError) {
     const networkError = error.networkError;
-    
+
     if ('statusCode' in networkError) {
-      const serverError = networkError as ServerError;
+      const serverError = networkError as unknown as ServerError;
       errors.push({
         type: getNetworkErrorType(serverError.statusCode),
         message: getNetworkErrorMessage(serverError.statusCode),
@@ -44,7 +56,7 @@ export function parseGraphQLError(error: ApolloError): GraphQLErrorInfo[] {
         originalError: networkError
       });
     } else if ('parseError' in networkError) {
-      const parseError = networkError as ServerParseError;
+      const parseError = networkError as unknown as ServerParseError;
       errors.push({
         type: 'server',
         message: 'Server response could not be parsed',

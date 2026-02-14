@@ -28,6 +28,10 @@ class PhotoSyncService {
   final PhotoCompressionService _compressionService = PhotoCompressionService();
   final EnhancedDatabaseService _db = EnhancedDatabaseService();
 
+  // Photo queue limits to prevent storage exhaustion
+  static const int _maxPhotoQueueSize = 1000;
+  static const Duration _photoRetentionPeriod = Duration(days: 30);
+
   bool _syncInProgress = false;
   int _currentSyncProgress = 0;
   int _totalSyncItems = 0;
@@ -44,6 +48,28 @@ class PhotoSyncService {
   }) async {
     try {
       _logger.d('Queueing photo for upload: ${path.basename(photoFile.path)} (type: $photoType)');
+
+      // Check queue size before inserting to prevent storage exhaustion
+      final countResult = await _db.rawQuery(
+        "SELECT COUNT(*) as count FROM photo_sync_queue WHERE sync_status IN ('PENDING', 'FAILED')"
+      );
+      final currentCount = (countResult.first['count'] as int?) ?? 0;
+
+      if (currentCount >= _maxPhotoQueueSize) {
+        _logger.w('Photo queue at maximum capacity ($currentCount). Pruning old records...');
+        await _prunePhotoQueue();
+
+        // Recheck after pruning
+        final recheckResult = await _db.rawQuery(
+          "SELECT COUNT(*) as count FROM photo_sync_queue WHERE sync_status IN ('PENDING', 'FAILED')"
+        );
+        final recheckCount = (recheckResult.first['count'] as int?) ?? 0;
+
+        if (recheckCount >= _maxPhotoQueueSize) {
+          _logger.e('Photo queue still full after pruning ($recheckCount)');
+          throw PhotoSyncException('Photo queue full. Please sync data before adding more photos.');
+        }
+      }
 
       // Validate photo file
       final validation = await _compressionService.validatePhoto(photoFile);
@@ -420,8 +446,8 @@ class PhotoSyncService {
         'sync_status': status,
         'last_sync_attempt': DateTime.now().millisecondsSinceEpoch,
       },
-      'local_id = ?',
-      [localId],
+      where: 'local_id = ?',
+      whereArgs: [localId],
     );
   }
 
@@ -433,8 +459,8 @@ class PhotoSyncService {
         'server_photo_id': serverPhotoId,
         'synced_at': DateTime.now().millisecondsSinceEpoch,
       },
-      'local_id = ?',
-      [localId],
+      where: 'local_id = ?',
+      whereArgs: [localId],
     );
   }
 
@@ -458,8 +484,8 @@ class PhotoSyncService {
           'last_error': error,
           'last_sync_attempt': DateTime.now().millisecondsSinceEpoch,
         },
-        'local_id = ?',
-        [localId],
+        where: 'local_id = ?',
+        whereArgs: [localId],
       );
     }
   }
@@ -478,6 +504,65 @@ class PhotoSyncService {
     // In a real implementation, you would notify UI about progress
     // This could use a stream controller or callback
     _logger.d('Sync progress: $_currentSyncProgress/$_totalSyncItems');
+  }
+
+  /// Prune old photo queue records to prevent storage exhaustion
+  Future<void> _prunePhotoQueue() async {
+    try {
+      final cutoffTime = DateTime.now()
+          .subtract(_photoRetentionPeriod)
+          .millisecondsSinceEpoch;
+
+      // Delete successfully synced photos older than retention period
+      final deletedSynced = await _db.delete(
+        'photo_sync_queue',
+        "sync_status = 'SYNCED' AND created_at < ?",
+        [cutoffTime],
+      );
+      _logger.d('Pruned $deletedSynced old synced photos');
+
+      // Delete failed photos older than retention period with max retries exhausted
+      final deletedFailed = await _db.delete(
+        'photo_sync_queue',
+        "sync_status = 'FAILED' AND created_at < ? AND retry_count >= 5",
+        [cutoffTime],
+      );
+      _logger.d('Pruned $deletedFailed old failed photos');
+
+      _logger.i('Photo queue pruned: ${deletedSynced + deletedFailed} records removed');
+    } catch (e) {
+      _logger.e('Error pruning photo queue', error: e);
+    }
+  }
+
+  /// Get photo queue statistics for monitoring
+  Future<Map<String, int>> getPhotoQueueStats() async {
+    try {
+      final stats = <String, int>{};
+
+      final pending = await _db.rawQuery(
+        "SELECT COUNT(*) as count FROM photo_sync_queue WHERE sync_status = 'PENDING'"
+      );
+      stats['pending'] = (pending.first['count'] as int?) ?? 0;
+
+      final failed = await _db.rawQuery(
+        "SELECT COUNT(*) as count FROM photo_sync_queue WHERE sync_status = 'FAILED'"
+      );
+      stats['failed'] = (failed.first['count'] as int?) ?? 0;
+
+      final synced = await _db.rawQuery(
+        "SELECT COUNT(*) as count FROM photo_sync_queue WHERE sync_status = 'SYNCED'"
+      );
+      stats['synced'] = (synced.first['count'] as int?) ?? 0;
+
+      stats['total'] = stats['pending']! + stats['failed']! + stats['synced']!;
+      stats['maxSize'] = _maxPhotoQueueSize;
+
+      return stats;
+    } catch (e) {
+      _logger.e('Error getting photo queue stats', error: e);
+      return {'total': 0, 'maxSize': _maxPhotoQueueSize};
+    }
   }
 }
 

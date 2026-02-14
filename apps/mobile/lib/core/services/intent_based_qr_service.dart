@@ -24,34 +24,31 @@ import 'device_service.dart';
 /// - Device binding and trust management
 class IntentBasedQRService {
   static final Logger _logger = Logger();
-  
+
   final EnhancedDatabaseService _db;
   final AgroGraphQLClient _graphqlClient;
   final JWTStorageService _jwtStorage;
   final ConnectivityService _connectivity;
-  final DeviceService _deviceService;
-  
+
   // Intent-based QR configuration
   static const Duration _qrTokenExpiry = Duration(hours: 24);
   static const Duration _qrScanWindow = Duration(minutes: 15);
   static const String _qrIssuer = 'agrinova-gate-system';
-  
+
   // QR token state management
   final Map<String, QRTokenData> _activeTokens = {};
   final StreamController<QREvent> _qrEventController = StreamController.broadcast();
   Timer? _tokenCleanupTimer;
-  
+
   IntentBasedQRService({
     required EnhancedDatabaseService database,
     required AgroGraphQLClient graphqlClient,
     required JWTStorageService jwtStorage,
     required ConnectivityService connectivity,
-    required DeviceService deviceService,
   }) : _db = database,
        _graphqlClient = graphqlClient,
        _jwtStorage = jwtStorage,
-       _connectivity = connectivity,
-       _deviceService = deviceService {
+       _connectivity = connectivity {
     _initializeService();
   }
   
@@ -77,9 +74,8 @@ class IntentBasedQRService {
     required String guestCompany,
     required String vehiclePlate,
     required String vehicleType,
-    required String purpose,
+    required String destination,
     String? notes,
-    int? estimatedDuration,
   }) async {
     try {
       _logger.d('Generating QR token with intent: $generationIntent');
@@ -90,8 +86,8 @@ class IntentBasedQRService {
       }
       
       // Get device information
-      final deviceId = await _deviceService.getDeviceId();
-      final deviceFingerprint = await _deviceService.getDeviceFingerprint();
+      final deviceId = await DeviceService.getDeviceId();
+      final deviceFingerprint = await DeviceService.getDeviceFingerprint();
       
       // Create token data
       final tokenId = _generateTokenId();
@@ -103,9 +99,8 @@ class IntentBasedQRService {
         guestCompany: guestCompany,
         vehiclePlate: vehiclePlate,
         vehicleType: vehicleType,
-        purpose: purpose,
+        destination: destination,
         notes: notes,
-        estimatedDuration: estimatedDuration,
         generatedAt: DateTime.now(),
         expiresAt: DateTime.now().add(_qrTokenExpiry),
         generatedBy: await _getCurrentUserId(),
@@ -196,7 +191,7 @@ class IntentBasedQRService {
       }
       
       // Get scanner device info
-      final scannerDeviceId = await _deviceService.getDeviceId();
+      final scannerDeviceId = await DeviceService.getDeviceId();
       final generatorDeviceId = jwtData['device_id'] as String?;
       final isCrossDevice = scannerDeviceId != generatorDeviceId;
       
@@ -205,11 +200,11 @@ class IntentBasedQRService {
         tokenId: tokenId,
         scanIntent: scanIntent,
         generationIntent: generationIntent,
-        guestName: jwtData['guest_name'],
+        guestName: jwtData['driver_name'],
         guestCompany: jwtData['guest_company'],
         vehiclePlate: jwtData['vehicle_plate'],
         vehicleType: jwtData['vehicle_type'],
-        purpose: jwtData['purpose'],
+        destination: jwtData['destination'] ?? jwtData['purpose'],
         scannerDeviceId: scannerDeviceId,
         generatorDeviceId: generatorDeviceId,
         isCrossDevice: isCrossDevice,
@@ -294,13 +289,12 @@ class IntentBasedQRService {
         'token_id': tokenData.tokenId,
         'generation_intent': tokenData.generationIntent,
         'allowed_scan': tokenData.allowedScan,
-        'guest_name': tokenData.guestName,
+        'driver_name': tokenData.guestName,
         'guest_company': tokenData.guestCompany,
         'vehicle_plate': tokenData.vehiclePlate,
         'vehicle_type': tokenData.vehicleType,
-        'purpose': tokenData.purpose,
+        'destination': tokenData.destination,
         'notes': tokenData.notes,
-        'estimated_duration': tokenData.estimatedDuration,
         'device_id': tokenData.deviceId,
         'device_fingerprint': tokenData.deviceFingerprint,
         'cross_device': tokenData.crossDeviceEnabled,
@@ -350,7 +344,7 @@ class IntentBasedQRService {
       'token_id': tokenData.tokenId,
       'generation_intent': tokenData.generationIntent,
       'allowed_scan': tokenData.allowedScan,
-      'guest_name': tokenData.guestName,
+      'driver_name': tokenData.guestName,
       'vehicle_plate': tokenData.vehiclePlate,
       'jwt_token': jwtToken,
       'generated_at': tokenData.generatedAt.toIso8601String(),
@@ -384,17 +378,15 @@ class IntentBasedQRService {
   
   /// Store token locally in database
   Future<void> _storeTokenLocally(QRTokenData tokenData) async {
-    await _db.insert('qr_tokens', {
+    await _db.insert('gate_qr_tokens', {
       'token_id': tokenData.tokenId,
       'generation_intent': tokenData.generationIntent,
       'allowed_scan': tokenData.allowedScan,
-      'guest_name': tokenData.guestName,
-      'guest_company': tokenData.guestCompany,
+      'driver_name': tokenData.guestName,
       'vehicle_plate': tokenData.vehiclePlate,
       'vehicle_type': tokenData.vehicleType,
-      'purpose': tokenData.purpose,
+      'purpose': tokenData.destination,
       'notes': tokenData.notes,
-      'estimated_duration': tokenData.estimatedDuration,
       'generated_at': tokenData.generatedAt.millisecondsSinceEpoch,
       'expires_at': tokenData.expiresAt.millisecondsSinceEpoch,
       'generated_by': tokenData.generatedBy,
@@ -410,15 +402,14 @@ class IntentBasedQRService {
   
   /// Store validation locally in database
   Future<void> _storeValidationLocally(QRValidationData validationData) async {
-    await _db.insert('qr_validations', {
+    await _db.insert('gate_qr_validations', {
       'token_id': validationData.tokenId,
       'scan_intent': validationData.scanIntent,
       'generation_intent': validationData.generationIntent,
-      'guest_name': validationData.guestName,
-      'guest_company': validationData.guestCompany,
+      'driver_name': validationData.guestName,
       'vehicle_plate': validationData.vehiclePlate,
       'vehicle_type': validationData.vehicleType,
-      'purpose': validationData.purpose,
+      'purpose': validationData.destination,
       'scanner_device_id': validationData.scannerDeviceId,
       'generator_device_id': validationData.generatorDeviceId,
       'is_cross_device': validationData.isCrossDevice ? 1 : 0,
@@ -433,7 +424,7 @@ class IntentBasedQRService {
   /// Check if token is already used
   Future<Map<String, dynamic>?> _checkTokenUsage(String tokenId) async {
     final result = await _db.query(
-      'qr_validations',
+      'gate_qr_validations',
       where: 'token_id = ?',
       whereArgs: [tokenId],
       limit: 1,
@@ -445,7 +436,7 @@ class IntentBasedQRService {
   /// Mark token as used
   Future<void> _markTokenAsUsed(String tokenId, QRValidationData validationData) async {
     await _db.update(
-      'qr_tokens',
+      'gate_qr_tokens',
       {
         'status': QRTokenStatus.used.name,
         'used_at': validationData.validatedAt.millisecondsSinceEpoch,
@@ -453,8 +444,8 @@ class IntentBasedQRService {
         'scanner_device_id': validationData.scannerDeviceId,
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       },
-      'token_id = ?',
-      [tokenId],
+      where: 'token_id = ?',
+      whereArgs: [tokenId],
     );
   }
   
@@ -464,7 +455,7 @@ class IntentBasedQRService {
       'qr_data_hash': sha256.convert(utf8.encode(qrData)).toString(),
       'scan_intent': scanIntent,
       'error_message': error,
-      'scanner_device_id': await _deviceService.getDeviceId(),
+      'scanner_device_id': await DeviceService.getDeviceId(),
       'attempted_at': DateTime.now().millisecondsSinceEpoch,
       'created_at': DateTime.now().millisecondsSinceEpoch,
     });
@@ -474,7 +465,7 @@ class IntentBasedQRService {
   Future<String> _getJWTSecret() async {
     // In production, this should be a secure key derivation
     // For now, using a combination of device ID and stored secret
-    final deviceId = await _deviceService.getDeviceId();
+    final deviceId = await DeviceService.getDeviceId();
     final baseSecret = await _jwtStorage.getOfflineToken() ?? 'agrinova_default_qr_secret';
     
     return sha256.convert(utf8.encode('$deviceId:$baseSecret')).toString();
@@ -495,9 +486,8 @@ class IntentBasedQRService {
         guestCompany: tokenData.guestCompany,
         vehiclePlate: tokenData.vehiclePlate,
         vehicleType: tokenData.vehicleType,
-        purpose: tokenData.purpose,
+        purpose: tokenData.destination,
         notes: tokenData.notes,
-        estimatedDuration: tokenData.estimatedDuration,
         deviceId: tokenData.deviceId,
       );
       
@@ -505,10 +495,10 @@ class IntentBasedQRService {
       
       if (!result.hasException) {
         await _db.update(
-          'qr_tokens',
+          'gate_qr_tokens',
           {'sync_status': 'SYNCED', 'synced_at': DateTime.now().millisecondsSinceEpoch},
-          'token_id = ?',
-          [tokenData.tokenId],
+          where: 'token_id = ?',
+          whereArgs: [tokenData.tokenId],
         );
       }
     } catch (e) {
@@ -530,10 +520,10 @@ class IntentBasedQRService {
       
       if (!result.hasException) {
         await _db.update(
-          'qr_validations',
+          'gate_qr_validations',
           {'sync_status': 'SYNCED', 'synced_at': DateTime.now().millisecondsSinceEpoch},
-          'token_id = ?',
-          [validationData.tokenId],
+          where: 'token_id = ?',
+          whereArgs: [validationData.tokenId],
         );
       }
     } catch (e) {
@@ -546,7 +536,7 @@ class IntentBasedQRService {
     try {
       final now = DateTime.now().millisecondsSinceEpoch;
       final activeTokens = await _db.query(
-        'qr_tokens',
+        'gate_qr_tokens',
         where: 'status = ? AND expires_at > ?',
         whereArgs: [QRTokenStatus.active.name, now],
       );
@@ -578,10 +568,10 @@ class IntentBasedQRService {
       
       // Update database
       _db.update(
-        'qr_tokens',
+        'gate_qr_tokens',
         {'status': QRTokenStatus.expired.name, 'updated_at': now.millisecondsSinceEpoch},
-        'token_id = ?',
-        [tokenId],
+        where: 'token_id = ?',
+        whereArgs: [tokenId],
       );
     }
     
@@ -617,7 +607,7 @@ class IntentBasedQRService {
   /// Get QR validation history
   Future<List<QRValidationData>> getValidationHistory({int limit = 50}) async {
     final results = await _db.query(
-      'qr_validations',
+      'gate_qr_validations',
       orderBy: 'validated_at DESC',
       limit: limit,
     );
@@ -656,7 +646,7 @@ class IntentBasedQRService {
     
     // Sync pending validations
     final pendingValidations = await _db.query(
-      'qr_validations',
+      'gate_qr_validations',
       where: 'sync_status = ?',
       whereArgs: ['PENDING'],
     );
@@ -694,9 +684,8 @@ class QRTokenData {
   final String guestCompany;
   final String vehiclePlate;
   final String vehicleType;
-  final String purpose;
+  final String destination;
   final String? notes;
-  final int? estimatedDuration;
   final DateTime generatedAt;
   final DateTime expiresAt;
   final String generatedBy;
@@ -716,9 +705,8 @@ class QRTokenData {
     required this.guestCompany,
     required this.vehiclePlate,
     required this.vehicleType,
-    required this.purpose,
+    required this.destination,
     this.notes,
-    this.estimatedDuration,
     required this.generatedAt,
     required this.expiresAt,
     required this.generatedBy,
@@ -736,13 +724,12 @@ class QRTokenData {
       tokenId: data['token_id'],
       generationIntent: data['generation_intent'],
       allowedScan: data['allowed_scan'],
-      guestName: data['guest_name'],
+      guestName: data['driver_name'],
       guestCompany: data['guest_company'],
       vehiclePlate: data['vehicle_plate'],
       vehicleType: data['vehicle_type'],
-      purpose: data['purpose'],
+      destination: data['destination'] ?? data['purpose'],
       notes: data['notes'],
-      estimatedDuration: data['estimated_duration'],
       generatedAt: DateTime.fromMillisecondsSinceEpoch(data['generated_at']),
       expiresAt: DateTime.fromMillisecondsSinceEpoch(data['expires_at']),
       generatedBy: data['generated_by'],
@@ -761,13 +748,12 @@ class QRTokenData {
       tokenId: jwtData['token_id'],
       generationIntent: jwtData['generation_intent'],
       allowedScan: jwtData['allowed_scan'],
-      guestName: jwtData['guest_name'],
+      guestName: jwtData['driver_name'],
       guestCompany: jwtData['guest_company'],
       vehiclePlate: jwtData['vehicle_plate'],
       vehicleType: jwtData['vehicle_type'],
-      purpose: jwtData['purpose'],
+      destination: jwtData['destination'] ?? jwtData['purpose'],
       notes: jwtData['notes'],
-      estimatedDuration: jwtData['estimated_duration'],
       generatedAt: DateTime.fromMillisecondsSinceEpoch((jwtData['iat'] as int) * 1000),
       expiresAt: DateTime.fromMillisecondsSinceEpoch((jwtData['exp'] as int) * 1000),
       generatedBy: 'jwt_user',
@@ -784,13 +770,12 @@ class QRTokenData {
       'token_id': tokenId,
       'generation_intent': generationIntent,
       'allowed_scan': allowedScan,
-      'guest_name': guestName,
+      'driver_name': guestName,
       'guest_company': guestCompany,
       'vehicle_plate': vehiclePlate,
       'vehicle_type': vehicleType,
-      'purpose': purpose,
+      'destination': destination,
       'notes': notes,
-      'estimated_duration': estimatedDuration,
       'generated_at': generatedAt.toIso8601String(),
       'expires_at': expiresAt.toIso8601String(),
       'generated_by': generatedBy,
@@ -813,7 +798,7 @@ class QRValidationData {
   final String guestCompany;
   final String vehiclePlate;
   final String vehicleType;
-  final String purpose;
+  final String destination;
   final String scannerDeviceId;
   final String? generatorDeviceId;
   final bool isCrossDevice;
@@ -829,7 +814,7 @@ class QRValidationData {
     required this.guestCompany,
     required this.vehiclePlate,
     required this.vehicleType,
-    required this.purpose,
+    required this.destination,
     required this.scannerDeviceId,
     this.generatorDeviceId,
     required this.isCrossDevice,
@@ -843,11 +828,11 @@ class QRValidationData {
       tokenId: data['token_id'],
       scanIntent: data['scan_intent'],
       generationIntent: data['generation_intent'],
-      guestName: data['guest_name'],
+      guestName: data['driver_name'],
       guestCompany: data['guest_company'],
       vehiclePlate: data['vehicle_plate'],
       vehicleType: data['vehicle_type'],
-      purpose: data['purpose'],
+      destination: data['destination'] ?? data['purpose'],
       scannerDeviceId: data['scanner_device_id'],
       generatorDeviceId: data['generator_device_id'],
       isCrossDevice: data['is_cross_device'] == 1,
@@ -862,11 +847,11 @@ class QRValidationData {
       'token_id': tokenId,
       'scan_intent': scanIntent,
       'generation_intent': generationIntent,
-      'guest_name': guestName,
+      'driver_name': guestName,
       'guest_company': guestCompany,
       'vehicle_plate': vehiclePlate,
       'vehicle_type': vehicleType,
-      'purpose': purpose,
+      'destination': destination,
       'scanner_device_id': scannerDeviceId,
       'generator_device_id': generatorDeviceId,
       'is_cross_device': isCrossDevice,

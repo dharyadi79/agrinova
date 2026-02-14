@@ -23,9 +23,6 @@ import { OrganizationalHierarchy } from './organizational-hierarchy';
 import { SystemHealthMonitor, SystemHealthData } from './system-health-monitor';
 import { MultiAssignmentAnalytics, MultiAssignmentData } from './multi-assignment-analytics';
 
-// Import existing components
-import SuperAdminUsersContent from '@/app/dashboard/super-admin/users/page';
-
 // Import types and mock data
 import { User, Company, Estate, Divisi, Block } from '@/types/auth';
 import { mockCompanyDataService } from '@/lib/data/mock-company-data';
@@ -136,21 +133,21 @@ export function SuperAdminTabs({ initialTab = 'overview', className = '' }: Supe
         activeUsers: usersData.filter(u => u.status === 'active').length,
         inactiveUsers: usersData.filter(u => u.status === 'inactive').length,
         suspendedUsers: usersData.filter(u => u.status === 'suspended').length,
-        superAdmins: usersData.filter(u => u.role === 'super_admin').length,
-        companyAdmins: usersData.filter(u => u.role === 'company_admin').length,
-        areaManagers: usersData.filter(u => u.role === 'area_manager').length,
-        managers: usersData.filter(u => u.role === 'manager').length,
-        asistens: usersData.filter(u => u.role === 'asisten').length,
-        mandors: usersData.filter(u => u.role === 'mandor').length,
-        satpams: usersData.filter(u => u.role === 'satpam').length,
+        superAdmins: usersData.filter(u => u.role === 'SUPER_ADMIN').length,
+        companyAdmins: usersData.filter(u => u.role === 'COMPANY_ADMIN').length,
+        areaManagers: usersData.filter(u => u.role === 'AREA_MANAGER').length,
+        managers: usersData.filter(u => u.role === 'MANAGER').length,
+        asistens: usersData.filter(u => u.role === 'ASISTEN').length,
+        mandors: usersData.filter(u => u.role === 'MANDOR').length,
+        satpams: usersData.filter(u => u.role === 'SATPAM').length,
         multiCompanyAreaManagers: usersData.filter(u => 
-          u.role === 'area_manager' && u.assignedCompanies && u.assignedCompanies.length > 1
+          u.role === 'AREA_MANAGER' && u.assignedCompanies && u.assignedCompanies.length > 1
         ).length,
         multiEstateManagers: usersData.filter(u => 
-          u.role === 'manager' && u.assignedEstates && u.assignedEstates.length > 1
+          u.role === 'MANAGER' && u.assignedEstates && u.assignedEstates.length > 1
         ).length,
         multiDivisionAsistens: usersData.filter(u => 
-          u.role === 'asisten' && u.assignedDivisions && u.assignedDivisions.length > 1
+          u.role === 'ASISTEN' && u.assignedDivisions && u.assignedDivisions.length > 1
         ).length,
         orphanedUsers: usersData.filter(u => 
           !u.company && !u.assignedCompanies?.length
@@ -236,13 +233,13 @@ export function SuperAdminTabs({ initialTab = 'overview', className = '' }: Supe
             (u.assignedDivisions && u.assignedDivisions.length > 1)
           ).length,
           multiCompanyAreaManagers: usersData.filter(u => 
-            u.role === 'area_manager' && u.assignedCompanies && u.assignedCompanies.length > 1
+            u.role === 'AREA_MANAGER' && u.assignedCompanies && u.assignedCompanies.length > 1
           ).length,
           multiEstateManagers: usersData.filter(u => 
-            u.role === 'manager' && u.assignedEstates && u.assignedEstates.length > 1
+            u.role === 'MANAGER' && u.assignedEstates && u.assignedEstates.length > 1
           ).length,
           multiDivisionAsistens: usersData.filter(u => 
-            u.role === 'asisten' && u.assignedDivisions && u.assignedDivisions.length > 1
+            u.role === 'ASISTEN' && u.assignedDivisions && u.assignedDivisions.length > 1
           ).length,
           orphanedUsers: 3,
           efficiencyScore: 87.2,
@@ -255,16 +252,16 @@ export function SuperAdminTabs({ initialTab = 'overview', className = '' }: Supe
         },
         roleBreakdown: [
           {
-            role: 'area_manager',
-            total: usersData.filter(u => u.role === 'area_manager').length,
+            role: 'AREA_MANAGER',
+            total: usersData.filter(u => u.role === 'AREA_MANAGER').length,
             multiAssigned: 2,
             averageAssignments: 2.1,
             maxAssignments: 3,
             efficiency: 92
           },
           {
-            role: 'manager',
-            total: usersData.filter(u => u.role === 'manager').length,
+            role: 'MANAGER',
+            total: usersData.filter(u => u.role === 'MANAGER').length,
             multiAssigned: 1,
             averageAssignments: 1.8,
             maxAssignments: 2,
@@ -282,7 +279,7 @@ export function SuperAdminTabs({ initialTab = 'overview', className = '' }: Supe
           coverage: 0.92
         })),
         assignmentMatrix: usersData
-          .filter(u => ['area_manager', 'manager', 'asisten'].includes(u.role))
+          .filter(u => ['AREA_MANAGER', 'MANAGER', 'ASISTEN'].includes(u.role))
           .map(user => ({
             userId: user.id,
             userName: user.name,

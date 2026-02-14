@@ -70,7 +70,7 @@ export function AssignmentCards({
     return companies.map(company => {
       // Get Area Managers assigned to this company
       const assignedAreaManagers = users.filter(user => 
-        user.role === 'area_manager' && 
+        user.role === 'AREA_MANAGER' && 
         user.status === 'active' &&
         (user.assignedCompanies?.includes(company.id) || user.companyId === company.id)
       );
@@ -80,7 +80,7 @@ export function AssignmentCards({
 
       // Get Managers assigned to any estate in this company
       const assignedManagers = users.filter(user => 
-        user.role === 'manager' && 
+        user.role === 'MANAGER' && 
         user.status === 'active' &&
         user.assignedEstates?.some(estateId => 
           companyEstates.some(estate => estate.id === estateId)
@@ -128,10 +128,10 @@ export function AssignmentCards({
     const user = users.find(u => u.id === userId);
     if (!user) return;
 
-    if (role === 'area_manager') {
+    if (role === 'AREA_MANAGER') {
       const newAssignments = user.assignedCompanies?.filter(id => id !== companyId) || [];
       await onAssignmentChange(userId, 'companies', newAssignments);
-    } else if (role === 'manager') {
+    } else if (role === 'MANAGER') {
       const companyEstates = estates.filter(estate => estate.companyId === companyId);
       const currentEstateAssignments = user.assignedEstates || [];
       const newAssignments = currentEstateAssignments.filter(estateId =>
@@ -147,9 +147,9 @@ export function AssignmentCards({
 
   const getRoleIcon = (role: string) => {
     switch (role) {
-      case 'area_manager':
+      case 'AREA_MANAGER':
         return <Crown className="h-4 w-4" />;
-      case 'manager':
+      case 'MANAGER':
         return <Shield className="h-4 w-4" />;
       default:
         return <Users className="h-4 w-4" />;
@@ -158,9 +158,9 @@ export function AssignmentCards({
 
   const getRoleBadgeVariant = (role: string) => {
     switch (role) {
-      case 'area_manager':
+      case 'AREA_MANAGER':
         return 'default' as const;
-      case 'manager':
+      case 'MANAGER':
         return 'secondary' as const;
       default:
         return 'outline' as const;
@@ -334,7 +334,7 @@ export function AssignmentCards({
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem 
-                                  onClick={() => removeUserAssignment(areaManager.id, cardData.company.id, 'area_manager')}
+                                  onClick={() => removeUserAssignment(areaManager.id, cardData.company.id, 'AREA_MANAGER')}
                                   className="text-red-600"
                                 >
                                   <UserX className="h-4 w-4 mr-2" />
@@ -437,7 +437,7 @@ export function AssignmentCards({
                                       </DropdownMenuItem>
                                       <DropdownMenuSeparator />
                                       <DropdownMenuItem 
-                                        onClick={() => removeUserAssignment(manager.id, cardData.company.id, 'manager')}
+                                        onClick={() => removeUserAssignment(manager.id, cardData.company.id, 'MANAGER')}
                                         className="text-red-600"
                                       >
                                         <UserX className="h-4 w-4 mr-2" />

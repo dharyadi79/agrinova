@@ -1,17 +1,16 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { 
-  Search, 
-  X, 
-  Building, 
-  Users, 
-  MapPin, 
-  Grid3x3, 
+import {
+  Search,
+  X,
+  Building,
+  Users,
+  MapPin,
+  Grid3x3,
   Square,
   UserCheck,
   Crown,
@@ -20,13 +19,13 @@ import {
   ChevronRight,
   Filter,
   Clock,
-  Calendar,
   CheckCircle,
   XCircle,
-  AlertCircle
+  CircleAlert
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { User, Company, Estate, Divisi, Block, UserRole } from '@/types/auth';
+import { SuperAdminAPI } from '@/lib/api/super-admin-api';
 
 export type SearchEntityType = 'user' | 'company' | 'estate' | 'divisi' | 'block' | 'all';
 
@@ -45,8 +44,8 @@ export interface SearchResult {
     createdAt?: Date;
     lastActivity?: Date;
   };
-  matches: string[]; // Fields that matched the search query
-  score: number; // Relevance score
+  matches: string[];
+  score: number;
 }
 
 interface GlobalSearchProps {
@@ -57,12 +56,21 @@ interface GlobalSearchProps {
   maxResults?: number;
 }
 
-export function GlobalSearch({ 
-  onSearchResults, 
-  onEntitySelect, 
-  placeholder = "Search users, companies, estates, divisions, blocks...",
+const FILTER_LABELS: Record<SearchEntityType, string> = {
+  all: 'Semua',
+  user: 'Pengguna',
+  company: 'Perusahaan',
+  estate: 'Estate',
+  divisi: 'Divisi',
+  block: 'Blok',
+};
+
+export function GlobalSearch({
+  onSearchResults,
+  onEntitySelect,
+  placeholder = "Cari pengguna, perusahaan, estate, divisi, blok...",
   className = "",
-  maxResults = 50 
+  maxResults = 50
 }: GlobalSearchProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -71,141 +79,78 @@ export function GlobalSearch({
   const [showFilters, setShowFilters] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [showResults, setShowResults] = useState(false);
-  
+
+  // Real data from API
+  const [usersData, setUsersData] = useState<User[]>([]);
+  const [companiesData, setCompaniesData] = useState<Company[]>([]);
+  const [dataLoaded, setDataLoaded] = useState(false);
+
   const searchInputRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
-  
-  // Mock data for demonstration - in real app this would come from API
-  const mockUsers: User[] = [
-    {
-      id: 'user_1',
-      email: 'budi.santoso@agrinova.com',
-      name: 'Budi Santoso',
-      role: 'area_manager',
-      company: 'PT Agrinova Sentosa',
-      companyId: 'agrinova_1',
-      employeeId: 'AM001',
-      status: 'active',
-      permissions: [],
-      createdAt: new Date('2024-01-01'),
-      assignedCompanies: ['agrinova_1', 'sawit_makmur_1'],
-      assignedCompanyNames: ['PT Agrinova Sentosa', 'PT Sawit Makmur']
-    },
-    {
-      id: 'user_2',
-      email: 'siti.rahayu@sawit.com',
-      name: 'Siti Rahayu',
-      role: 'manager',
-      company: 'PT Sawit Makmur',
-      companyId: 'sawit_makmur_1',
-      employeeId: 'MGR001',
-      status: 'active',
-      permissions: [],
-      createdAt: new Date('2024-01-05'),
-    },
-    {
-      id: 'user_3',
-      email: 'ahmad.wijaya@palmindo.com',
-      name: 'Ahmad Wijaya',
-      role: 'asisten',
-      company: 'PT Palmindo Sejahtera',
-      companyId: 'palmindo_1',
-      employeeId: 'AST001',
-      status: 'inactive',
-      permissions: [],
-      createdAt: new Date('2024-01-10'),
-    }
-  ];
 
-  const mockCompanies: Company[] = [
-    {
-      id: 'agrinova_1',
-      code: 'AGR001',
-      name: 'PT Agrinova Sentosa',
-      description: 'Perusahaan perkebunan kelapa sawit terdepan di Indonesia',
-      isActive: true,
-      createdAt: new Date('2024-01-01'),
-      updatedAt: new Date('2024-01-01'),
-    },
-    {
-      id: 'sawit_makmur_1',
-      code: 'SAW001',
-      name: 'PT Sawit Makmur',
-      description: 'Perusahaan perkebunan kelapa sawit regional Sumatera',
-      isActive: true,
-      createdAt: new Date('2024-01-02'),
-      updatedAt: new Date('2024-01-02'),
-    }
-  ];
-
-  const mockEstates: Estate[] = [
-    {
-      id: 'estate_1',
-      companyId: 'agrinova_1',
-      code: 'SJ001',
-      name: 'Estate Sawit Jaya',
-      description: 'Estate utama dengan luas 5000 hektar',
-      location: 'Riau, Indonesia',
-      area: 5000,
-      isActive: true,
-      createdAt: new Date('2024-01-05'),
-      updatedAt: new Date('2024-01-05'),
-    }
-  ];
+  // Load real data from API on mount
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        const [companies, usersResponse] = await Promise.all([
+          SuperAdminAPI.getAllCompanies(),
+          SuperAdminAPI.getAllUsers({ limit: 100 })
+        ]);
+        setCompaniesData(companies);
+        setUsersData(usersResponse.data);
+        setDataLoaded(true);
+      } catch (error) {
+        console.error('Gagal memuat data pencarian:', error);
+        setDataLoaded(true);
+      }
+    };
+    loadData();
+  }, []);
 
   // Search algorithm with fuzzy matching and scoring
-  const performSearch = (searchQuery: string, filters: SearchEntityType[]): SearchResult[] => {
+  const performSearch = useCallback((searchQuery: string, filters: SearchEntityType[]): SearchResult[] => {
     if (!searchQuery.trim()) return [];
-    
-    const query = searchQuery.toLowerCase();
-    const results: SearchResult[] = [];
-    
-    const shouldSearchType = (type: SearchEntityType) => 
+
+    const q = searchQuery.toLowerCase();
+    const searchResults: SearchResult[] = [];
+
+    const shouldSearchType = (type: SearchEntityType) =>
       filters.includes('all') || filters.includes(type);
-    
+
     // Search users
     if (shouldSearchType('user')) {
-      mockUsers.forEach(user => {
+      usersData.forEach(user => {
         const matches: string[] = [];
         let score = 0;
-        
-        // Name matching (highest priority)
-        if (user.name.toLowerCase().includes(query)) {
-          matches.push('name');
-          score += user.name.toLowerCase().indexOf(query) === 0 ? 100 : 80;
+
+        if (user.name?.toLowerCase().includes(q)) {
+          matches.push('nama');
+          score += user.name.toLowerCase().indexOf(q) === 0 ? 100 : 80;
         }
-        
-        // Email matching
-        if (user.email.toLowerCase().includes(query)) {
+        if (user.email?.toLowerCase().includes(q)) {
           matches.push('email');
           score += 70;
         }
-        
-        // Employee ID matching
-        if (user.employeeId?.toLowerCase().includes(query)) {
-          matches.push('employeeId');
+        if (user.employeeId?.toLowerCase().includes(q)) {
+          matches.push('NIP');
           score += 90;
         }
-        
-        // Company matching
-        if (user.company?.toLowerCase().includes(query)) {
-          matches.push('company');
+        if (user.company?.toLowerCase().includes(q)) {
+          matches.push('perusahaan');
           score += 50;
         }
-        
-        // Role matching
-        if (user.role.toLowerCase().includes(query)) {
-          matches.push('role');
+        if (user.role?.toLowerCase().includes(q)) {
+          matches.push('peran');
           score += 40;
         }
-        
+
         if (matches.length > 0) {
-          results.push({
+          searchResults.push({
             id: user.id,
             type: 'user',
             title: user.name,
-            subtitle: `${user.employeeId} • ${user.email}`,
-            description: `${user.role} at ${user.company}`,
+            subtitle: `${user.employeeId || '-'} • ${user.email}`,
+            description: `${user.role} di ${user.company || '-'}`,
             metadata: {
               status: user.status,
               role: user.role,
@@ -218,35 +163,28 @@ export function GlobalSearch({
         }
       });
     }
-    
+
     // Search companies
     if (shouldSearchType('company')) {
-      mockCompanies.forEach(company => {
+      companiesData.forEach(company => {
         const matches: string[] = [];
         let score = 0;
-        
-        if (company.name.toLowerCase().includes(query)) {
-          matches.push('name');
-          score += company.name.toLowerCase().indexOf(query) === 0 ? 100 : 80;
+
+        if (company.name?.toLowerCase().includes(q)) {
+          matches.push('nama');
+          score += company.name.toLowerCase().indexOf(q) === 0 ? 100 : 80;
         }
-        
-        if (company.code.toLowerCase().includes(query)) {
-          matches.push('code');
+        if (company.code?.toLowerCase().includes(q)) {
+          matches.push('kode');
           score += 90;
         }
-        
-        if (company.description?.toLowerCase().includes(query)) {
-          matches.push('description');
-          score += 30;
-        }
-        
+
         if (matches.length > 0) {
-          results.push({
+          searchResults.push({
             id: company.id,
             type: 'company',
             title: company.name,
-            subtitle: company.code,
-            description: company.description,
+            subtitle: company.code || '',
             metadata: {
               status: company.isActive ? 'active' : 'inactive',
               createdAt: company.createdAt,
@@ -257,54 +195,12 @@ export function GlobalSearch({
         }
       });
     }
-    
-    // Search estates
-    if (shouldSearchType('estate')) {
-      mockEstates.forEach(estate => {
-        const matches: string[] = [];
-        let score = 0;
-        
-        if (estate.name.toLowerCase().includes(query)) {
-          matches.push('name');
-          score += estate.name.toLowerCase().indexOf(query) === 0 ? 100 : 80;
-        }
-        
-        if (estate.code.toLowerCase().includes(query)) {
-          matches.push('code');
-          score += 90;
-        }
-        
-        if (estate.location?.toLowerCase().includes(query)) {
-          matches.push('location');
-          score += 50;
-        }
-        
-        if (matches.length > 0) {
-          const company = mockCompanies.find(c => c.id === estate.companyId);
-          results.push({
-            id: estate.id,
-            type: 'estate',
-            title: estate.name,
-            subtitle: `${estate.code} • ${estate.location}`,
-            description: `Estate under ${company?.name}`,
-            metadata: {
-              status: estate.isActive ? 'active' : 'inactive',
-              companyName: company?.name,
-              createdAt: estate.createdAt,
-            },
-            matches,
-            score
-          });
-        }
-      });
-    }
-    
-    // Sort by score and limit results
-    return results
+
+    return searchResults
       .sort((a, b) => b.score - a.score)
       .slice(0, maxResults);
-  };
-  
+  }, [usersData, companiesData, maxResults]);
+
   // Debounced search
   useEffect(() => {
     const timeoutId = setTimeout(() => {
@@ -321,19 +217,19 @@ export function GlobalSearch({
         onSearchResults?.([]);
       }
     }, 300);
-    
+
     return () => clearTimeout(timeoutId);
-  }, [query, selectedFilters, onSearchResults]);
-  
+  }, [query, selectedFilters, onSearchResults, performSearch]);
+
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!showResults) return;
-      
+
       switch (e.key) {
         case 'ArrowDown':
           e.preventDefault();
-          setSelectedIndex(prev => 
+          setSelectedIndex(prev =>
             prev < results.length - 1 ? prev + 1 : prev
           );
           break;
@@ -354,11 +250,11 @@ export function GlobalSearch({
           break;
       }
     };
-    
+
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showResults, results, selectedIndex]);
-  
+
   // Click outside to close
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -367,18 +263,18 @@ export function GlobalSearch({
         setSelectedIndex(-1);
       }
     };
-    
+
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
-  
+
   const handleResultSelect = (result: SearchResult) => {
     onEntitySelect?.(result);
     setShowResults(false);
     setSelectedIndex(-1);
     setQuery('');
   };
-  
+
   const handleFilterToggle = (filter: SearchEntityType) => {
     if (filter === 'all') {
       setSelectedFilters(['all']);
@@ -388,11 +284,11 @@ export function GlobalSearch({
         : selectedFilters.includes(filter)
         ? selectedFilters.filter(f => f !== filter)
         : [...selectedFilters.filter(f => f !== 'all'), filter];
-      
+
       setSelectedFilters(newFilters.length === 0 ? ['all'] : newFilters);
     }
   };
-  
+
   const getEntityIcon = (type: SearchEntityType) => {
     switch (type) {
       case 'user': return Users;
@@ -403,7 +299,7 @@ export function GlobalSearch({
       default: return Search;
     }
   };
-  
+
   const getEntityColor = (type: SearchEntityType) => {
     switch (type) {
       case 'user': return 'text-blue-600 bg-blue-100';
@@ -414,29 +310,31 @@ export function GlobalSearch({
       default: return 'text-gray-600 bg-gray-100';
     }
   };
-  
+
   const getRoleIcon = (role: UserRole) => {
     switch (role) {
-      case 'super_admin': return Crown;
-      case 'company_admin': return Building;
-      case 'area_manager': return Globe;
-      case 'manager': return MapPin;
-      case 'asisten': return UserCheck;
-      case 'mandor': return Users;
-      case 'satpam': return Shield;
+      case 'SUPER_ADMIN': return Crown;
+      case 'COMPANY_ADMIN': return Building;
+      case 'AREA_MANAGER': return Globe;
+      case 'MANAGER': return MapPin;
+      case 'ASISTEN': return UserCheck;
+      case 'MANDOR': return Users;
+      case 'SATPAM': return Shield;
+      case 'TIMBANGAN': return Users;
+      case 'GRADING': return Users;
       default: return Users;
     }
   };
-  
+
   const getStatusIcon = (status: string) => {
     switch (status) {
       case 'active': return CheckCircle;
       case 'inactive': return XCircle;
-      case 'suspended': return AlertCircle;
+      case 'suspended': return CircleAlert;
       default: return Clock;
     }
   };
-  
+
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'active': return 'text-green-600';
@@ -459,7 +357,7 @@ export function GlobalSearch({
           placeholder={placeholder}
           className="pl-10 pr-20"
         />
-        
+
         {/* Filter Toggle & Clear Button */}
         <div className="absolute right-2 top-1/2 transform -translate-y-1/2 flex items-center space-x-1">
           <Button
@@ -486,7 +384,7 @@ export function GlobalSearch({
           )}
         </div>
       </div>
-      
+
       {/* Filter Pills */}
       <AnimatePresence>
         {showFilters && (
@@ -506,13 +404,13 @@ export function GlobalSearch({
                     : 'bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200'
                 }`}
               >
-                {filter === 'all' ? 'All' : filter.charAt(0).toUpperCase() + filter.slice(1)}
+                {FILTER_LABELS[filter]}
               </button>
             ))}
           </motion.div>
         )}
       </AnimatePresence>
-      
+
       {/* Search Results */}
       <AnimatePresence>
         {showResults && (
@@ -521,26 +419,26 @@ export function GlobalSearch({
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            className="absolute top-full mt-2 w-full bg-white border border-gray-200 rounded-lg shadow-lg z-50 max-h-96 overflow-y-auto"
+            className="absolute top-full mt-2 w-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg z-50 max-h-96 overflow-y-auto"
           >
             {isSearching ? (
               <div className="p-4 text-center">
                 <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600 mx-auto"></div>
-                <p className="text-sm text-gray-600 mt-2">Searching...</p>
+                <p className="text-sm text-gray-600 mt-2">Mencari...</p>
               </div>
             ) : results.length > 0 ? (
               <div className="py-2">
                 {results.map((result, index) => {
                   const EntityIcon = getEntityIcon(result.type);
                   const isSelected = index === selectedIndex;
-                  
+
                   return (
                     <motion.div
                       key={result.id}
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       className={`px-4 py-3 cursor-pointer transition-colors ${
-                        isSelected ? 'bg-blue-50' : 'hover:bg-gray-50'
+                        isSelected ? 'bg-blue-50 dark:bg-blue-950/30' : 'hover:bg-gray-50 dark:hover:bg-gray-800'
                       }`}
                       onClick={() => handleResultSelect(result)}
                     >
@@ -548,13 +446,13 @@ export function GlobalSearch({
                         <div className={`w-8 h-8 rounded-full flex items-center justify-center ${getEntityColor(result.type)}`}>
                           <EntityIcon className="h-4 w-4" />
                         </div>
-                        
+
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center space-x-2">
-                            <p className="text-sm font-medium text-gray-900 truncate">
+                            <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
                               {result.title}
                             </p>
-                            
+
                             {result.type === 'user' && result.metadata.role && (
                               <div className={`w-4 h-4 ${getEntityColor('user')}`}>
                                 {React.createElement(getRoleIcon(result.metadata.role), {
@@ -562,7 +460,7 @@ export function GlobalSearch({
                                 })}
                               </div>
                             )}
-                            
+
                             {result.metadata.status && (
                               <div className={getStatusColor(result.metadata.status)}>
                                 {React.createElement(getStatusIcon(result.metadata.status), {
@@ -571,17 +469,17 @@ export function GlobalSearch({
                               </div>
                             )}
                           </div>
-                          
-                          <p className="text-xs text-gray-600 truncate">
+
+                          <p className="text-xs text-gray-600 dark:text-gray-400 truncate">
                             {result.subtitle}
                           </p>
-                          
+
                           {result.description && (
                             <p className="text-xs text-gray-500 truncate">
                               {result.description}
                             </p>
                           )}
-                          
+
                           {/* Matched Fields */}
                           <div className="flex items-center space-x-1 mt-1">
                             {result.matches.map(match => (
@@ -591,7 +489,7 @@ export function GlobalSearch({
                             ))}
                           </div>
                         </div>
-                        
+
                         <ChevronRight className="h-4 w-4 text-gray-400" />
                       </div>
                     </motion.div>
@@ -602,10 +500,10 @@ export function GlobalSearch({
               <div className="p-4 text-center">
                 <Search className="h-8 w-8 text-gray-400 mx-auto mb-2" />
                 <p className="text-sm text-gray-600">
-                  No results found for "{query}"
+                  Tidak ditemukan hasil untuk &quot;{query}&quot;
                 </p>
                 <p className="text-xs text-gray-500 mt-1">
-                  Try different keywords or adjust filters
+                  Coba kata kunci lain atau ubah filter
                 </p>
               </div>
             )}

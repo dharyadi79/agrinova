@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:logger/logger.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
+import '../constants/api_constants.dart';
 
 
 enum Environment { development, staging, production }
@@ -34,6 +35,7 @@ class ConfigService {
       _logger.i('⚙️ Initializing ConfigService...');
       
       final config = await _loadConfiguration();
+      _syncApiConstants(config);
       _configController.add(config);
       
       _logger.i('✅ ConfigService initialized');
@@ -61,13 +63,19 @@ class ConfigService {
     final manualIPEnabled = prefs.getBool(_manualIpEnabledKey) ?? false;
     final apiPort = prefs.getInt(_apiPortKey) ?? _defaultGraphQLPort;
     
+    final hasManualIP = manualIPEnabled && manualIP != null && manualIP.isNotEmpty;
+    final shouldUseManualIP = hasManualIP && environment != Environment.production;
+
     String baseUrl;
     
-    if (manualIPEnabled && manualIP != null && manualIP.isNotEmpty) {
+    if (shouldUseManualIP) {
       // Use manual IP for Go GraphQL API
       baseUrl = 'http://$manualIP:$apiPort';
       _logger.d('🔧 Using manual IP configuration for GraphQL API: $baseUrl');
     } else {
+      if (hasManualIP && environment == Environment.production) {
+        _logger.w('WARNING: Manual IP is enabled but ignored in production environment');
+      }
       // Use fallback based on environment for Go GraphQL API
       baseUrl = _getFallbackUrl(environment, apiPort);
       _logger.d('🔄 Using fallback URL for GraphQL API: $baseUrl');
@@ -79,7 +87,7 @@ class ConfigService {
       apiPort: apiPort,
       manualIP: manualIP,
       manualIPEnabled: manualIPEnabled,
-      isOnline: manualIPEnabled && manualIP != null && manualIP.isNotEmpty,
+      isOnline: shouldUseManualIP,
     );
   }
 
@@ -91,8 +99,9 @@ class ConfigService {
       case Environment.development:
         // Smart platform detection for development
         if (Platform.isAndroid) {
-          // Android emulator uses 10.0.2.2 to access host machine
-          baseUrl = 'http://10.0.2.2:$port';
+          // Changed to localhost to support BOTH Emulator (with adb reverse) and Real Device (with adb reverse)
+          // Previously 10.0.2.2 only worked for Emulators
+          baseUrl = 'http://localhost:$port';
         } else if (Platform.isIOS) {
           // iOS simulator can use localhost
           baseUrl = 'http://localhost:$port';
@@ -105,7 +114,7 @@ class ConfigService {
         baseUrl = 'https://staging.agrinova.com';
         break;
       case Environment.production:
-        baseUrl = 'https://api.agrinova.com';
+        baseUrl = 'https://api.kskgroup.web.id';
         break;
     }
     
@@ -161,6 +170,7 @@ class ConfigService {
       
       // Reload configuration and notify listeners
       final config = await _loadConfiguration();
+      _syncApiConstants(config);
       _configController.add(config);
       
       _logger.i('✅ Manual IP configuration updated');
@@ -223,6 +233,7 @@ class ConfigService {
       
       // Reload configuration
       final config = await _loadConfiguration();
+      _syncApiConstants(config);
       _configController.add(config);
       
       _logger.i('✅ Manual IP enabled setting updated');
@@ -247,6 +258,7 @@ class ConfigService {
       
       // Reload configuration and notify listeners
       final config = await _loadConfiguration();
+      _syncApiConstants(config);
       _configController.add(config);
       
       _logger.i('✅ API port updated');
@@ -272,6 +284,7 @@ class ConfigService {
       
       // Reload configuration
       final config = await _loadConfiguration();
+      _syncApiConstants(config);
       _configController.add(config);
       
       _logger.i('✅ Environment updated');
@@ -288,6 +301,7 @@ class ConfigService {
       
       // Reload configuration
       final config = await _loadConfiguration();
+      _syncApiConstants(config);
       _configController.add(config);
       
       _logger.i('✅ Configuration refreshed');
@@ -377,6 +391,7 @@ class ConfigService {
       
       // Reload configuration
       final config = await _loadConfiguration();
+      _syncApiConstants(config);
       _configController.add(config);
       
       _logger.i('✅ Configuration reset to defaults');
@@ -390,7 +405,6 @@ class ConfigService {
   static Future<Map<String, dynamic>> getStatus() async {
     try {
       final config = await getConfig();
-      final networkStatus = <String, dynamic>{'mode': 'manual_only'};
       
       return {
         'environment': config.environment.name,
@@ -408,6 +422,12 @@ class ConfigService {
         'lastUpdate': DateTime.now().toIso8601String(),
       };
     }
+  }
+
+  /// Keep API constants aligned with persisted config.
+  static void _syncApiConstants(ConfigData config) {
+    ApiConstants.setBaseUrl(config.baseUrl);
+    _logger.d('Synced ApiConstants base URL: ${ApiConstants.baseUrl}');
   }
 
   /// Dispose resources
@@ -464,3 +484,4 @@ class ConfigData {
     );
   }
 }
+

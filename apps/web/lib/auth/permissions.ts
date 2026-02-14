@@ -1,6 +1,7 @@
 'use client';
 
-import { User, UserRole, PERMISSIONS, ROLE_PERMISSIONS, Company } from '@/types/auth';
+import { User, PERMISSIONS, ROLE_PERMISSIONS, Company } from '@/types/auth';
+import { toStandardRoleStrict, isValidUserRole, UserRole } from '@/types/user';
 
 // Performance optimization: Permission cache with TTL
 interface PermissionCacheEntry {
@@ -26,15 +27,15 @@ class PermissionCache {
     const userHash = this.generateUserHash(user);
     const cacheKey = this.generateCacheKey(userHash, permission, companyId);
     const entry = this.cache.get(cacheKey);
-    
+
     if (!entry) return null;
-    
+
     // Check if cache is still valid
     if (Date.now() - entry.timestamp > this.TTL || entry.userHash !== userHash) {
       this.cache.delete(cacheKey);
       return null;
     }
-    
+
     return entry.result;
   }
 
@@ -44,10 +45,10 @@ class PermissionCache {
       const firstKey = this.cache.keys().next().value;
       this.cache.delete(firstKey);
     }
-    
+
     const userHash = this.generateUserHash(user);
     const cacheKey = this.generateCacheKey(userHash, permission, companyId);
-    
+
     this.cache.set(cacheKey, {
       result,
       timestamp: Date.now(),
@@ -83,6 +84,48 @@ export class PermissionManager {
     permissionCache.clearUser(user);
   }
 
+  // Role validation and normalization methods
+
+  /**
+   * STRICT: Validates user role - no fallbacks, throws error for invalid roles
+   */
+  static validateAndNormalizeRole(user: User): UserRole {
+    if (!user || !user.role) {
+      throw new Error('[PermissionManager] User or user role is missing');
+    }
+
+    // Check if role is already valid
+    if (isValidUserRole(user.role)) {
+      return user.role as UserRole;
+    }
+
+    // STRICT: No legacy roles supported - throw error
+    throw new Error(`[PermissionManager] Invalid role detected: ${user.role}. Only standard roles are supported. Valid roles: SUPER_ADMIN, COMPANY_ADMIN, AREA_MANAGER, MANAGER, ASISTEN, MANDOR, SATPAM`);
+  }
+
+  /**
+   * STRICT: Checks if user has valid role format - throws error for debugging
+   */
+  static hasValidRole(user: User): boolean {
+    try {
+      return isValidUserRole(user.role);
+    } catch (error) {
+      console.error(`[PermissionManager] Invalid user role: ${user.role}`, error);
+      return false;
+    }
+  }
+
+  /**
+   * Gets role metadata for user
+   */
+  static getRoleMetadata(user: User) {
+    const normalizedRole = this.validateAndNormalizeRole(user);
+
+    // Import dynamically to avoid circular dependency
+    const { getRoleMetadata } = require('@/types/user');
+    return getRoleMetadata(normalizedRole);
+  }
+
   static hasPermission(user: User | null, permission: string, companyId?: string): boolean {
     if (!user) {
       // Only log in development mode
@@ -91,19 +134,19 @@ export class PermissionManager {
       }
       return false;
     }
-    
+
     // Check cache first for performance
     const cachedResult = permissionCache.get(user, permission, companyId);
     if (cachedResult !== null) {
       return cachedResult;
     }
-    
+
     // Calculate permission (expensive operation)
     const result = this._calculatePermission(user, permission, companyId);
-    
+
     // Cache the result
     permissionCache.set(user, permission, result, companyId);
-    
+
     return result;
   }
 
@@ -128,7 +171,7 @@ export class PermissionManager {
   // Evaluate wildcard permission patterns like "harvest:*", "user:*"
   private static _evaluateWildcardPermission(user: User, pattern: string, companyId?: string): boolean {
     const [resource, action] = pattern.split(':');
-    
+
     if (action !== '*') {
       return false; // Not a valid wildcard pattern
     }
@@ -139,12 +182,12 @@ export class PermissionManager {
       : ROLE_PERMISSIONS[user.role] || [];
 
     // Super Admin has all permissions
-    if (user.role === 'super_admin') {
+    if (user.role === 'SUPER_ADMIN') {
       return true;
     }
 
     // Check if user has any permission that starts with the resource
-    const hasResourcePermission = userPermissions.some(permission => 
+    const hasResourcePermission = userPermissions.some(permission =>
       permission.startsWith(`${resource}:`)
     );
 
@@ -162,7 +205,7 @@ export class PermissionManager {
   // Evaluate multi-action permission patterns like "user:read,write", "harvest:create,update"
   private static _evaluateMultiActionPermission(user: User, pattern: string, companyId?: string): boolean {
     const [resource, actions] = pattern.split(':');
-    
+
     if (!actions || !actions.includes(',')) {
       return false; // Not a valid multi-action pattern
     }
@@ -171,7 +214,7 @@ export class PermissionManager {
     const permissions = actionList.map(action => `${resource}:${action}`);
 
     // Check if user has ALL the required permissions (AND logic)
-    const hasAllPermissions = permissions.every(permission => 
+    const hasAllPermissions = permissions.every(permission =>
       this.hasPermission(user, permission, companyId)
     );
 
@@ -198,7 +241,7 @@ export class PermissionManager {
       const permissions = actionList.map(action => `${resource}:${action}`);
 
       // Check if user has ANY of the required permissions (OR logic)
-      return permissions.some(permission => 
+      return permissions.some(permission =>
         this.hasPermission(user, permission, companyId)
       );
     }
@@ -209,47 +252,48 @@ export class PermissionManager {
 
   // Private method for actual permission calculation
   private static _calculatePermission(user: User, permission: string, companyId?: string): boolean {
+    // Validate and normalize user role to ensure consistency with backend
+    const userRole = this.validateAndNormalizeRole(user);
+
     // Only log in development mode to reduce production overhead
     if (process.env.NODE_ENV === 'development') {
       console.log('[PermissionManager] Calculating permission', {
         userRole: user.role,
-        normalizedRole: user.role.toLowerCase(),
         userEmail: user.email,
         permission,
         companyId,
         hasExistingPermissions: !!(user.permissions?.length)
       });
     }
-    
-    // Super Admin has all permissions across all companies (normalize role for comparison)
-    const normalizedRole = user.role.toLowerCase();
-    if (normalizedRole === 'super_admin') {
+
+    // Super Admin has all permissions across all companies
+    if (userRole === 'SUPER_ADMIN') {
       if (process.env.NODE_ENV === 'development') {
         console.log('✅ [PermissionManager] Super admin granted permission:', permission);
       }
       return true;
     }
-    
+
     // For company-scoped permissions, check if user has access to the company
-    if (companyId && normalizedRole === 'company_admin') {
+    if (companyId && userRole === 'COMPANY_ADMIN') {
       const hasCompanyAccess = user.companyAdminFor?.includes(companyId) || user.companyId === companyId;
       if (!hasCompanyAccess) return false;
     }
-    
-    // If user doesn't have permissions array, populate from role-based permissions (with normalized role)
+
+    // If user doesn't have permissions array, populate from role-based permissions
     const userPermissions = user.permissions && Array.isArray(user.permissions) && user.permissions.length > 0
       ? user.permissions
-      : ROLE_PERMISSIONS[normalizedRole] || [];
-    
+      : ROLE_PERMISSIONS[userRole] || [];
+
     if (userPermissions.length === 0) {
       if (process.env.NODE_ENV === 'development') {
-        console.warn('[PermissionManager] User has no permissions defined:', { user: user.email, role: user.role, normalizedRole });
+        console.warn('[PermissionManager] User has no permissions defined:', { user: user.email, role: user.role });
       }
       return false;
     }
-    
+
     const hasPermission = userPermissions.includes(permission);
-    
+
     if (process.env.NODE_ENV === 'development') {
       console.log('[PermissionManager] Permission check result:', {
         permission,
@@ -258,7 +302,7 @@ export class PermissionManager {
         totalPermissions: userPermissions.length
       });
     }
-    
+
     return hasPermission;
   }
 
@@ -278,59 +322,59 @@ export class PermissionManager {
     // Map routes to required permissions
     const routePermissions: Record<string, string[]> = {
       // Super Admin routes
-      '/dashboard/super-admin': [PERMISSIONS.SUPER_ADMIN_ALL],
-      '/dashboard/super-admin/companies': [PERMISSIONS.COMPANY_READ],
-      '/dashboard/super-admin/company-admins': [PERMISSIONS.COMPANY_ADMIN_ASSIGN],
-      '/dashboard/super-admin/monitoring': [PERMISSIONS.SUPER_ADMIN_ALL],
-      '/dashboard/super-admin/system-logs': [PERMISSIONS.SYSTEM_LOGS],
+      '/super-admin': [PERMISSIONS.SUPER_ADMIN_ALL],
+      '/super-admin/companies': [PERMISSIONS.COMPANY_READ],
+      '/super-admin/company-admins': [PERMISSIONS.COMPANY_ADMIN_ASSIGN],
+      '/super-admin/monitoring': [PERMISSIONS.SUPER_ADMIN_ALL],
+      '/super-admin/system-logs': [PERMISSIONS.SYSTEM_LOGS],
 
       // Company Admin routes
-      '/dashboard/company-admin': [PERMISSIONS.COMPANY_ADMIN_ALL],
-      '/dashboard/company-admin/estates': [PERMISSIONS.ESTATE_READ],
-      '/dashboard/company-admin/divisions': [PERMISSIONS.DIVISI_READ],
-      '/dashboard/company-admin/blocks': [PERMISSIONS.BLOCK_READ],
-      '/dashboard/company-admin/employees': [PERMISSIONS.EMPLOYEE_READ],
-      '/dashboard/company-admin/users': [PERMISSIONS.USER_READ],
-      '/dashboard/company-admin/reports': [PERMISSIONS.REPORT_VIEW],
+      '/company-admin': [PERMISSIONS.COMPANY_ADMIN_ALL],
+      '/company-admin/estates': [PERMISSIONS.ESTATE_READ],
+      '/company-admin/divisions': [PERMISSIONS.DIVISI_READ],
+      '/company-admin/blocks': [PERMISSIONS.BLOCK_READ],
+      '/company-admin/users': [PERMISSIONS.USER_READ],
+      '/company-admin/reports': [PERMISSIONS.REPORT_VIEW],
+      '/employees': [PERMISSIONS.EMPLOYEE_READ],
 
       // Mandor routes
-      '/dashboard/mandor': [PERMISSIONS.HARVEST_READ],
-      '/dashboard/mandor/panen': [PERMISSIONS.HARVEST_CREATE, PERMISSIONS.HARVEST_READ],
-      '/dashboard/mandor/workers': [PERMISSIONS.USER_READ],
-      '/dashboard/mandor/history': [PERMISSIONS.HARVEST_READ],
-      '/dashboard/mandor/notifications': [PERMISSIONS.HARVEST_READ],
+      '/mandor': [PERMISSIONS.HARVEST_READ],
+      '/mandor/panen': [PERMISSIONS.HARVEST_CREATE, PERMISSIONS.HARVEST_READ],
+      '/mandor/workers': [PERMISSIONS.USER_READ],
+      '/mandor/history': [PERMISSIONS.HARVEST_READ],
+      '/mandor/notifications': [PERMISSIONS.HARVEST_READ],
 
       // Asisten routes
-      '/dashboard/asisten': [PERMISSIONS.APPROVAL_VIEW],
-      '/dashboard/asisten/approval': [PERMISSIONS.APPROVAL_VIEW, PERMISSIONS.APPROVAL_APPROVE],
-      '/dashboard/asisten/monitoring': [PERMISSIONS.HARVEST_READ, PERMISSIONS.APPROVAL_VIEW],
-      '/dashboard/asisten/gate-check': [PERMISSIONS.GATE_CHECK_READ],
-      '/dashboard/asisten/reports': [PERMISSIONS.REPORT_VIEW],
-      '/dashboard/asisten/notifications': [PERMISSIONS.APPROVAL_VIEW],
+      '/asisten': [PERMISSIONS.APPROVAL_VIEW],
+      '/asisten/approval': [PERMISSIONS.APPROVAL_VIEW, PERMISSIONS.APPROVAL_APPROVE],
+      '/asisten/monitoring': [PERMISSIONS.HARVEST_READ, PERMISSIONS.APPROVAL_VIEW],
+      '/asisten/gate-check': [PERMISSIONS.GATE_CHECK_READ],
+      '/asisten/reports': [PERMISSIONS.REPORT_VIEW],
+      '/asisten/notifications': [PERMISSIONS.APPROVAL_VIEW],
 
       // Satpam routes
-      '/dashboard/satpam': [PERMISSIONS.GATE_CHECK_READ],
-      '/dashboard/satpam/gate-check': [PERMISSIONS.GATE_CHECK_CREATE, PERMISSIONS.GATE_CHECK_READ],
-      '/dashboard/satpam/qr-scan': [PERMISSIONS.GATE_CHECK_CREATE],
-      '/dashboard/satpam/vehicle-logs': [PERMISSIONS.GATE_CHECK_READ],
-      '/dashboard/satpam/daily-report': [PERMISSIONS.GATE_CHECK_READ],
+      '/satpam': [PERMISSIONS.GATE_CHECK_READ],
+      '/satpam/gate-check': [PERMISSIONS.GATE_CHECK_CREATE, PERMISSIONS.GATE_CHECK_READ],
+      '/satpam/qr-scan': [PERMISSIONS.GATE_CHECK_CREATE],
+      '/satpam/vehicle-logs': [PERMISSIONS.GATE_CHECK_READ],
+      '/satpam/daily-report': [PERMISSIONS.GATE_CHECK_READ],
 
       // Manager routes
-      '/dashboard/manager': [PERMISSIONS.REPORT_VIEW],
-      '/dashboard/manager/overview': [PERMISSIONS.REPORT_VIEW],
-      '/dashboard/manager/harvest-reports': [PERMISSIONS.REPORT_VIEW],
-      '/dashboard/manager/analytics': [PERMISSIONS.REPORT_VIEW],
-      '/dashboard/manager/users': [PERMISSIONS.USER_MANAGE],
+      '/manager': [PERMISSIONS.REPORT_VIEW],
+      '/manager/overview': [PERMISSIONS.REPORT_VIEW],
+      '/manager/harvest-reports': [PERMISSIONS.REPORT_VIEW],
+      '/manager/analytics': [PERMISSIONS.REPORT_VIEW],
+      '/manager/users': [PERMISSIONS.USER_MANAGE],
 
       // Area Manager routes
-      '/dashboard/area-manager': [PERMISSIONS.REPORT_VIEW],
-      '/dashboard/area-manager/multi-estate': [PERMISSIONS.REPORT_VIEW],
-      '/dashboard/area-manager/comparison': [PERMISSIONS.REPORT_VIEW],
-      '/dashboard/area-manager/executive-reports': [PERMISSIONS.REPORT_VIEW, PERMISSIONS.REPORT_EXPORT],
-      '/dashboard/area-manager/regional-analytics': [PERMISSIONS.REPORT_VIEW],
-      '/dashboard/area-manager/users': [PERMISSIONS.USER_MANAGE],
-      '/dashboard/area-manager/estate-management': [PERMISSIONS.USER_MANAGE],
-      '/dashboard/area-manager/system-logs': [PERMISSIONS.SYSTEM_LOGS],
+      '/area-manager': [PERMISSIONS.REPORT_VIEW],
+      '/area-manager/multi-estate': [PERMISSIONS.REPORT_VIEW],
+      '/area-manager/comparison': [PERMISSIONS.REPORT_VIEW],
+      '/area-manager/executive-reports': [PERMISSIONS.REPORT_VIEW, PERMISSIONS.REPORT_EXPORT],
+      '/area-manager/regional-analytics': [PERMISSIONS.REPORT_VIEW],
+      '/area-manager/users': [PERMISSIONS.USER_MANAGE],
+      '/area-manager/estate-management': [PERMISSIONS.USER_MANAGE],
+      '/area-manager/system-logs': [PERMISSIONS.SYSTEM_LOGS],
     };
 
     const requiredPermissions = routePermissions[route];
@@ -341,13 +385,15 @@ export class PermissionManager {
 
   // Memoized role-based paths (computed once)
   private static roleBasedPaths: Record<UserRole, string> = {
-    'super_admin': '/dashboard/super-admin',
-    'company_admin': '/dashboard/company-admin',
-    'mandor': '/dashboard/mandor',
-    'asisten': '/dashboard/asisten',
-    'satpam': '/dashboard/satpam',
-    'manager': '/dashboard/manager',
-    'area_manager': '/dashboard/area-manager',
+    'SUPER_ADMIN': '/',
+    'COMPANY_ADMIN': '/',
+    'MANDOR': '/',
+    'ASISTEN': '/',
+    'SATPAM': '/',
+    'MANAGER': '/',
+    'AREA_MANAGER': '/',
+    'TIMBANGAN': '/',
+    'GRADING': '/',
   };
 
   static getRoleBasedRedirectPath(user: User | null): string {
@@ -361,26 +407,24 @@ export class PermissionManager {
     // Enhanced role validation with fallback to dashboard for unknown roles
     if (!user.role) {
       if (process.env.NODE_ENV === 'development') {
-        console.warn('[PermissionManager] User has no role defined, redirecting to dashboard');
+        console.warn('[PermissionManager] User has no role defined, redirecting to root');
       }
-      return '/dashboard';
+      return '/';
     }
 
-    // Handle case-insensitive role matching (GraphQL API returns uppercase, frontend expects lowercase)
-    const normalizedRole = user.role.toLowerCase() as UserRole;
-    const redirectPath = this.roleBasedPaths[normalizedRole];
-    
-    // Fallback to generic dashboard if role-specific path not found
-    const safePath = redirectPath || '/dashboard';
-    
+    // Use role directly - roles are now consistent with backend format (uppercase)
+    const redirectPath = this.roleBasedPaths[user.role];
+
+    // Fallback to generic root if role-specific path not found
+    const safePath = redirectPath || '/';
+
     if (process.env.NODE_ENV === 'development') {
       console.log('[PermissionManager] Role-based redirect', {
         userRole: user.role,
-        normalizedRole,
         userEmail: user.email,
         redirectPath,
         safePath,
-        roleExists: !!this.roleBasedPaths[normalizedRole]
+        roleExists: !!this.roleBasedPaths[user.role]
       });
     }
 
@@ -417,14 +461,14 @@ export class PermissionManager {
       'edit_harvest': PERMISSIONS.HARVEST_UPDATE,
       'delete_harvest': PERMISSIONS.HARVEST_DELETE,
       'remove_harvest': PERMISSIONS.HARVEST_DELETE,
-      
+
       // === APPROVAL WORKFLOW ===
       'approve_harvest': PERMISSIONS.APPROVAL_APPROVE,
       'reject_harvest': PERMISSIONS.APPROVAL_REJECT,
       'view_approvals': PERMISSIONS.APPROVAL_VIEW,
       'monitor_approvals': PERMISSIONS.APPROVAL_VIEW,
       'review_harvest': PERMISSIONS.APPROVAL_VIEW,
-      
+
       // === GATE CHECK OPERATIONS ===
       'create_gate_check': PERMISSIONS.GATE_CHECK_CREATE,
       'log_vehicle_entry': PERMISSIONS.GATE_CHECK_CREATE,
@@ -434,7 +478,7 @@ export class PermissionManager {
       'monitor_gate': PERMISSIONS.GATE_CHECK_READ,
       'update_gate_check': PERMISSIONS.GATE_CHECK_UPDATE,
       'edit_gate_log': PERMISSIONS.GATE_CHECK_UPDATE,
-      
+
       // === USER MANAGEMENT ===
       'create_user': PERMISSIONS.USER_CREATE,
       'add_user': PERMISSIONS.USER_CREATE,
@@ -453,7 +497,7 @@ export class PermissionManager {
       'assign_user_role': PERMISSIONS.USER_ASSIGN_ROLE,
       'change_user_role': PERMISSIONS.USER_ASSIGN_ROLE,
       'assign_user_scope': PERMISSIONS.USER_ASSIGN_SCOPE,
-      
+
       // === COMPANY MANAGEMENT ===
       'create_company': PERMISSIONS.COMPANY_CREATE,
       'add_company': PERMISSIONS.COMPANY_CREATE,
@@ -464,7 +508,7 @@ export class PermissionManager {
       'edit_company': PERMISSIONS.COMPANY_UPDATE,
       'delete_company': PERMISSIONS.COMPANY_DELETE,
       'remove_company': PERMISSIONS.COMPANY_DELETE,
-      
+
       // === ESTATE MANAGEMENT ===
       'create_estate': PERMISSIONS.ESTATE_CREATE,
       'add_estate': PERMISSIONS.ESTATE_CREATE,
@@ -475,7 +519,7 @@ export class PermissionManager {
       'edit_estate': PERMISSIONS.ESTATE_UPDATE,
       'delete_estate': PERMISSIONS.ESTATE_DELETE,
       'remove_estate': PERMISSIONS.ESTATE_DELETE,
-      
+
       // === DIVISION MANAGEMENT ===
       'create_division': PERMISSIONS.DIVISI_CREATE,
       'add_division': PERMISSIONS.DIVISI_CREATE,
@@ -486,7 +530,7 @@ export class PermissionManager {
       'edit_division': PERMISSIONS.DIVISI_UPDATE,
       'delete_division': PERMISSIONS.DIVISI_DELETE,
       'remove_division': PERMISSIONS.DIVISI_DELETE,
-      
+
       // === BLOCK MANAGEMENT ===
       'create_block': PERMISSIONS.BLOCK_CREATE,
       'add_block': PERMISSIONS.BLOCK_CREATE,
@@ -497,7 +541,7 @@ export class PermissionManager {
       'edit_block': PERMISSIONS.BLOCK_UPDATE,
       'delete_block': PERMISSIONS.BLOCK_DELETE,
       'remove_block': PERMISSIONS.BLOCK_DELETE,
-      
+
       // === EMPLOYEE MANAGEMENT ===
       'create_employee': PERMISSIONS.EMPLOYEE_CREATE,
       'add_employee': PERMISSIONS.EMPLOYEE_CREATE,
@@ -511,7 +555,7 @@ export class PermissionManager {
       'delete_employee': PERMISSIONS.EMPLOYEE_DELETE,
       'remove_employee': PERMISSIONS.EMPLOYEE_DELETE,
       'terminate_employee': PERMISSIONS.EMPLOYEE_DELETE,
-      
+
       // === REPORTING & ANALYTICS ===
       'view_reports': PERMISSIONS.REPORT_VIEW,
       'read_reports': PERMISSIONS.REPORT_VIEW,
@@ -522,7 +566,7 @@ export class PermissionManager {
       'download_reports': PERMISSIONS.REPORT_EXPORT,
       'export_data': PERMISSIONS.REPORT_EXPORT,
       'backup_data': PERMISSIONS.REPORT_EXPORT,
-      
+
       // === SYSTEM ADMINISTRATION ===
       'view_system_logs': PERMISSIONS.SYSTEM_LOGS,
       'access_system_logs': PERMISSIONS.SYSTEM_LOGS,
@@ -531,7 +575,7 @@ export class PermissionManager {
       'configure_system': PERMISSIONS.SYSTEM_CONFIG,
       'system_settings': PERMISSIONS.SYSTEM_CONFIG,
       'admin_config': PERMISSIONS.SYSTEM_CONFIG,
-      
+
       // === ROLE MANAGEMENT ===
       'manage_company_admin': PERMISSIONS.MANAGE_COMPANY_ADMIN,
       'assign_company_admin': PERMISSIONS.MANAGE_COMPANY_ADMIN,
@@ -547,7 +591,7 @@ export class PermissionManager {
       'assign_mandor': PERMISSIONS.MANAGE_MANDOR,
       'manage_satpam': PERMISSIONS.MANAGE_SATPAM,
       'assign_satpam': PERMISSIONS.MANAGE_SATPAM,
-      
+
       // === BUSINESS OPERATIONS ===
       'monitor_operations': PERMISSIONS.APPROVAL_VIEW,
       'oversee_operations': PERMISSIONS.APPROVAL_VIEW,
@@ -557,14 +601,14 @@ export class PermissionManager {
       'performance_monitoring': PERMISSIONS.REPORT_VIEW,
       'quality_control': PERMISSIONS.APPROVAL_VIEW,
       'operational_oversight': PERMISSIONS.APPROVAL_VIEW,
-      
+
       // === MOBILE OPERATIONS ===
       'mobile_harvest_input': PERMISSIONS.HARVEST_CREATE,
       'mobile_gate_check': PERMISSIONS.GATE_CHECK_CREATE,
       'mobile_approval': PERMISSIONS.APPROVAL_APPROVE,
       'offline_sync': PERMISSIONS.HARVEST_READ,
       'field_operations': PERMISSIONS.HARVEST_CREATE,
-      
+
       // === INTEGRATION & API ===
       'api_access': PERMISSIONS.HARVEST_READ,
       'external_integration': PERMISSIONS.REPORT_EXPORT,
@@ -586,11 +630,11 @@ export class PermissionManager {
 
   // Enhanced resource-specific action checking with context validation
   static canPerformResourceAction(
-    user: User | null, 
-    action: string, 
-    resource: { 
-      type: string; 
-      id: string; 
+    user: User | null,
+    action: string,
+    resource: {
+      type: string;
+      id: string;
       context?: {
         companyId?: string;
         estateId?: string;
@@ -601,7 +645,7 @@ export class PermissionManager {
         assignedTo?: string[];
         status?: string;
         metadata?: Record<string, any>;
-      } 
+      }
     }
   ): boolean {
     if (!user || !resource) return false;
@@ -623,9 +667,9 @@ export class PermissionManager {
     resource: { type: string; id: string; context?: any }
   ): boolean {
     const context = resource.context || {};
-    
+
     // Super Admin bypasses all resource-specific checks
-    if (user.role === 'super_admin') {
+    if (user.role === 'SUPER_ADMIN') {
       return true;
     }
 
@@ -639,24 +683,24 @@ export class PermissionManager {
 
     // Role-specific resource validation
     switch (user.role) {
-      case 'company_admin':
+      case 'COMPANY_ADMIN':
         return this._validateCompanyAdminResourceAccess(user, action, resource);
-      
-      case 'area_manager':
+
+      case 'AREA_MANAGER':
         return this._validateAreaManagerResourceAccess(user, action, resource);
-      
-      case 'manager':
+
+      case 'MANAGER':
         return this._validateManagerResourceAccess(user, action, resource);
-      
-      case 'asisten':
+
+      case 'ASISTEN':
         return this._validateAsistenResourceAccess(user, action, resource);
-      
-      case 'mandor':
+
+      case 'MANDOR':
         return this._validateMandorResourceAccess(user, action, resource);
-      
-      case 'satpam':
+
+      case 'SATPAM':
         return this._validateSatpamResourceAccess(user, action, resource);
-      
+
       default:
         return true; // Fallback to basic permission check
     }
@@ -669,12 +713,12 @@ export class PermissionManager {
     resource: { type: string; id: string; context?: any }
   ): boolean {
     const context = resource.context || {};
-    
+
     // Company Admin can only access resources in their managed companies
     if (context.companyId) {
       return this.isCompanyAdmin(user, context.companyId);
     }
-    
+
     // For resources without company context, check if user has company admin access
     return user.companyAdminFor && user.companyAdminFor.length > 0;
   }
@@ -686,12 +730,12 @@ export class PermissionManager {
     resource: { type: string; id: string; context?: any }
   ): boolean {
     const context = resource.context || {};
-    
+
     // Area Manager can access resources in their assigned companies
     if (context.companyId && user.assignedCompanies) {
       return user.assignedCompanies.includes(context.companyId);
     }
-    
+
     // For cross-company operations, allow if user has any company assignments
     return user.assignedCompanies && user.assignedCompanies.length > 0;
   }
@@ -703,17 +747,17 @@ export class PermissionManager {
     resource: { type: string; id: string; context?: any }
   ): boolean {
     const context = resource.context || {};
-    
+
     // Manager can access resources in their assigned estates
     if (context.estateId && user.assignedEstates) {
       return user.assignedEstates.includes(context.estateId);
     }
-    
+
     // Check company scope
     if (context.companyId && user.companyId !== context.companyId) {
       return false;
     }
-    
+
     return true;
   }
 
@@ -724,25 +768,25 @@ export class PermissionManager {
     resource: { type: string; id: string; context?: any }
   ): boolean {
     const context = resource.context || {};
-    
+
     // Asisten can access resources in their assigned divisions
     if (context.divisionId && user.assignedDivisions) {
       return user.assignedDivisions.includes(context.divisionId);
     }
-    
+
     // For approval actions, check if resource is assigned to this asisten
     if (action.includes('approve') || action.includes('reject')) {
       if (context.assignedTo && context.assignedTo.includes(user.id)) {
         return true;
       }
     }
-    
+
     // Check estate scope for division-less resources
     if (context.estateId && user.assignedDivisions) {
       // Would need to resolve estate from divisions - simplified for now
       return true;
     }
-    
+
     return true;
   }
 
@@ -753,22 +797,22 @@ export class PermissionManager {
     resource: { type: string; id: string; context?: any }
   ): boolean {
     const context = resource.context || {};
-    
+
     // Mandor can only access resources they created or are assigned to
     if (context.createdBy === user.id || context.ownerId === user.id) {
       return true;
     }
-    
+
     // Check division/estate scope
     if (context.divisionId && user.divisi !== context.divisionId) {
       return false;
     }
-    
+
     // For harvest operations, check if in same division/estate
     if (action.includes('harvest') || action.includes('field')) {
       return !!(user.estate && user.divisi); // Must be assigned to estate/division
     }
-    
+
     return true;
   }
 
@@ -779,17 +823,17 @@ export class PermissionManager {
     resource: { type: string; id: string; context?: any }
   ): boolean {
     const context = resource.context || {};
-    
+
     // Satpam can access resources in their estate
     if (context.estateId && user.estate !== context.estateId) {
       return false;
     }
-    
+
     // For gate check operations, ensure proper estate scope
     if (action.includes('gate') || action.includes('vehicle')) {
       return user.estate !== undefined; // Must be assigned to an estate
     }
-    
+
     return true;
   }
 
@@ -826,7 +870,7 @@ export class PermissionManager {
       canUpdate: this.canPerformResourceAction(user, `update_${resourceType}`, resource),
       canDelete: this.canPerformResourceAction(user, `delete_${resourceType}`, resource),
       canManage: this.canPerformResourceAction(user, `manage_${resourceType}`, resource),
-      availableActions: this.getAvailableActions(user).filter(action => 
+      availableActions: this.getAvailableActions(user).filter(action =>
         action.includes(resourceType) || this.canPerformResourceAction(user, action, resource)
       )
     };
@@ -839,49 +883,61 @@ export class PermissionManager {
     color: string;
     icon: string;
   }> = {
-    'super_admin': {
-      label: 'Super Admin',
-      description: 'Kelola seluruh sistem lintas perusahaan & assign company admin',
-      color: 'bg-red-100 text-red-800',
-      icon: 'Shield',
-    },
-    'company_admin': {
-      label: 'Company Admin',
-      description: 'Kelola master data perusahaan (estate, divisi, blok, karyawan, user)',
-      color: 'bg-indigo-100 text-indigo-800',
-      icon: 'Building',
-    },
-    mandor: {
-      label: 'Mandor',
-      description: 'Input data panen & kelola karyawan lapangan',
-      color: 'bg-blue-100 text-blue-800',
-      icon: 'Users',
-    },
-    asisten: {
-      label: 'Asisten',
-      description: 'Approve data panen & monitoring operasional',
-      color: 'bg-green-100 text-green-800',
-      icon: 'CheckCircle',
-    },
-    satpam: {
-      label: 'Satpam',
-      description: 'Gate check & pencatatan keluar masuk kendaraan',
-      color: 'bg-yellow-100 text-yellow-800',
-      icon: 'Shield',
-    },
-    manager: {
-      label: 'Manager',
-      description: 'Monitoring & laporan estate/divisi',
-      color: 'bg-purple-100 text-purple-800',
-      icon: 'TrendingUp',
-    },
-    'area_manager': {
-      label: 'Area Manager',
-      description: 'Monitoring lintas unit & pelaporan regional',
-      color: 'bg-orange-100 text-orange-800',
-      icon: 'Building2',
-    },
-  };
+      'SUPER_ADMIN': {
+        label: 'Super Admin',
+        description: 'Kelola seluruh sistem lintas perusahaan & assign company admin',
+        color: 'bg-red-100 text-red-800',
+        icon: 'Shield',
+      },
+      'COMPANY_ADMIN': {
+        label: 'Company Admin',
+        description: 'Kelola master data perusahaan (estate, divisi, blok, karyawan, user)',
+        color: 'bg-indigo-100 text-indigo-800',
+        icon: 'Building',
+      },
+      'MANDOR': {
+        label: 'Mandor',
+        description: 'Input data panen & kelola karyawan lapangan',
+        color: 'bg-blue-100 text-blue-800',
+        icon: 'Users',
+      },
+      'ASISTEN': {
+        label: 'Asisten',
+        description: 'Approve data panen & monitoring operasional',
+        color: 'bg-green-100 text-green-800',
+        icon: 'CheckCircle',
+      },
+      'SATPAM': {
+        label: 'Satpam',
+        description: 'Gate check & pencatatan keluar masuk kendaraan',
+        color: 'bg-yellow-100 text-yellow-800',
+        icon: 'Shield',
+      },
+      'MANAGER': {
+        label: 'Manager',
+        description: 'Monitoring & laporan estate/divisi',
+        color: 'bg-purple-100 text-purple-800',
+        icon: 'TrendingUp',
+      },
+      'AREA_MANAGER': {
+        label: 'Area Manager',
+        description: 'Monitoring lintas unit & pelaporan regional',
+        color: 'bg-orange-100 text-orange-800',
+        icon: 'Building2',
+      },
+      'TIMBANGAN': {
+        label: 'Timbangan',
+        description: 'Operasi penimbangan TBS',
+        color: 'bg-cyan-100 text-cyan-800',
+        icon: 'Scale',
+      },
+      'GRADING': {
+        label: 'Grading',
+        description: 'Quality grading TBS',
+        color: 'bg-pink-100 text-pink-800',
+        icon: 'Award',
+      },
+    };
 
   static getRoleDisplayInfo(role: UserRole) {
     return this.roleDisplayInfoCache[role];
@@ -905,7 +961,7 @@ export class PermissionManager {
       [PERMISSIONS.HARVEST_DELETE]: [
         'delete_harvest', 'remove_harvest'
       ],
-      
+
       // Approval permissions
       [PERMISSIONS.APPROVAL_APPROVE]: [
         'approve_harvest', 'mobile_approval'
@@ -914,10 +970,10 @@ export class PermissionManager {
         'reject_harvest'
       ],
       [PERMISSIONS.APPROVAL_VIEW]: [
-        'view_approvals', 'monitor_approvals', 'review_harvest', 'monitor_operations', 
+        'view_approvals', 'monitor_approvals', 'review_harvest', 'monitor_operations',
         'oversee_operations', 'quality_control', 'operational_oversight'
       ],
-      
+
       // Gate check permissions
       [PERMISSIONS.GATE_CHECK_CREATE]: [
         'create_gate_check', 'log_vehicle_entry', 'log_vehicle_exit', 'mobile_gate_check'
@@ -928,7 +984,7 @@ export class PermissionManager {
       [PERMISSIONS.GATE_CHECK_UPDATE]: [
         'update_gate_check', 'edit_gate_log'
       ],
-      
+
       // User management permissions
       [PERMISSIONS.USER_CREATE]: [
         'create_user', 'add_user', 'register_user'
@@ -951,7 +1007,7 @@ export class PermissionManager {
       [PERMISSIONS.USER_ASSIGN_SCOPE]: [
         'assign_user_scope'
       ],
-      
+
       // Company management permissions
       [PERMISSIONS.COMPANY_CREATE]: [
         'create_company', 'add_company'
@@ -965,7 +1021,7 @@ export class PermissionManager {
       [PERMISSIONS.COMPANY_DELETE]: [
         'delete_company', 'remove_company'
       ],
-      
+
       // Estate management permissions
       [PERMISSIONS.ESTATE_CREATE]: [
         'create_estate', 'add_estate'
@@ -979,7 +1035,7 @@ export class PermissionManager {
       [PERMISSIONS.ESTATE_DELETE]: [
         'delete_estate', 'remove_estate'
       ],
-      
+
       // Division management permissions
       [PERMISSIONS.DIVISI_CREATE]: [
         'create_division', 'add_division'
@@ -993,7 +1049,7 @@ export class PermissionManager {
       [PERMISSIONS.DIVISI_DELETE]: [
         'delete_division', 'remove_division'
       ],
-      
+
       // Block management permissions
       [PERMISSIONS.BLOCK_CREATE]: [
         'create_block', 'add_block'
@@ -1007,7 +1063,7 @@ export class PermissionManager {
       [PERMISSIONS.BLOCK_DELETE]: [
         'delete_block', 'remove_block'
       ],
-      
+
       // Employee management permissions
       [PERMISSIONS.EMPLOYEE_CREATE]: [
         'create_employee', 'add_employee', 'hire_employee'
@@ -1021,17 +1077,17 @@ export class PermissionManager {
       [PERMISSIONS.EMPLOYEE_DELETE]: [
         'delete_employee', 'remove_employee', 'terminate_employee'
       ],
-      
+
       // Reporting permissions
       [PERMISSIONS.REPORT_VIEW]: [
-        'view_reports', 'read_reports', 'access_reports', 'generate_reports', 
+        'view_reports', 'read_reports', 'access_reports', 'generate_reports',
         'create_reports', 'view_analytics', 'business_intelligence', 'performance_monitoring'
       ],
       [PERMISSIONS.REPORT_EXPORT]: [
-        'export_reports', 'download_reports', 'export_data', 'backup_data', 
+        'export_reports', 'download_reports', 'export_data', 'backup_data',
         'external_integration', 'data_synchronization'
       ],
-      
+
       // System permissions
       [PERMISSIONS.SYSTEM_LOGS]: [
         'view_system_logs', 'access_system_logs', 'monitor_system', 'audit_system'
@@ -1039,7 +1095,7 @@ export class PermissionManager {
       [PERMISSIONS.SYSTEM_CONFIG]: [
         'configure_system', 'system_settings', 'admin_config', 'webhook_management'
       ],
-      
+
       // Role management permissions
       [PERMISSIONS.MANAGE_COMPANY_ADMIN]: [
         'manage_company_admin', 'assign_company_admin'
@@ -1068,12 +1124,12 @@ export class PermissionManager {
     };
 
     const availableActions: string[] = [];
-    
+
     // Use the same permission resolution logic as hasPermission
     const userPermissions = user.permissions && Array.isArray(user.permissions) && user.permissions.length > 0
       ? user.permissions
       : ROLE_PERMISSIONS[user.role] || [];
-    
+
     userPermissions.forEach(permission => {
       const actions = permissionActions[permission];
       if (actions) {
@@ -1087,15 +1143,15 @@ export class PermissionManager {
   // Multi-tenant helper methods
   static isCompanyAdmin(user: User | null, companyId?: string): boolean {
     if (!user) return false;
-    if (user.role === 'super_admin') return true;
-    if (user.role !== 'company_admin') return false;
-    
+    if (user.role === 'SUPER_ADMIN') return true;
+    if (user.role !== 'COMPANY_ADMIN') return false;
+
     if (!companyId) return user.companyAdminFor && user.companyAdminFor.length > 0;
     return user.companyAdminFor?.includes(companyId) || user.companyId === companyId;
   }
 
   static isSuperAdmin(user: User | null): boolean {
-    return user?.role === 'super_admin';
+    return user?.role === 'SUPER_ADMIN';
   }
 
   static canManageCompany(user: User | null, companyId?: string): boolean {
@@ -1106,7 +1162,7 @@ export class PermissionManager {
   static getAccessibleCompanies(user: User | null): string[] {
     if (!user) return [];
     if (this.isSuperAdmin(user)) return ['*']; // Access to all companies
-    if (user.role === 'company_admin' && user.companyAdminFor) {
+    if (user.role === 'COMPANY_ADMIN' && user.companyAdminFor) {
       return user.companyAdminFor;
     }
     if (user.companyId) return [user.companyId];
@@ -1116,7 +1172,7 @@ export class PermissionManager {
   static canAccessCompanyData(user: User | null, companyId: string): boolean {
     if (!user) return false;
     if (this.isSuperAdmin(user)) return true;
-    
+
     const accessibleCompanies = this.getAccessibleCompanies(user);
     return accessibleCompanies.includes('*') || accessibleCompanies.includes(companyId);
   }
@@ -1124,14 +1180,14 @@ export class PermissionManager {
   static getCompanyScopedPermissions(user: User | null, companyId: string): string[] {
     if (!user) return [];
     if (!this.canAccessCompanyData(user, companyId)) return [];
-    
+
     return user.permissions;
   }
 
   static hasCompanyScopedPermission(user: User | null, permission: string, companyId: string): boolean {
     if (!user) return false;
     if (!this.canAccessCompanyData(user, companyId)) return false;
-    
+
     return this.hasPermission(user, permission, companyId);
   }
 
@@ -1178,10 +1234,10 @@ export class PermissionManager {
     const rolePermissions = ROLE_PERMISSIONS[user.role] || [];
     const userPermissions = user.permissions || [];
     const hasExplicitPermissions = userPermissions.length > 0;
-    
+
     // Determine effective permissions
     const effectivePermissions = hasExplicitPermissions ? userPermissions : rolePermissions;
-    
+
     return {
       role: user.role,
       rolePermissions,
@@ -1196,18 +1252,18 @@ export class PermissionManager {
       },
       debugInfo: {
         isSuperAdmin: this.isSuperAdmin(user),
-        isCompanyAdmin: user.role === 'company_admin',
+        isCompanyAdmin: user.role === 'COMPANY_ADMIN',
         hasExplicitPermissions,
-        permissionSource: user.role === 'super_admin' ? 'super_admin' : 
-                         hasExplicitPermissions ? 'explicit' : 'role'
+        permissionSource: user.role === 'SUPER_ADMIN' ? 'super_admin' :
+          hasExplicitPermissions ? 'explicit' : 'role'
       }
     };
   }
 
   // Debug specific permission check
   static debugPermissionCheck(
-    user: User | null, 
-    permission: string, 
+    user: User | null,
+    permission: string,
     companyId?: string
   ): {
     granted: boolean;
@@ -1225,14 +1281,14 @@ export class PermissionManager {
     };
   } {
     const steps: Array<{ step: string; result: boolean; details: string }> = [];
-    
+
     // Step 1: User existence check
     steps.push({
       step: 'User Check',
       result: !!user,
       details: user ? `User exists: ${user.email} (${user.role})` : 'No user provided'
     });
-    
+
     if (!user) {
       return {
         granted: false,
@@ -1250,7 +1306,7 @@ export class PermissionManager {
     // Step 2: Cache check
     const cachedResult = permissionCache.get(user, permission, companyId);
     const cacheHit = cachedResult !== null;
-    
+
     steps.push({
       step: 'Cache Check',
       result: cacheHit,
@@ -1258,7 +1314,7 @@ export class PermissionManager {
     });
 
     // Step 3: Super Admin check
-    const isSuperAdmin = user.role === 'super_admin';
+    const isSuperAdmin = user.role === 'SUPER_ADMIN';
     steps.push({
       step: 'Super Admin Check',
       result: isSuperAdmin,
@@ -1285,8 +1341,8 @@ export class PermissionManager {
       steps.push({
         step: 'Company Access Check',
         result: hasCompanyAccess,
-        details: hasCompanyAccess ? 
-          `User can access company ${companyId}` : 
+        details: hasCompanyAccess ?
+          `User can access company ${companyId}` :
           `User cannot access company ${companyId}`
       });
 
@@ -1306,10 +1362,10 @@ export class PermissionManager {
     }
 
     // Step 5: Permission resolution
-    const effectivePermissions = user.permissions && user.permissions.length > 0 
-      ? user.permissions 
+    const effectivePermissions = user.permissions && user.permissions.length > 0
+      ? user.permissions
       : ROLE_PERMISSIONS[user.role] || [];
-    
+
     steps.push({
       step: 'Permission Resolution',
       result: effectivePermissions.length > 0,
@@ -1321,8 +1377,8 @@ export class PermissionManager {
     steps.push({
       step: 'Permission Match',
       result: hasPermission,
-      details: hasPermission ? 
-        `Permission '${permission}' found in user permissions` : 
+      details: hasPermission ?
+        `Permission '${permission}' found in user permissions` :
         `Permission '${permission}' not found. Available: ${effectivePermissions.slice(0, 3).join(', ')}${effectivePermissions.length > 3 ? '...' : ''}`
     });
 
@@ -1343,8 +1399,8 @@ export class PermissionManager {
 
   // Debug action permission check with detailed analysis
   static debugActionCheck(
-    user: User | null, 
-    action: string, 
+    user: User | null,
+    action: string,
     resource?: any
   ): {
     granted: boolean;
@@ -1442,7 +1498,7 @@ export class PermissionManager {
     if (!user) return 'No user provided for permission report';
 
     const analysis = this.analyzeUserPermissions(user);
-    
+
     let report = `
 === PERMISSION REPORT FOR ${user.email} ===
 Role: ${analysis.role}
@@ -1506,8 +1562,8 @@ Report generated at: ${new Date().toISOString()}
         action: 'create_harvest',
         resource: { type: 'harvest', id: 'new', context: { estateId: user.estate } },
         result: this.canPerformResourceAction(user, 'create_harvest', {
-          type: 'harvest', 
-          id: 'new', 
+          type: 'harvest',
+          id: 'new',
           context: { estateId: user.estate }
         })
       },
@@ -1515,8 +1571,8 @@ Report generated at: ${new Date().toISOString()}
         action: 'view_users',
         resource: { type: 'user', id: 'list', context: { companyId: user.companyId } },
         result: this.canPerformResourceAction(user, 'view_users', {
-          type: 'user', 
-          id: 'list', 
+          type: 'user',
+          id: 'list',
           context: { companyId: user.companyId }
         })
       }

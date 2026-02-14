@@ -10,17 +10,17 @@ A Node.js utility for managing port conflicts and ensuring smooth server startup
 
 **Commands:**
 ```bash
-# Check if port 3001 is in use
-node scripts/port-manager.js check 3001
+# Check if port 8080 is in use
+node scripts/port-manager.js check 8080
 
-# Kill process using port 3001
-node scripts/port-manager.js kill 3001
+# Kill process using port 8080
+node scripts/port-manager.js kill 8080
 
 # Find next available port
-node scripts/port-manager.js find 3001
+node scripts/port-manager.js find 8080
 
 # Safe startup - kill conflicting process or find alternative
-node scripts/port-manager.js startup 3001
+node scripts/port-manager.js startup 8080
 ```
 
 ### Startup Scripts
@@ -45,7 +45,7 @@ Execute from PowerShell:
 # Check port availability
 npm run port:check
 
-# Kill process on port 3001  
+# Kill process on port 8080  
 npm run port:kill
 
 # Find alternative port
@@ -65,14 +65,14 @@ scripts\start-api-server.bat
 powershell -ExecutionPolicy Bypass -File scripts\start-api-server.ps1
 
 # Cross-platform Node.js
-node scripts/port-manager.js startup 3001
+node scripts/port-manager.js startup 8080
 ```
 
 ## 🔧 Troubleshooting Common Issues
 
-### Port 3001 Already in Use
+### Port 8080 Already in Use
 
-**Problem:** `EADDRINUSE: address already in use :::3001`
+**Problem:** `EADDRINUSE: address already in use :::8080`
 
 **Solution:**
 1. Kill the conflicting process:
@@ -89,7 +89,7 @@ node scripts/port-manager.js startup 3001
 **Problem:** Multiple development servers running
 
 **Solution:**
-1. Check all processes on port 3001:
+1. Check all processes on port 8080:
    ```bash
    npm run port:check
    ```
@@ -154,7 +154,7 @@ Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process
 
 ## 🚨 Important Notes
 
-- **Port 3001** is the default API server port
+- **Port 8080** is the default API server port
 - **Always stop development servers** properly with Ctrl+C
 - **Use safe startup scripts** to prevent conflicts
 - **Check process ownership** before killing processes

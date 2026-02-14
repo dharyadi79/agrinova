@@ -1,4 +1,4 @@
-import { gql } from '@apollo/client';
+import { gql } from 'graphql-tag';
 
 // System statistics query
 export const GET_SYSTEM_STATISTICS = gql`
@@ -41,7 +41,7 @@ export const GET_SYSTEM_STATISTICS = gql`
         averageUsersPerCompany
         topCompanies {
           id
-          nama
+          name
           userCount
           harvestVolume
         }
@@ -58,7 +58,7 @@ export const GET_SYSTEM_STATISTICS = gql`
         }
         topEstates {
           id
-          nama
+          name
           volume
           efficiency
         }
@@ -131,7 +131,27 @@ export const GET_MULTI_ASSIGNMENT_ANALYTICS = gql`
   }
 `;
 
-// System activities query
+// System activity logs query (matches actual backend schema)
+export const GET_SYSTEM_ACTIVITY_LOGS = gql`
+  query GetSystemActivityLogs($activityType: SystemActivityType, $companyId: ID, $dateFrom: Time, $dateTo: Time, $limit: Int) {
+    systemActivityLogs(activityType: $activityType, companyId: $companyId, dateFrom: $dateFrom, dateTo: $dateTo, limit: $limit) {
+      id
+      type
+      actor
+      actorType
+      description
+      companyId
+      companyName
+      entityType
+      entityId
+      ipAddress
+      metadata
+      timestamp
+    }
+  }
+`;
+
+// System activities query (legacy - uses non-existent schema)
 export const GET_SYSTEM_ACTIVITIES = gql`
   query GetSystemActivities($filters: SystemActivityFilters) {
     systemActivities(filters: $filters) {
@@ -144,7 +164,7 @@ export const GET_SYSTEM_ACTIVITIES = gql`
         actor {
           id
           username
-          nama
+          name
           role
         }
         target {
@@ -159,7 +179,7 @@ export const GET_SYSTEM_ACTIVITIES = gql`
         timestamp
         company {
           id
-          nama
+          name
         }
       }
       pagination {
@@ -179,18 +199,18 @@ export const GLOBAL_SEARCH = gql`
       users {
         id
         username
-        nama
+        name
         email
         role
         company {
           id
-          nama
+          name
         }
         relevanceScore
       }
       companies {
         id
-        nama
+        name
         status
         totalUsers
         totalEstates
@@ -198,25 +218,25 @@ export const GLOBAL_SEARCH = gql`
       }
       estates {
         id
-        nama
+        name
         lokasi
         luasHa
         company {
           id
-          nama
+          name
         }
         relevanceScore
       }
       divisions {
         id
-        nama
-        kode
+        name
+        code
         estate {
           id
-          nama
+          name
           company {
             id
-            nama
+            name
           }
         }
         relevanceScore
@@ -229,11 +249,11 @@ export const GLOBAL_SEARCH = gql`
         blok
         mandor {
           id
-          nama
+          name
         }
         estate {
           id
-          nama
+          name
         }
         relevanceScore
       }
@@ -421,7 +441,7 @@ export const GET_AUDIT_LOG = gql`
         performedBy {
           id
           username
-          nama
+          name
           role
         }
         ipAddress
@@ -430,11 +450,11 @@ export const GET_AUDIT_LOG = gql`
         timestamp
         company {
           id
-          nama
+          name
         }
         estate {
           id
-          nama
+          name
         }
         severity
         category
@@ -458,7 +478,7 @@ export const MANAGE_USER_ROLES = gql`
       user {
         id
         username
-        nama
+        name
         role
         permissions
       }
@@ -467,7 +487,7 @@ export const MANAGE_USER_ROLES = gql`
       changedBy {
         id
         username
-        nama
+        name
       }
       timestamp
     }

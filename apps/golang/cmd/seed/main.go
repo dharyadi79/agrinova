@@ -7,6 +7,7 @@ import (
 
 	"agrinovagraphql/server/pkg/config"
 	"agrinovagraphql/server/pkg/database"
+
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -14,51 +15,43 @@ import (
 func main() {
 	log.Println("Agrinova Demo Data Seeder")
 	log.Println("========================")
-	
+
 	// Load configuration
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("Failed to load configuration: %v", err)
 	}
-	
+
 	// Connect to database
 	log.Printf("Connecting to database: %s", cfg.Database.Host)
 	db, err := gorm.Open(postgres.Open(cfg.Database.DSN()), &gorm.Config{})
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
-	
+
 	// Get underlying SQL DB for ping test
 	sqlDB, err := db.DB()
 	if err != nil {
 		log.Fatalf("Failed to get underlying SQL DB: %v", err)
 	}
 	defer sqlDB.Close()
-	
+
 	// Test connection
 	if err := sqlDB.Ping(); err != nil {
 		log.Fatalf("Failed to ping database: %v", err)
 	}
 	log.Println("Database connection established successfully")
-	
-	// Run migrations first
-	log.Println("Running database migrations...")
-	if err := database.AutoMigrate(db); err != nil {
-		log.Fatalf("Failed to run migrations: %v", err)
-	}
-	
-	// Create indexes
-	if err := database.CreateIndexes(db); err != nil {
-		log.Fatalf("Failed to create indexes: %v", err)
-	}
-	
+
+	// Migrations must be run separately via: go run ./cmd/migrate/main.go
+	// This seeder assumes the database schema is already up to date.
+
 	// Check if we should force reseed
 	forceReseed := false
 	if len(os.Args) > 1 && os.Args[1] == "--force" {
 		forceReseed = true
 		log.Println("Force reseed mode enabled - existing data will be updated")
 	}
-	
+
 	// Run seeding
 	if forceReseed {
 		log.Println("WARNING: Force reseed mode is enabled")
@@ -70,11 +63,11 @@ func main() {
 			return
 		}
 	}
-	
+
 	if err := database.SeedData(db); err != nil {
 		log.Fatalf("Failed to seed data: %v", err)
 	}
-	
+
 	// Print summary
 	log.Println("")
 	log.Println("🎉 Database seeding completed successfully!")
@@ -101,9 +94,7 @@ func main() {
 	log.Println("    - asisten2 (Divisi C)")
 	log.Println("")
 	log.Println("  Mandor:")
-	log.Println("    - mandor1 (Divisi A)")
-	log.Println("    - mandor2 (Divisi B)")
-	log.Println("    - mandor3 (Divisi C)")
+	log.Println("    - mandor (Divisi A)")
 	log.Println("")
 	log.Println("  Satpam:")
 	log.Println("    - satpam1 (Gate Agrinova 1)")

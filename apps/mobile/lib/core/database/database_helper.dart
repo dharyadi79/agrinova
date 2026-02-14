@@ -139,7 +139,6 @@ class DatabaseHelper {
           waktu_scan TEXT NOT NULL,
           latitude REAL,
           longitude REAL,
-          photo_path TEXT,
           status TEXT DEFAULT 'VALID',
           created_at TEXT NOT NULL,
           synced_at TEXT,

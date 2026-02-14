@@ -412,7 +412,7 @@ class _GateCheckHistoryPageState extends State<GateCheckHistoryPage> {
                 DropdownButtonFormField<String>(
                   value: _selectedSyncStatus,
                   decoration: const InputDecoration(
-                    labelText: 'Status Sinkronisasi',
+                    labelText: 'Status Sync',
                     border: OutlineInputBorder(),
                   ),
                   items: const [
@@ -714,7 +714,7 @@ class _GateCheckHistoryPageState extends State<GateCheckHistoryPage> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Supir: ${item['guest_name'] ?? item['driver'] ?? item['name'] ?? 'Unknown'}',
+                  'Supir: ${item['driver_name'] ?? item['driver'] ?? item['name'] ?? 'Unknown'}',
                   style: const TextStyle(fontSize: 14),
                 ),
               ),
@@ -744,7 +744,7 @@ class _GateCheckHistoryPageState extends State<GateCheckHistoryPage> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Tujuan: ${item['destination'] ?? item['guest_purpose'] ?? 'Unknown'}',
+                  'Tujuan: ${item['destination'] ?? 'Unknown'}',
                   style: const TextStyle(fontSize: 14),
                 ),
               ),
@@ -917,8 +917,8 @@ class _GateCheckHistoryPageState extends State<GateCheckHistoryPage> {
       final query = _searchQuery.toLowerCase();
       filteredData = filteredData.where((item) {
         final plate = (item['vehicle_plate'] ?? item['plate'] ?? '').toString().toLowerCase();
-        final driver = (item['guest_name'] ?? item['driver'] ?? item['name'] ?? '').toString().toLowerCase();
-        final destination = (item['destination'] ?? item['guest_purpose'] ?? '').toString().toLowerCase();
+        final driver = (item['driver_name'] ?? item['driver'] ?? item['name'] ?? '').toString().toLowerCase();
+        final destination = (item['destination'] ?? '').toString().toLowerCase();
         final company = (item['guest_company'] ?? item['cargo_owner'] ?? '').toString().toLowerCase();
         final gatePosition = (item['gate_position'] ?? item['gate_id'] ?? '').toString().toLowerCase();
         
@@ -985,13 +985,12 @@ class _GateCheckHistoryPageState extends State<GateCheckHistoryPage> {
         'id': '${log.logId}_${log.action}_${logTime.millisecondsSinceEpoch}',
         'vehicle_plate': log.vehiclePlate,
         'plate': log.vehiclePlate, // Legacy compatibility
-        'guest_name': log.name,
+        'driver_name': log.name,
         'driver': log.name, // Legacy compatibility
         'name': log.name, // Alternative field
         'guest_company': log.cargoOwner,
         'cargo_owner': log.cargoOwner,
-        'guest_purpose': log.purpose,
-        'destination': log.destination ?? log.purpose,
+        'destination': log.destination ?? '',
         'cargo_type': log.cargoType,
         'load_type': log.cargoType, // Legacy compatibility
         'cargo_qty': log.cargoQty,
@@ -1034,18 +1033,16 @@ class _GateCheckHistoryPageState extends State<GateCheckHistoryPage> {
         'id': '${log.logId}_access_${logTime.millisecondsSinceEpoch}',
         'vehicle_plate': log.vehiclePlate ?? 'N/A',
         'plate': log.vehiclePlate ?? 'N/A', // Legacy compatibility
-        'guest_name': log.name,
+        'driver_name': log.name,
         'driver': log.name, // Legacy compatibility  
         'name': log.name,
-        'guest_purpose': 'Access Log Entry',
-        'destination': 'Security Check',
+        'destination': 'Access Log Entry',
         'gate_position': log.gateId,
         'gate_id': log.gateId, // Legacy compatibility
         'action': log.action.toLowerCase(),
         'generation_intent': log.action.toUpperCase(), // Access logs have direct intent
         'user_type': log.userType, // registered, guest
         'status': log.status,
-        'photo_path': log.photoPath,
         'validation_notes': log.validationNotes,
         'coordinates': log.coordinates,
         'device_id': log.deviceId,

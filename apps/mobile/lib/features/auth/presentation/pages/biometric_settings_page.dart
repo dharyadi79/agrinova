@@ -147,17 +147,64 @@ class _BiometricSettingsPageState extends State<BiometricSettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _buildMainSettingsCard(context, state), // Includes the Switch
+          const SizedBox(height: 16),
           _buildStatusCard(state),
           const SizedBox(height: 16),
-          _buildCapabilityCard(state.capabilities),
-          const SizedBox(height: 16),
-          if (state.capabilities.isFullySupported) ...[
+          if (state.capabilities.isFullySupported && state.isEnabled) ...[
             _buildPreferencesCard(context, state),
             const SizedBox(height: 16),
           ],
           _buildSecurityCard(context, state),
           const SizedBox(height: 16),
-          _buildActionsCard(context, state),
+          // Actions card only for Reset/Back now
+          if (state.isLocked) _buildActionsCard(context, state),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMainSettingsCard(BuildContext context, BiometricStatusLoaded state) {
+    final bool canEnable = state.capabilities.isFullySupported;
+    
+    return Card(
+      child: Column(
+        children: [
+          SwitchListTile(
+            title: const Text(
+              'Aktifkan Biometrik',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text(
+              canEnable 
+                ? 'Gunakan ${state.capabilities.strongestBiometric.name == "strong" ? "biometrik" : state.capabilities.strongestBiometric.name} untuk login'
+                : state.capabilities.isDeviceSupported 
+                    ? 'Anda belum mendaftarkan biometrik di pengaturan HP'
+                    : 'Perangkat tidak mendukung biometrik',
+              style: TextStyle(
+                color: canEnable ? Colors.grey[600] : Colors.orange,
+                fontSize: 12,
+              ),
+            ),
+            secondary: Icon(
+              state.isEnabled ? Icons.fingerprint : Icons.fingerprint_outlined,
+              color: state.isEnabled ? Colors.green : (canEnable ? Colors.grey : Colors.grey[300]),
+            ),
+            value: state.isEnabled,
+            onChanged: canEnable
+              ? (bool value) {
+                  if (value) {
+                    context.read<BiometricAuthBloc>().add(
+                      const BiometricEnableRequested(
+                        reason: 'Aktifkan autentikasi biometrik',
+                      ),
+                    );
+                  } else {
+                    _showDisableDialog(context);
+                  }
+                }
+              : null,
+          ),
         ],
       ),
     );
@@ -432,6 +479,7 @@ class _BiometricSettingsPageState extends State<BiometricSettingsPage> {
   }
 
   Widget _buildPreferencesCard(BuildContext context, BiometricStatusLoaded state) {
+    // Only show if enabled and fully supported
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -540,76 +588,11 @@ class _BiometricSettingsPageState extends State<BiometricSettingsPage> {
     );
   }
 
+  // Simplified Actions Card or removed if empty
   Widget _buildActionsCard(BuildContext context, BiometricStatusLoaded state) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.settings, color: Colors.grey),
-                const SizedBox(width: 8),
-                Text(
-                  'Tindakan',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            if (state.capabilities.isFullySupported) ...[
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: state.isEnabled 
-                    ? null 
-                    : () {
-                        context.read<BiometricAuthBloc>().add(
-                          const BiometricEnableRequested(
-                            reason: 'Aktifkan autentikasi biometrik',
-                          ),
-                        );
-                      },
-                  icon: const Icon(Icons.fingerprint),
-                  label: Text(state.isEnabled ? 'Sudah Aktif' : 'Aktifkan Biometrik'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: state.isEnabled ? Colors.green : null,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (state.isEnabled) ...[
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      _showDisableDialog(context);
-                    },
-                    icon: const Icon(Icons.no_encryption, color: Colors.red),
-                    label: const Text('Nonaktifkan Biometrik'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.red,
-                      side: const BorderSide(color: Colors.red),
-                    ),
-                  ),
-                ),
-              ],
-            ] else ...[
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Kembali'),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
+     // Only needed for Reset Lock or specific dev actions now
+     // Since Enable/Disable is in the main switch
+     return const SizedBox.shrink(); 
   }
 
   IconData _getBiometricIcon(BiometricType type) {
@@ -630,22 +613,26 @@ class _BiometricSettingsPageState extends State<BiometricSettingsPage> {
   }
 
   void _showStatsDialog(BuildContext context) {
+    final bloc = context.read<BiometricAuthBloc>();
     showDialog(
       context: context,
-      builder: (context) => BlocListener<BiometricAuthBloc, BiometricAuthState>(
-        listener: (context, state) {
-          if (state is BiometricStatsLoaded) {
-            Navigator.of(context).pop();
-            _showStatsDetailsDialog(context, state.stats);
-          }
-        },
-        child: const AlertDialog(
-          content: Row(
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(width: 16),
-              Text('Memuat statistik...'),
-            ],
+      builder: (dialogContext) => BlocProvider.value(
+        value: bloc,
+        child: BlocListener<BiometricAuthBloc, BiometricAuthState>(
+          listener: (listenerContext, state) {
+            if (state is BiometricStatsLoaded) {
+              Navigator.of(dialogContext).pop();
+              _showStatsDetailsDialog(context, state.stats);
+            }
+          },
+          child: const AlertDialog(
+            content: Row(
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(width: 16),
+                Text('Memuat statistik...'),
+              ],
+            ),
           ),
         ),
       ),

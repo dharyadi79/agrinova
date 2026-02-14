@@ -101,6 +101,10 @@ class User extends Equatable {
   // Company information
   final String? companyId;
   final String? companyName;
+
+  // Manager information
+  final String? managerId;
+  final String? managerName;
   
   // Legacy fields for backward compatibility
   final String? estate;
@@ -126,6 +130,8 @@ class User extends Equatable {
     this.mustChangePassword = false,
     this.companyId,
     this.companyName,
+    this.managerId,
+    this.managerName,
     this.estate,
     this.division,
     this.permissions = const [],
@@ -148,13 +154,33 @@ class User extends Equatable {
       return const [];
     }
     
-    // Parse fullName with fallback
+    // Parse fullName with fallback - also check 'nama' from GraphQL response
     String fullName = json['fullName'] as String? ?? 
                      json['full_name'] as String? ?? 
                      json['name'] as String? ?? 
+                     json['nama'] as String? ??
                      json['displayName'] as String? ?? 
                      json['username'] as String? ?? 
                      'Unknown User';
+    
+    // Parse companyName - handle nested company object from GraphQL
+    String? companyName = json['companyName'] as String?;
+    if (companyName == null && json['company'] != null) {
+      // GraphQL returns nested company object with 'name' field (or 'nama' for legacy)
+      final company = json['company'];
+      if (company is Map<String, dynamic>) {
+        companyName = company['name'] as String? ?? company['nama'] as String?;
+      }
+    }
+
+    // Parse managerName - handle nested manager object from GraphQL
+    String? managerName = json['managerName'] as String?;
+    if (managerName == null && json['manager'] != null) {
+      final manager = json['manager'];
+      if (manager is Map<String, dynamic>) {
+        managerName = manager['name'] as String? ?? manager['nama'] as String?;
+      }
+    }
     
     // Parse nested objects with null safety
     AssignmentScope? assignmentScope;
@@ -175,16 +201,21 @@ class User extends Equatable {
       }
     }
     
+    // Handle email being null in GraphQL response
+    final email = json['email'] as String? ?? '';
+    
     return User(
       id: json['id'] as String,
       username: json['username'] as String,
-      email: json['email'] as String,
+      email: email,
       role: json['role'] as String,
       fullName: fullName,
       isActive: json['isActive'] as bool? ?? true,
       mustChangePassword: json['mustChangePassword'] as bool? ?? false,
       companyId: json['companyId'] as String?,
-      companyName: json['companyName'] as String?,
+      companyName: companyName,
+      managerId: json['managerId'] as String?,
+      managerName: managerName,
       estate: json['estate'] as String?,
       division: json['division'] as String?,
       permissions: parseStringList(json['permissions']),
@@ -211,6 +242,8 @@ class User extends Equatable {
         mustChangePassword,
         companyId,
         companyName,
+        managerId,
+        managerName,
         estate,
         division,
         permissions,
@@ -281,7 +314,7 @@ class Session extends Equatable {
 @JsonSerializable()
 class AuthCompany extends Equatable {
   final String id;
-  final String nama;
+  final String name;
   final String? kodePabrik;
   final String? alamat;
   final double? latitude;
@@ -300,7 +333,7 @@ class AuthCompany extends Equatable {
 
   const AuthCompany({
     required this.id,
-    required this.nama,
+    required this.name,
     this.kodePabrik,
     this.alamat,
     this.latitude,
@@ -323,13 +356,13 @@ class AuthCompany extends Equatable {
   Map<String, dynamic> toJson() => _$AuthCompanyToJson(this);
 
   @override
-  List<Object?> get props => [id, nama, kodePabrik, alamat, latitude, longitude, contactPerson, telepon, email, status, tanggalBerdiri, luasLahan, jumlahBlok, varietasUtama, kapasitasPabrik, createdAt, updatedAt];
+  List<Object?> get props => [id, name, kodePabrik, alamat, latitude, longitude, contactPerson, telepon, email, status, tanggalBerdiri, luasLahan, jumlahBlok, varietasUtama, kapasitasPabrik, createdAt, updatedAt];
 }
 
 @JsonSerializable()
 class AuthEstate extends Equatable {
   final String id;
-  final String nama;
+  final String name;
   final String? kode;
   final String? companyId;
   final String? areaManager;
@@ -348,7 +381,7 @@ class AuthEstate extends Equatable {
 
   const AuthEstate({
     required this.id,
-    required this.nama,
+    required this.name,
     this.kode,
     this.companyId,
     this.areaManager,
@@ -371,13 +404,13 @@ class AuthEstate extends Equatable {
   Map<String, dynamic> toJson() => _$AuthEstateToJson(this);
 
   @override
-  List<Object?> get props => [id, nama, kode, companyId, areaManager, manager, alamat, latitude, longitude, luasTotal, luasPlantingArea, jumlahBlok, varietasUtama, tahunTanam, statusOperasional, createdAt, updatedAt];
+  List<Object?> get props => [id, name, kode, companyId, areaManager, manager, alamat, latitude, longitude, luasTotal, luasPlantingArea, jumlahBlok, varietasUtama, tahunTanam, statusOperasional, createdAt, updatedAt];
 }
 
 @JsonSerializable()
 class AuthDivision extends Equatable {
   final String id;
-  final String nama;
+  final String name;
   final String? kode;
   final String? estateId;
   final String? asisten;
@@ -393,7 +426,7 @@ class AuthDivision extends Equatable {
 
   const AuthDivision({
     required this.id,
-    required this.nama,
+    required this.name,
     this.kode,
     this.estateId,
     this.asisten,
@@ -413,7 +446,7 @@ class AuthDivision extends Equatable {
   Map<String, dynamic> toJson() => _$AuthDivisionToJson(this);
 
   @override
-  List<Object?> get props => [id, nama, kode, estateId, asisten, mandor, luasDivisi, jumlahBlok, varietasDominan, umurTanamanRataRata, targetProduksi, statusOperasional, createdAt, updatedAt];
+  List<Object?> get props => [id, name, kode, estateId, asisten, mandor, luasDivisi, jumlahBlok, varietasDominan, umurTanamanRataRata, targetProduksi, statusOperasional, createdAt, updatedAt];
 }
 
 @JsonSerializable()
@@ -440,11 +473,13 @@ class UserAssignments extends Equatable {
 class AuthUser extends Equatable {
   final String id;
   final String username;
-  final String? nama;
+  final String? name;
   final String? email;
   final String role;
   final String? companyId;
   final String? companyName;
+  final String? managerId;
+  final String? managerName;
   final List<String>? permissions;
   final Map<String, dynamic>? profile;
   final String? createdAt;
@@ -453,11 +488,13 @@ class AuthUser extends Equatable {
   const AuthUser({
     required this.id,
     required this.username,
-    this.nama,
+    this.name,
     this.email,
     required this.role,
     this.companyId,
     this.companyName,
+    this.managerId,
+    this.managerName,
     this.permissions,
     this.profile,
     this.createdAt,
@@ -472,14 +509,28 @@ class AuthUser extends Equatable {
       }
     }
 
+    // Parse managerName - handle nested manager object from GraphQL
+    String? managerName = json['managerName'] as String?;
+    String? managerId = json['managerId'] as String?;
+    
+    if (json['manager'] != null) {
+      final manager = json['manager'];
+      if (manager is Map<String, dynamic>) {
+        managerName ??= manager['name'] as String? ?? manager['nama'] as String?;
+        managerId ??= manager['id'] as String?;
+      }
+    }
+
     return AuthUser(
       id: json['id'] as String,
       username: json['username'] as String,
-      nama: json['nama'] as String?,
+      name: json['name'] as String?,
       email: json['email'] as String?,
       role: json['role'] as String,
       companyId: json['companyId'] as String?,
       companyName: json['companyName'] as String?,
+      managerId: managerId,
+      managerName: managerName,
       permissions: permissions,
       profile: json['profile'] as Map<String, dynamic>?,
       createdAt: json['createdAt'] as String?,
@@ -490,7 +541,7 @@ class AuthUser extends Equatable {
   Map<String, dynamic> toJson() => _$AuthUserToJson(this);
 
   @override
-  List<Object?> get props => [id, username, nama, email, role, companyId, companyName, permissions, profile, createdAt, updatedAt];
+  List<Object?> get props => [id, username, name, email, role, companyId, companyName, managerId, managerName, permissions, profile, createdAt, updatedAt];
 }
 
 @JsonSerializable()
@@ -527,39 +578,163 @@ class AuthPayload extends Equatable {
   List<Object?> get props => [accessToken, refreshToken, offlineToken, tokenType, expiresIn, expiresAt, refreshExpiresAt, offlineExpiresAt, user, assignments];
 }
 
+@JsonSerializable()
+class WebLoginPayload extends Equatable {
+  final bool success;
+  final String message;
+  final String? sessionId;
+  final AuthUser? user;
+  final UserAssignments? assignments;
+
+  const WebLoginPayload({
+    required this.success,
+    required this.message,
+    this.sessionId,
+    this.user,
+    this.assignments,
+  });
+
+  factory WebLoginPayload.fromJson(Map<String, dynamic> json) =>
+      _$WebLoginPayloadFromJson(json);
+  Map<String, dynamic> toJson() => _$WebLoginPayloadToJson(this);
+
+  @override
+  List<Object?> get props => [success, message, sessionId, user, assignments];
+}
+
 // JWT Login Response Model (Legacy - keep for backward compatibility)
 @JsonSerializable()
 class JWTLoginResponse extends Equatable {
   final String accessToken;
   final String refreshToken;
-  final String offlineToken;
-  final String deviceBinding;
+  final String? offlineToken;
+  final String? deviceBinding;
   final String tokenType;
   final int expiresIn;
   final DateTime expiresAt;
-  final DateTime offlineExpiresAt;
+  final DateTime? offlineExpiresAt;
   final User user;
-  final Session session;
+  final Session? session;
   final bool deviceTrusted;
   final bool? isFirstLogin;
 
   const JWTLoginResponse({
     required this.accessToken,
     required this.refreshToken,
-    required this.offlineToken,
-    required this.deviceBinding,
+    this.offlineToken,
+    this.deviceBinding,
     required this.tokenType,
     required this.expiresIn,
     required this.expiresAt,
-    required this.offlineExpiresAt,
+    this.offlineExpiresAt,
     required this.user,
-    required this.session,
+    this.session,
     required this.deviceTrusted,
     this.isFirstLogin,
   });
 
-  factory JWTLoginResponse.fromJson(Map<String, dynamic> json) =>
-      _$JWTLoginResponseFromJson(json);
+  factory JWTLoginResponse.fromJson(Map<String, dynamic> json) {
+    // Parse user with null safety
+    final userData = json['user'];
+    if (userData == null) {
+      throw Exception('Missing user data in response');
+    }
+    
+    // Parse session with null safety
+    Session? session;
+    if (json['session'] != null) {
+      try {
+        session = Session.fromJson(json['session'] as Map<String, dynamic>);
+      } catch (e) {
+        print('⚠️ Failed to parse session: $e');
+      }
+    }
+    
+    // Parse expiresAt with fallback
+    DateTime expiresAt;
+    if (json['expiresAt'] != null) {
+      expiresAt = json['expiresAt'] is String 
+          ? DateTime.parse(json['expiresAt'] as String)
+          : DateTime.fromMillisecondsSinceEpoch((json['expiresAt'] as int) * 1000);
+    } else {
+      // Default: 1 hour from now
+      expiresAt = DateTime.now().add(const Duration(hours: 1));
+    }
+    
+    // Parse offlineExpiresAt with null safety
+    DateTime? offlineExpiresAt;
+    if (json['offlineExpiresAt'] != null) {
+      offlineExpiresAt = json['offlineExpiresAt'] is String 
+          ? DateTime.parse(json['offlineExpiresAt'] as String)
+          : DateTime.fromMillisecondsSinceEpoch((json['offlineExpiresAt'] as int) * 1000);
+    }
+    
+    // Extract estate and division names from assignments to merge into user
+    String? estateName;
+    String? divisionName;
+    String? assignedCompanyId;
+    String? assignedCompanyName;
+    final assignments = json['assignments'];
+    if (assignments != null && assignments is Map<String, dynamic>) {
+      // Get first company (for non-Area Manager roles, there's only 1)
+      final companies = assignments['companies'];
+      if (companies != null && companies is List && companies.isNotEmpty) {
+        final firstCompany = companies.first;
+        if (firstCompany is Map<String, dynamic>) {
+          assignedCompanyId = firstCompany['id'] as String?;
+          assignedCompanyName = firstCompany['name'] as String? ?? firstCompany['nama'] as String?;
+        }
+      }
+      
+      // Get first estate name
+      final estates = assignments['estates'];
+      if (estates != null && estates is List && estates.isNotEmpty) {
+        final firstEstate = estates.first;
+        if (firstEstate is Map<String, dynamic>) {
+          estateName = firstEstate['name'] as String? ?? firstEstate['nama'] as String?;
+        }
+      }
+      
+      // Get first division name
+      final divisions = assignments['divisions'];
+      if (divisions != null && divisions is List && divisions.isNotEmpty) {
+        final firstDivision = divisions.first;
+        if (firstDivision is Map<String, dynamic>) {
+          divisionName = firstDivision['name'] as String? ?? firstDivision['nama'] as String?;
+        }
+      }
+    }
+    
+    // Merge estate/division/company into userData before parsing
+    final mergedUserData = Map<String, dynamic>.from(userData as Map<String, dynamic>);
+    if (assignedCompanyId != null && mergedUserData['companyId'] == null) {
+      mergedUserData['companyId'] = assignedCompanyId;
+    }
+    if (assignedCompanyName != null && mergedUserData['companyName'] == null) {
+      mergedUserData['companyName'] = assignedCompanyName;
+    }
+    if (estateName != null && mergedUserData['estate'] == null) {
+      mergedUserData['estate'] = estateName;
+    }
+    if (divisionName != null && mergedUserData['division'] == null) {
+      mergedUserData['division'] = divisionName;
+    }
+    
+    return JWTLoginResponse(
+      accessToken: json['accessToken'] as String,
+      refreshToken: json['refreshToken'] as String,
+      offlineToken: json['offlineToken'] as String?,
+      deviceBinding: json['deviceBinding'] as String?,
+      tokenType: json['tokenType'] as String? ?? 'Bearer',
+      expiresIn: json['expiresIn'] as int? ?? 3600,
+      expiresAt: expiresAt,
+      offlineExpiresAt: offlineExpiresAt,
+      user: User.fromJson(mergedUserData),
+      session: session,
+      deviceTrusted: json['deviceTrusted'] as bool? ?? false,
+      isFirstLogin: json['isFirstLogin'] as bool?,
+    );
+  }
 
   Map<String, dynamic> toJson() => _$JWTLoginResponseToJson(this);
 
@@ -584,13 +759,13 @@ class JWTLoginResponse extends Equatable {
 @JsonSerializable()
 class JWTRefreshRequest extends Equatable {
   final String refreshToken;
-  final String deviceId;
-  final String fingerprint;
+  final String? deviceId; // Nullable if not always required by refresh endpoint (standard OAuth)
+  final String? fingerprint; // Nullable for standard OAuth flow
 
   const JWTRefreshRequest({
     required this.refreshToken,
-    required this.deviceId,
-    required this.fingerprint,
+    this.deviceId,
+    this.fingerprint,
   });
 
   factory JWTRefreshRequest.fromJson(Map<String, dynamic> json) =>
@@ -607,30 +782,68 @@ class JWTRefreshRequest extends Equatable {
 class JWTRefreshResponse extends Equatable {
   final String accessToken;
   final String refreshToken;
-  final String offlineToken;
-  final String deviceBinding;
+  final String? offlineToken;
+  final String? deviceBinding;
   final String tokenType;
   final int expiresIn;
-  final DateTime expiresAt;
-  final DateTime offlineExpiresAt;
-  final Session session;
-  final bool deviceTrusted;
+  final DateTime? expiresAt; // Changed to DateTime? for consistency or keep formatted string if simpler
+  final DateTime? offlineExpiresAt;
+  final Session? session;
+  final bool? deviceTrusted;
 
   const JWTRefreshResponse({
     required this.accessToken,
     required this.refreshToken,
-    required this.offlineToken,
-    required this.deviceBinding,
+    this.offlineToken,
+    this.deviceBinding,
     required this.tokenType,
     required this.expiresIn,
-    required this.expiresAt,
-    required this.offlineExpiresAt,
-    required this.session,
-    required this.deviceTrusted,
+    this.expiresAt,
+    this.offlineExpiresAt,
+    this.session,
+    this.deviceTrusted,
   });
 
-  factory JWTRefreshResponse.fromJson(Map<String, dynamic> json) =>
-      _$JWTRefreshResponseFromJson(json);
+  factory JWTRefreshResponse.fromJson(Map<String, dynamic> json) {
+      // Parse expiresAt with fallback
+    DateTime? expiresAt;
+    if (json['expiresAt'] != null) {
+      expiresAt = json['expiresAt'] is String 
+          ? DateTime.parse(json['expiresAt'] as String)
+          : DateTime.fromMillisecondsSinceEpoch((json['expiresAt'] as int) * 1000);
+    }
+    
+    // Parse offlineExpiresAt with null safety
+    DateTime? offlineExpiresAt;
+    if (json['offlineExpiresAt'] != null) {
+      offlineExpiresAt = json['offlineExpiresAt'] is String 
+          ? DateTime.parse(json['offlineExpiresAt'] as String)
+          : DateTime.fromMillisecondsSinceEpoch((json['offlineExpiresAt'] as int) * 1000);
+    }
+
+      // Parse session with null safety
+    Session? session;
+    if (json['session'] != null) {
+      try {
+        session = Session.fromJson(json['session'] as Map<String, dynamic>);
+      } catch (e) {
+        print('⚠️ Failed to parse session: $e');
+      }
+    }
+
+    return JWTRefreshResponse(
+      accessToken: json['accessToken'] as String,
+      refreshToken: json['refreshToken'] as String,
+      offlineToken: json['offlineToken'] as String?,
+      deviceBinding: json['deviceBinding'] as String?,
+      tokenType: json['tokenType'] as String? ?? 'Bearer',
+      expiresIn: json['expiresIn'] as int? ?? 3600,
+      expiresAt: expiresAt,
+      offlineExpiresAt: offlineExpiresAt,
+      session: session,
+      deviceTrusted: json['deviceTrusted'] as bool? ?? false,
+    );
+  }
 
   Map<String, dynamic> toJson() => _$JWTRefreshResponseToJson(this);
 

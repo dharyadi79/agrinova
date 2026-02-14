@@ -5,7 +5,6 @@ import 'package:logger/logger.dart';
 import '../../../auth/presentation/blocs/auth_bloc.dart';
 import '../../data/models/gate_check_models.dart';
 import '../../../../core/services/role_service.dart';
-import '../../../../core/services/pos_settings_service.dart';
 import '../../../../core/services/jwt_storage_service.dart';
 import '../../../../shared/widgets/logout_menu_widget.dart';
 import '../utils/form_security_monitor.dart';
@@ -16,6 +15,7 @@ import 'satpam_dashboard/satpam_dashboard_widgets.dart';
 import 'satpam_dashboard/satpam_dashboard_dialogs.dart';
 import 'satpam_dashboard/satpam_dashboard_services.dart';
 import 'satpam_dashboard/satpam_dashboard_helpers.dart';
+import '../../../../core/services/pos_settings_service.dart';
 
 /// Guest Registration Page
 /// 
@@ -44,9 +44,8 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
   
   // QR Generation Intent
   String _generationIntent = 'ENTRY'; // Default to ENTRY
-  
-  // POS settings
-  POSSettings? _posSettings;
+
+  // Gate settings (simplified after multi-POS removal)
   String _shiftInfoText = SatpamDashboardConstants.defaultShiftInfo;
   
   // User data
@@ -60,6 +59,11 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
   int _qrGenerationCount = 0;
   static const int _maxQRGenerationsPerMinute = 5;
   static const Duration _qrGenerationCooldown = Duration(seconds: 12); // 12 seconds between requests
+
+  // State untuk regenerate QR (cetak ulang tanpa duplikasi data)
+  String? _currentGuestLogId;
+  DateTime? _registeredAt;
+  String? _lastGeneratedQRData; // Simpan QR data terakhir untuk cetak ulang tanpa buat token baru
 
   @override
   void initState() {
@@ -85,10 +89,10 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
       // Initialize services
       await _initializeServices();
       
-      // Load user data and POS settings in parallel
+      // Load user data and gate settings in parallel
       await Future.wait([
         _loadUserData(),
-        _loadPOSSettings(),
+        _loadGateSettings(),
       ]);
 
     } catch (e) {
@@ -127,31 +131,26 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
     }
   }
 
-  /// Load POS settings and update shift info
-  Future<void> _loadPOSSettings() async {
+  /// Load gate settings from POSSettingsService
+  Future<void> _loadGateSettings() async {
     try {
-      _logger.d('Loading POS settings...');
-      
+      _logger.d('Loading gate settings...');
+
       final settings = await POSSettingsService.getSettings();
-      final shiftInfo = await POSSettingsService.getFormattedPOSInfo();
-      
+
       if (mounted) {
         setState(() {
-          _posSettings = settings;
-          _shiftInfoText = shiftInfo;
-          // Auto-set posNumber from settings to form data
-          if (settings.posNumber?.isNotEmpty == true) {
-            _registrationFormData.setPosNumber(settings.posNumber!);
-          }
+          _shiftInfoText = settings.posName;
+          _registrationFormData.setPosNumber(settings.posNumber);
         });
       }
-      
-      _logger.i('POS settings loaded: ${settings.posNumber}');
+
+      _logger.i('Gate settings loaded: ${settings.posNumber}');
     } catch (e) {
-      _logger.e('Error loading POS settings', error: e);
+      _logger.e('Error loading gate settings', error: e);
       if (mounted) {
         setState(() {
-          _shiftInfoText = 'POS Settings Error';
+          _shiftInfoText = 'Gate Settings Error';
         });
       }
     }
@@ -208,6 +207,30 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
       foregroundColor: Colors.white,
       elevation: 0,
       actions: [
+        if (_registrationFormData.posNumber.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.2),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.door_front_door, size: 16, color: Colors.white),
+                const SizedBox(width: 4),
+                Text(
+                  _registrationFormData.posNumber,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
         LogoutMenuWidget(
           username: state.user.username,
           role: RoleService.getRoleDisplayName(state.user.role),
@@ -323,34 +346,21 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
   }
 
   /// Handle registration photo capture
-  void _handleRegistrationPhoto() async {
+  void _handleRegistrationPhoto(String type) async {
     try {
       // Ensure form data is synchronized before validation
       _ensureFormDataSync();
       
       // Debug logging for troubleshooting
       _logger.d('Photo capture initiated. Current vehicle plate: "${_registrationFormData.vehiclePlate}"');
-      _logger.d('Vehicle plate length: ${_registrationFormData.vehiclePlate.length}');
-      _logger.d('Vehicle plate isEmpty: ${_registrationFormData.vehiclePlate.isEmpty}');
+      _logger.d('Type: $type');
       
       // Check if vehicle plate is available with multiple validation approaches
       String vehiclePlate = _registrationFormData.vehiclePlate.trim();
       
-      // Additional logging to understand the issue
-      _logger.d('Primary validation - vehiclePlate from form data: "$vehiclePlate"');
-      
-      // IMPORTANT: The issue might be that the parent's form data is not synchronized
-      // with the form widget's internal state. For photo capture, we only need the vehicle plate,
-      // so let's be more lenient and just check for vehicle plate specifically.
-      
       if (vehiclePlate.isEmpty) {
         // Log detailed information for troubleshooting
         _logger.w('Photo capture blocked: Vehicle plate is empty in parent form data');
-        _logger.w('Parent form data object state:');
-        final formMap = _registrationFormData.toMap();
-        formMap.forEach((key, value) {
-          _logger.w('  $key: "$value"');
-        });
         
         // Give user a more specific message
         SatpamDashboardHelpers.showSnackBar(
@@ -363,7 +373,6 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
 
       // Additional validation for vehicle plate format
       if (vehiclePlate.length < 3) {
-        _logger.w('Photo capture blocked: Vehicle plate too short: "$vehiclePlate"');
         SatpamDashboardHelpers.showSnackBar(
           context,
           'Format plat kendaraan tidak valid. Minimal 3 karakter.',
@@ -380,17 +389,35 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
 
       _logger.i('Proceeding with photo capture for vehicle: "$vehiclePlate"');
 
-      await SatpamDashboardServices.handlePhotoCapture(
+      final photoPath = await SatpamDashboardServices.handlePhotoCapture(
         context: context,
         vehiclePlate: vehiclePlate,
         serviceState: _serviceState!,
+        note: type == 'FRONT' ? 'Foto Tampak Depan' : 'Foto Tampak Belakang',
       );
       
-      if (mounted) {
-        SatpamDashboardHelpers.showSnackBar(
-          context,
-          'Foto kendaraan berhasil disimpan',
-        );
+      if (photoPath != null && mounted) {
+        setState(() {
+          // Ensure photos list has at least 2 slots
+          var currentPhotos = List<String>.from(_registrationFormData.photos);
+          if (currentPhotos.length < 2) {
+            // Fill with empty strings if not enough
+            while (currentPhotos.length < 2) {
+              currentPhotos.add('');
+            }
+          }
+          
+          // Update specific slot
+          if (type == 'FRONT') {
+            currentPhotos[0] = photoPath;
+            SatpamDashboardHelpers.showSnackBar(context, 'Foto Depan tersimpan');
+          } else {
+            currentPhotos[1] = photoPath;
+            SatpamDashboardHelpers.showSnackBar(context, 'Foto Belakang tersimpan');
+          }
+          
+          _registrationFormData.photos = currentPhotos;
+        });
       }
     } catch (e) {
       _logger.e('Photo capture failed', error: e);
@@ -499,11 +526,40 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
         return;
       }
 
+      // Cetak ulang: jika sudah ada QR data tersimpan, langsung tampilkan tanpa buat token baru
+      if (_currentGuestLogId != null && _lastGeneratedQRData != null) {
+        _logger.i('Reprint mode: reusing existing QR data (no new token created)');
+
+        if (mounted) {
+          // Record for rate limiting
+          _recordQRGeneration();
+
+          // Show QR code dialog with existing data
+          SatpamDashboardDialogs.showQRCodeDialog(
+            context: context,
+            qrData: _lastGeneratedQRData!,
+            formData: _registrationFormData,
+            generationIntent: _generationIntent,
+            companyName: _companyName,
+          );
+
+          // Show reprint success message
+          _showRegistrationSuccessDialog({
+            'guestName': _registrationFormData.guestName,
+            'vehiclePlate': _registrationFormData.vehiclePlate,
+            'generationIntent': _generationIntent,
+            'guestId': _currentGuestLogId,
+          }, isRegeneration: true);
+        }
+        return;
+      }
+
       // Ensure service state is available
       if (_serviceState == null) {
         throw Exception('Service tidak tersedia, mohon tunggu inisialisasi selesai');
       }
 
+      // Registrasi baru: buat guest log dan token QR
       final result = await SatpamDashboardServices.handleQRGeneration(
         context: context,
         formData: _registrationFormData,
@@ -514,22 +570,38 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
       if (result != null && mounted) {
         // Record successful QR generation for rate limiting
         _recordQRGeneration();
-        
+
+        // Capture guest ID dan QR data untuk cetak ulang
+        final guestId = result['guestId']?.toString();
+        final qrData = result['qrData']?.toString();
+
+        if (guestId != null && guestId.isNotEmpty) {
+          setState(() {
+            _currentGuestLogId = guestId;
+            _registeredAt = DateTime.now();
+            _lastGeneratedQRData = qrData;
+            // Update form data model juga
+            _registrationFormData.registeredGuestLogId = guestId;
+            _registrationFormData.registeredAt = _registeredAt;
+          });
+        }
+
         // Show QR code dialog with print/share options
         SatpamDashboardDialogs.showQRCodeDialog(
           context: context,
           qrData: result['qrData'],
           formData: _registrationFormData,
-          generationIntent: _generationIntent, // Pass generation intent
+          generationIntent: _generationIntent,
           companyName: _companyName,
         );
 
         // Show success message with option to create another or view history
         _showRegistrationSuccessDialog(result);
 
-        // Clear form after successful registration
-        _clearRegistrationForm();
-        
+        // Form tetap ditampilkan untuk cetak ulang
+        // User klik "Daftar Tamu Baru" untuk reset form
+        _logger.i('New registration completed. Form kept for potential reprinting.');
+
         // Trigger history data refresh by reloading dashboard data if needed
         _scheduleHistoryRefresh();
       }
@@ -620,23 +692,27 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
   }
 
   /// Clear registration form after successful registration
-  void _clearRegistrationForm() {
+  Future<void> _clearRegistrationForm() async {
+    final settings = await POSSettingsService.getSettings();
     setState(() {
       // Reset form data to initial state
       _registrationFormData.clear();
-      
-      // Keep POS settings if available
-      if (_posSettings?.posNumber?.isNotEmpty == true) {
-        _registrationFormData.setPosNumber(_posSettings!.posNumber!);
-      }
-      
+
+      // Reload gate ID from settings
+      _registrationFormData.setPosNumber(settings.posNumber);
+
       // Reset generation intent to default
       _generationIntent = 'ENTRY';
-      
+
       // Clear any error states
       _registrationError = null;
+
+      // Reset reprint state
+      _currentGuestLogId = null;
+      _registeredAt = null;
+      _lastGeneratedQRData = null;
     });
-    
+
     _logger.i('Registration form cleared successfully');
   }
 
@@ -647,20 +723,33 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
   }
 
   /// Show success dialog after registration with options
-  void _showRegistrationSuccessDialog(Map<String, dynamic> result) {
+  void _showRegistrationSuccessDialog(Map<String, dynamic> result, {bool isRegeneration = false}) {
+    final title = isRegeneration ? 'Cetak Ulang Berhasil!' : 'Registrasi Berhasil!';
+    final subtitle = isRegeneration
+        ? 'QR Code siap dicetak ulang:'
+        : 'Tamu berhasil didaftarkan:';
+    final description = isRegeneration
+        ? 'QR Code yang sama ditampilkan kembali. Tidak ada data duplikat yang dibuat.'
+        : 'QR Code telah dibuat dan siap untuk dibagikan atau dicetak. '
+          'Data tamu akan muncul di riwayat gate check.';
+
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.check_circle, color: Colors.green, size: 32),
-            SizedBox(width: 12),
+            Icon(
+              isRegeneration ? Icons.print : Icons.check_circle,
+              color: isRegeneration ? Colors.blue : Colors.green,
+              size: 32,
+            ),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Registrasi Berhasil!',
+                title,
                 style: TextStyle(
-                  color: Colors.green,
+                  color: isRegeneration ? Colors.blue : Colors.green,
                   fontWeight: FontWeight.bold,
                   fontSize: 18,
                 ),
@@ -675,18 +764,18 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.green[50],
+                color: isRegeneration ? Colors.blue[50] : Colors.green[50],
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.green[200]!),
+                border: Border.all(color: isRegeneration ? Colors.blue[200]! : Colors.green[200]!),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Tamu berhasil didaftarkan:',
+                    subtitle,
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
-                      color: Colors.green[800],
+                      color: isRegeneration ? Colors.blue[800] : Colors.green[800],
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -697,10 +786,9 @@ class _GuestRegistrationPageState extends State<GuestRegistrationPage> {
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
-              'QR Code telah dibuat dan siap untuk dibagikan atau dicetak. '
-              'Data tamu akan muncul di riwayat gate check.',
-              style: TextStyle(fontSize: 14),
+            Text(
+              description,
+              style: const TextStyle(fontSize: 14),
             ),
           ],
         ),

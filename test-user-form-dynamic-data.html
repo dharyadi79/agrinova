@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>User Form Dynamic Data Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .test-section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; }
+        .success { color: green; }
+        .error { color: red; }
+        .loading { color: blue; }
+        pre { background: #f5f5f5; padding: 10px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <h1>User Form Dynamic Data Test</h1>
+
+    <div class="test-section">
+        <h2>Companies Query</h2>
+        <div id="companies-status" class="loading">Loading...</div>
+        <pre id="companies-data"></pre>
+    </div>
+
+    <div class="test-section">
+        <h2>Estates Query</h2>
+        <div id="estates-status" class="loading">Loading...</div>
+        <pre id="estates-data"></pre>
+    </div>
+
+    <div class="test-section">
+        <h2>Divisions Query</h2>
+        <div id="divisions-status" class="loading">Loading...</div>
+        <pre id="divisions-data"></pre>
+    </div>
+
+    <script>
+        async function testGraphQLQuery(query, variables = {}, description) {
+            try {
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        query: query,
+                        variables: variables
+                    })
+                });
+
+                const data = await response.json();
+
+                if (data.errors) {
+                    throw new Error(data.errors.map(e => e.message).join(', '));
+                }
+
+                return data.data;
+            } catch (error) {
+                console.error(`Error testing ${description}:`, error);
+                throw error;
+            }
+        }
+
+        // GraphQL Queries
+        const companiesQuery = `
+            query GetCompanies {
+                companies {
+                    id
+                    code
+                    nama
+                    status
+                }
+            }
+        `;
+
+        const estatesQuery = `
+            query GetEstates {
+                estates {
+                    id
+                    code
+                    nama
+                    isActive
+                }
+            }
+        `;
+
+        const divisionsQuery = `
+            query GetDivisions {
+                divisions {
+                    data {
+                        id
+                        nama
+                        kode
+                        isActive
+                    }
+                }
+            }
+        `;
+
+        // Test each query
+        async function runTests() {
+            // Test Companies
+            try {
+                const companiesData = await testGraphQLQuery(companiesQuery, {}, 'Companies');
+                document.getElementById('companies-status').innerHTML =
+                    `<span class="success">✓ Success: Found ${companiesData.companies.length} companies</span>`;
+                document.getElementById('companies-data').textContent =
+                    JSON.stringify(companiesData, null, 2);
+            } catch (error) {
+                document.getElementById('companies-status').innerHTML =
+                    `<span class="error">✗ Error: ${error.message}</span>`;
+            }
+
+            // Test Estates
+            try {
+                const estatesData = await testGraphQLQuery(estatesQuery, {}, 'Estates');
+                document.getElementById('estates-status').innerHTML =
+                    `<span class="success">✓ Success: Found ${estatesData.estates.length} estates</span>`;
+                document.getElementById('estates-data').textContent =
+                    JSON.stringify(estatesData, null, 2);
+            } catch (error) {
+                document.getElementById('estates-status').innerHTML =
+                    `<span class="error">✗ Error: ${error.message}</span>`;
+            }
+
+            // Test Divisions
+            try {
+                const divisionsData = await testGraphQLQuery(divisionsQuery, {}, 'Divisions');
+                const divisions = divisionsData.divisions?.data || divisionsData.divisions || [];
+                document.getElementById('divisions-status').innerHTML =
+                    `<span class="success">✓ Success: Found ${divisions.length} divisions</span>`;
+                document.getElementById('divisions-data').textContent =
+                    JSON.stringify(divisionsData, null, 2);
+            } catch (error) {
+                document.getElementById('divisions-status').innerHTML =
+                    `<span class="error">✗ Error: ${error.message}</span>`;
+            }
+        }
+
+        // Run tests when page loads
+        runTests();
+    </script>
+</body>
+</html>

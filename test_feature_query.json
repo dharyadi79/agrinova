@@ -1,0 +1,3 @@
+{
+  "query": "query { features(first: 5) { edges { node { id name displayName module isActive } } } }"
+}

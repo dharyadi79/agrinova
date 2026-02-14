@@ -36,6 +36,9 @@ Harvest _$HarvestFromJson(Map<String, dynamic> json) => Harvest(
       mandorName: json['mandorName'] as String,
       isSynced: json['isSynced'] as bool? ?? false,
       syncErrorMessage: json['syncErrorMessage'] as String?,
+      companyId: json['companyId'] as String?,
+      managerId: json['managerId'] as String?,
+      asistenId: json['asistenId'] as String?,
     );
 
 Map<String, dynamic> _$HarvestToJson(Harvest instance) => <String, dynamic>{
@@ -66,6 +69,9 @@ Map<String, dynamic> _$HarvestToJson(Harvest instance) => <String, dynamic>{
       'mandorName': instance.mandorName,
       'isSynced': instance.isSynced,
       'syncErrorMessage': instance.syncErrorMessage,
+      'companyId': instance.companyId,
+      'managerId': instance.managerId,
+      'asistenId': instance.asistenId,
     };
 
 Employee _$EmployeeFromJson(Map<String, dynamic> json) => Employee(

@@ -75,6 +75,43 @@ export default function ProfilePage() {
   const { user, updateProfile, updateUserProfile, changePassword, logout, logoutAllDevices } = useAuth();
   const router = useRouter();
   const { toast, loading: toastLoading, dismiss: toastDismiss, success: toastSuccess } = useToast();
+
+  const getUserPreferenceKey = (key: string): string => {
+    if (!user?.id) {
+      return key;
+    }
+    return `profile:${user.id}:${key}`;
+  };
+
+  const parseStoredBoolean = (value: string | null, fallback: boolean): boolean => {
+    if (value === null) {
+      return fallback;
+    }
+    try {
+      return JSON.parse(value);
+    } catch {
+      return fallback;
+    }
+  };
+
+  const parseStoredNumber = (value: string | null, fallback: number): number => {
+    if (!value) {
+      return fallback;
+    }
+    const parsed = parseInt(value, 10);
+    return Number.isNaN(parsed) ? fallback : parsed;
+  };
+
+  const parseStoredLanguage = (value: string | null): 'id' | 'en' => {
+    return value === 'en' ? 'en' : 'id';
+  };
+
+  const parseStoredTheme = (value: string | null): 'light' | 'dark' | 'auto' => {
+    if (value === 'light' || value === 'dark' || value === 'auto') {
+      return value;
+    }
+    return 'auto';
+  };
   
   const [formData, setFormData] = useState<ProfileFormData>({
     name: '',
@@ -111,6 +148,7 @@ export default function ProfilePage() {
   const [isLogoutAllDialogOpen, setIsLogoutAllDialogOpen] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarDraft, setAvatarDraft] = useState<string | undefined>(undefined);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
 
   // Initialize form data
@@ -124,20 +162,51 @@ export default function ProfilePage() {
         position: user.position || '',
         // Load preferences from localStorage or use defaults
         preferences: {
-          language: (localStorage.getItem('app-language') as 'id' | 'en') || 'id',
-          theme: (localStorage.getItem('app-theme') as 'light' | 'dark' | 'auto') || 'auto',
+          language: parseStoredLanguage(
+            localStorage.getItem(getUserPreferenceKey('app-language')) ??
+            localStorage.getItem('app-language')
+          ),
+          theme: parseStoredTheme(
+            localStorage.getItem(getUserPreferenceKey('app-theme')) ??
+            localStorage.getItem('app-theme')
+          ),
           notifications: {
-            email: JSON.parse(localStorage.getItem('notifications-email') || 'true'),
-            push: JSON.parse(localStorage.getItem('notifications-push') || 'true'),
-            sms: JSON.parse(localStorage.getItem('notifications-sms') || 'false'),
+            email: parseStoredBoolean(
+              localStorage.getItem(getUserPreferenceKey('notifications-email')) ??
+              localStorage.getItem('notifications-email'),
+              true
+            ),
+            push: parseStoredBoolean(
+              localStorage.getItem(getUserPreferenceKey('notifications-push')) ??
+              localStorage.getItem('notifications-push'),
+              true
+            ),
+            sms: parseStoredBoolean(
+              localStorage.getItem(getUserPreferenceKey('notifications-sms')) ??
+              localStorage.getItem('notifications-sms'),
+              false
+            ),
           },
           dashboard: {
-            defaultView: localStorage.getItem('dashboard-default-view') || 'overview',
-            autoRefresh: JSON.parse(localStorage.getItem('dashboard-auto-refresh') || 'true'),
-            refreshInterval: parseInt(localStorage.getItem('dashboard-refresh-interval') || '30000'),
+            defaultView: (
+              localStorage.getItem(getUserPreferenceKey('dashboard-default-view')) ??
+              localStorage.getItem('dashboard-default-view')
+            ) || 'overview',
+            autoRefresh: parseStoredBoolean(
+              localStorage.getItem(getUserPreferenceKey('dashboard-auto-refresh')) ??
+              localStorage.getItem('dashboard-auto-refresh'),
+              true
+            ),
+            refreshInterval: parseStoredNumber(
+              localStorage.getItem(getUserPreferenceKey('dashboard-refresh-interval')) ??
+              localStorage.getItem('dashboard-refresh-interval'),
+              30000
+            ),
           }
         }
       }));
+      setAvatarPreview(null);
+      setAvatarDraft(undefined);
     }
   }, [user]);
 
@@ -241,9 +310,13 @@ export default function ProfilePage() {
       // Update profile information
       const profileInput: UpdateUserProfileInput = {
         id: user.id,
-        nama: formData.name.trim(),
+        name: formData.name.trim(),
         email: formData.email.trim() || undefined,
+        phoneNumber: formData.phoneNumber.trim() || undefined,
       };
+      if (avatarDraft !== undefined) {
+        profileInput.avatar = avatarDraft;
+      }
 
       const toastId = toastLoading('Memperbarui profil...');
 
@@ -255,14 +328,14 @@ export default function ProfilePage() {
         }
         
         // Save preferences to localStorage
-        localStorage.setItem('app-language', formData.preferences.language);
-        localStorage.setItem('app-theme', formData.preferences.theme);
-        localStorage.setItem('notifications-email', JSON.stringify(formData.preferences.notifications.email));
-        localStorage.setItem('notifications-push', JSON.stringify(formData.preferences.notifications.push));
-        localStorage.setItem('notifications-sms', JSON.stringify(formData.preferences.notifications.sms));
-        localStorage.setItem('dashboard-default-view', formData.preferences.dashboard.defaultView);
-        localStorage.setItem('dashboard-auto-refresh', JSON.stringify(formData.preferences.dashboard.autoRefresh));
-        localStorage.setItem('dashboard-refresh-interval', formData.preferences.dashboard.refreshInterval.toString());
+        localStorage.setItem(getUserPreferenceKey('app-language'), formData.preferences.language);
+        localStorage.setItem(getUserPreferenceKey('app-theme'), formData.preferences.theme);
+        localStorage.setItem(getUserPreferenceKey('notifications-email'), JSON.stringify(formData.preferences.notifications.email));
+        localStorage.setItem(getUserPreferenceKey('notifications-push'), JSON.stringify(formData.preferences.notifications.push));
+        localStorage.setItem(getUserPreferenceKey('notifications-sms'), JSON.stringify(formData.preferences.notifications.sms));
+        localStorage.setItem(getUserPreferenceKey('dashboard-default-view'), formData.preferences.dashboard.defaultView);
+        localStorage.setItem(getUserPreferenceKey('dashboard-auto-refresh'), JSON.stringify(formData.preferences.dashboard.autoRefresh));
+        localStorage.setItem(getUserPreferenceKey('dashboard-refresh-interval'), formData.preferences.dashboard.refreshInterval.toString());
 
         // Clear password fields
         setFormData(prev => ({
@@ -271,6 +344,8 @@ export default function ProfilePage() {
           newPassword: '',
           confirmPassword: ''
         }));
+        setAvatarPreview(null);
+        setAvatarDraft(undefined);
 
         setIsEditing(false);
         toastDismiss(toastId);
@@ -389,20 +464,19 @@ export default function ProfilePage() {
     try {
       setIsUploadingAvatar(true);
 
-      // Create preview
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        setAvatarPreview(e.target?.result as string);
-      };
-      reader.readAsDataURL(file);
-
-      // In real implementation, upload to server
-      // For now, just simulate upload
-      await new Promise(resolve => setTimeout(resolve, 1500));
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(new Error('failed to read image'));
+        reader.readAsDataURL(file);
+      });
+      setAvatarPreview(dataUrl);
+      setAvatarDraft(dataUrl);
+      setIsEditing(true);
 
       toast({
-        title: 'Berhasil',
-        description: 'Avatar berhasil diperbarui',
+        title: 'Info',
+        description: 'Avatar diperbarui. Klik "Simpan Perubahan" untuk menyimpan.',
       });
 
     } catch (error) {
@@ -413,16 +487,20 @@ export default function ProfilePage() {
         variant: 'destructive',
       });
       setAvatarPreview(null);
+      setAvatarDraft(undefined);
     } finally {
       setIsUploadingAvatar(false);
+      event.target.value = '';
     }
   };
 
   const handleRemoveAvatar = () => {
     setAvatarPreview(null);
+    setAvatarDraft('');
+    setIsEditing(true);
     toast({
-      title: 'Berhasil',
-      description: 'Avatar berhasil dihapus',
+      title: 'Info',
+      description: 'Avatar akan dihapus setelah Anda klik "Simpan Perubahan".',
     });
   };
 
@@ -454,11 +532,11 @@ export default function ProfilePage() {
     
     if (assignments.length === 0) {
       // For roles like Mandor and Satpam, show their specific assignment
-      if (user.role === 'mandor' || user.role === 'satpam') {
+      if (user.role === 'MANDOR' || user.role === 'SATPAM') {
         const parts: string[] = [];
-        if (user.company) parts.push(typeof user.company === 'string' ? user.company : (user.company as any)?.name || (user.company as any)?.nama || 'Unknown Company');
-        if (user.estate) parts.push(typeof user.estate === 'string' ? user.estate : (user.estate as any)?.name || (user.estate as any)?.nama || 'Unknown Estate');
-        if (user.divisi) parts.push(typeof user.divisi === 'string' ? user.divisi : (user.divisi as any)?.name || (user.divisi as any)?.nama || 'Unknown Divisi');
+        if (user.company) parts.push(typeof user.company === 'string' ? user.company : (user.company as any)?.name || (user.company as any)?.name || 'Unknown Company');
+        if (user.estate) parts.push(typeof user.estate === 'string' ? user.estate : (user.estate as any)?.name || (user.estate as any)?.name || 'Unknown Estate');
+        if (user.divisi) parts.push(typeof user.divisi === 'string' ? user.divisi : (user.divisi as any)?.name || (user.divisi as any)?.name || 'Unknown Divisi');
         return parts.length > 0 ? parts.join(' → ') : 'Belum ada assignment';
       }
       return 'Standard Assignment';
@@ -537,6 +615,38 @@ export default function ProfilePage() {
       default: return Monitor;
     }
   };
+
+  const normalizeScopeName = (value: unknown): string => {
+    if (!value) return '';
+    if (typeof value === 'string') return value.trim();
+    if (typeof value === 'object') {
+      const item = value as { name?: string; id?: string };
+      return (item.name || item.id || '').trim();
+    }
+    return String(value).trim();
+  };
+
+  const getAssignedCompanyScopeNames = (): string[] => {
+    if (!user) return [];
+
+    const assignedCompanyNames = Array.isArray(user.assignedCompanyNames)
+      ? user.assignedCompanyNames.map(normalizeScopeName).filter(Boolean)
+      : [];
+
+    const assignedCompaniesFallback = Array.isArray(user.assignedCompanies)
+      ? user.assignedCompanies.map(normalizeScopeName).filter(Boolean)
+      : [];
+
+    const companyNames = [
+      ...(assignedCompanyNames.length > 0 ? assignedCompanyNames : assignedCompaniesFallback),
+      normalizeScopeName(user.company),
+    ].filter(Boolean);
+
+    return Array.from(new Set(companyNames));
+  };
+
+  const assignedCompanyScopeNames = getAssignedCompanyScopeNames();
+  const isAreaManagerRole = (user?.role as string) === 'AREA_MANAGER' || (user?.role as string) === 'AREA_AMANAGER';
 
   return (
     <div className="container mx-auto p-6 max-w-4xl">
@@ -649,7 +759,7 @@ export default function ProfilePage() {
                   {user.company && (
                     <span className="text-sm text-gray-500 flex items-center">
                       <Building className="h-3 w-3 mr-1" />
-                      {typeof user.company === 'string' ? user.company : (user.company as any)?.name || (user.company as any)?.nama || 'Unknown Company'}
+                      {typeof user.company === 'string' ? user.company : (user.company as any)?.name || (user.company as any)?.name || 'Unknown Company'}
                     </span>
                   )}
                 </div>
@@ -822,22 +932,42 @@ export default function ProfilePage() {
                   </div>
 
                   {/* Company Assignment */}
-                  {(user.company || (user.assignedCompanies && user.assignedCompanies.length > 0)) && (
+                  {(user.company || (user.assignedCompanies && user.assignedCompanies.length > 0) || assignedCompanyScopeNames.length > 0) && (
                     <div>
                       <Label className="text-sm font-medium text-gray-700">Perusahaan</Label>
-                      <div className="mt-2 flex items-center space-x-2">
-                        <Building className="h-4 w-4 text-gray-400" />
-                        <span className="font-medium">{user.company || (typeof user.assignedCompanies?.[0] === 'string' ? user.assignedCompanies[0] : (user.assignedCompanies?.[0] as any)?.name || (user.assignedCompanies?.[0] as any)?.nama || 'N/A')}</span>
-                        {user.assignedCompanies && Array.isArray(user.assignedCompanies) && user.assignedCompanies.length > 1 && (
-                          <Badge variant="secondary" className="text-xs">
-                            +{user.assignedCompanies.length - 1} lainnya
-                          </Badge>
-                        )}
-                      </div>
-                      {user.assignedCompanies && user.assignedCompanies.length > 1 && (
-                        <div className="mt-1 text-xs text-gray-500">
-                          Total: {user.assignedCompanies.length} perusahaan
-                        </div>
+                      {isAreaManagerRole ? (
+                        <>
+                          <div className="mt-2 flex items-start space-x-2">
+                            <Building className="h-4 w-4 text-gray-400 mt-0.5" />
+                            <div className="flex flex-wrap gap-2">
+                              {assignedCompanyScopeNames.map((companyName, index) => (
+                                <Badge key={`company-scope-${index}-${companyName}`} variant="secondary" className="text-xs">
+                                  {companyName}
+                                </Badge>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="mt-1 text-xs text-gray-500">
+                            Total: {assignedCompanyScopeNames.length} perusahaan dalam scope Anda
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="mt-2 flex items-center space-x-2">
+                            <Building className="h-4 w-4 text-gray-400" />
+                            <span className="font-medium">{assignedCompanyScopeNames[0] || 'N/A'}</span>
+                            {assignedCompanyScopeNames.length > 1 && (
+                              <Badge variant="secondary" className="text-xs">
+                                +{assignedCompanyScopeNames.length - 1} lainnya
+                              </Badge>
+                            )}
+                          </div>
+                          {assignedCompanyScopeNames.length > 1 && (
+                            <div className="mt-1 text-xs text-gray-500">
+                              Total: {assignedCompanyScopeNames.length} perusahaan
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
                   )}
@@ -848,7 +978,7 @@ export default function ProfilePage() {
                       <Label className="text-sm font-medium text-gray-700">Estate</Label>
                       <div className="mt-2 flex items-center space-x-2">
                         <MapPin className="h-4 w-4 text-gray-400" />
-                        <span className="font-medium">{user.estate || (typeof user.assignedEstates?.[0] === 'string' ? user.assignedEstates[0] : (user.assignedEstates?.[0] as any)?.name || (user.assignedEstates?.[0] as any)?.nama || 'N/A')}</span>
+                        <span className="font-medium">{user.estate || (typeof user.assignedEstates?.[0] === 'string' ? user.assignedEstates[0] : (user.assignedEstates?.[0] as any)?.name || (user.assignedEstates?.[0] as any)?.name || 'N/A')}</span>
                         {user.assignedEstates && Array.isArray(user.assignedEstates) && user.assignedEstates.length > 1 && (
                           <Badge variant="secondary" className="text-xs">
                             +{user.assignedEstates.length - 1} lainnya
@@ -869,7 +999,7 @@ export default function ProfilePage() {
                       <Label className="text-sm font-medium text-gray-700">Divisi</Label>
                       <div className="mt-2 flex items-center space-x-2">
                         <Grid3X3 className="h-4 w-4 text-gray-400" />
-                        <span className="font-medium">{user.divisi || (typeof user.assignedDivisions?.[0] === 'string' ? user.assignedDivisions[0] : (user.assignedDivisions?.[0] as any)?.name || (user.assignedDivisions?.[0] as any)?.nama || 'N/A')}</span>
+                        <span className="font-medium">{user.divisi || (typeof user.assignedDivisions?.[0] === 'string' ? user.assignedDivisions[0] : (user.assignedDivisions?.[0] as any)?.name || (user.assignedDivisions?.[0] as any)?.name || 'N/A')}</span>
                         {user.assignedDivisions && Array.isArray(user.assignedDivisions) && user.assignedDivisions.length > 1 && (
                           <Badge variant="secondary" className="text-xs">
                             +{user.assignedDivisions.length - 1} lainnya
@@ -891,7 +1021,7 @@ export default function ProfilePage() {
                       <div className="mt-2 p-3 bg-orange-50 rounded-lg border border-orange-200">
                         <div className="flex items-center space-x-2">
                           <User className="h-4 w-4 text-orange-500" />
-                          <span className="font-medium text-orange-900">{typeof user.reportingToAreaManagerName === 'string' ? user.reportingToAreaManagerName : (user.reportingToAreaManagerName as any)?.name || (user.reportingToAreaManagerName as any)?.nama || 'Area Manager'}</span>
+                          <span className="font-medium text-orange-900">{typeof user.reportingToAreaManagerName === 'string' ? user.reportingToAreaManagerName : (user.reportingToAreaManagerName as any)?.name || (user.reportingToAreaManagerName as any)?.name || 'Area Manager'}</span>
                           <Badge variant="outline" className="text-xs bg-orange-100 text-orange-800 border-orange-300">
                             Area Manager
                           </Badge>
@@ -911,7 +1041,7 @@ export default function ProfilePage() {
                       <Badge key={`permission-${index}`} variant="secondary" className="text-xs">
                         {typeof permission === 'string' 
                           ? permission.replace(':', ': ').replace('_', ' ')
-                          : (permission as any)?.name || (permission as any)?.nama || String(permission || '')
+                          : (permission as any)?.name || (permission as any)?.name || String(permission || '')
                         }
                       </Badge>
                     ))}
@@ -956,7 +1086,7 @@ export default function ProfilePage() {
                   const safeRoleInfo = roleInfo as any;
 
                   switch (user?.role) {
-                    case 'super_admin':
+                    case 'SUPER_ADMIN':
                       return (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                           <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
@@ -982,7 +1112,7 @@ export default function ProfilePage() {
                         </div>
                       );
                       
-                    case 'company_admin':
+                    case 'COMPANY_ADMIN':
                       return (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                           <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
@@ -1008,7 +1138,7 @@ export default function ProfilePage() {
                         </div>
                       );
                       
-                    case 'area_manager':
+                    case 'AREA_MANAGER':
                       return (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                           <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
@@ -1034,7 +1164,7 @@ export default function ProfilePage() {
                         </div>
                       );
                       
-                    case 'manager':
+                    case 'MANAGER':
                       return (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                           <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
@@ -1060,7 +1190,7 @@ export default function ProfilePage() {
                         </div>
                       );
                       
-                    case 'asisten':
+                    case 'ASISTEN':
                       return (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                           <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
@@ -1086,7 +1216,7 @@ export default function ProfilePage() {
                         </div>
                       );
                       
-                    case 'mandor':
+                    case 'MANDOR':
                       return (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                           <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
@@ -1112,7 +1242,7 @@ export default function ProfilePage() {
                         </div>
                       );
                       
-                    case 'satpam':
+                    case 'SATPAM':
                       return (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                           <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
@@ -1696,7 +1826,11 @@ export default function ProfilePage() {
           >
             <Button
               variant="outline"
-              onClick={() => setIsEditing(false)}
+              onClick={() => {
+                setIsEditing(false);
+                setAvatarPreview(null);
+                setAvatarDraft(undefined);
+              }}
               disabled={isLoading}
             >
               Batal

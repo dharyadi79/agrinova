@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Estates CRUD Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .section { margin: 20px 0; padding: 15px; border: 1px solid #ccc; border-radius: 5px; }
+        .success { background-color: #d4edda; border-color: #c3e6cb; }
+        .error { background-color: #f8d7da; border-color: #f5c6cb; }
+        button { padding: 10px 20px; margin: 5px; cursor: pointer; }
+        pre { background: #f5f5f5; padding: 10px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <h1>🏡 Estates CRUD Test - Company Admin</h1>
+
+    <div class="section">
+        <h2>1️⃣ Login</h2>
+        <button onclick="testLogin()">Login as Company Admin</button>
+        <div id="login-result"></div>
+    </div>
+
+    <div class="section">
+        <h2>2️⃣ Test Estates By Company</h2>
+        <button onclick="testEstatesByCompany()">Get Estates by Company</button>
+        <div id="estates-result"></div>
+    </div>
+
+    <div class="section">
+        <h2>3️⃣ Test Create Estate</h2>
+        <button onclick="testCreateEstate()">Create New Estate</button>
+        <div id="create-result"></div>
+    </div>
+
+    <div class="section">
+        <h2>4️⃣ Test Update Estate</h2>
+        <button onclick="testUpdateEstate()">Update Estate</button>
+        <div id="update-result"></div>
+    </div>
+
+    <script>
+        const GRAPHQL_URL = 'http://localhost:8080/graphql';
+        let currentCompanyId = null;
+
+        async function testGraphQLQuery(query, variables = {}) {
+            try {
+                const response = await fetch(GRAPHQL_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    credentials: 'include', // Important for cookies!
+                    body: JSON.stringify({ query, variables })
+                });
+
+                const data = await response.json();
+                return data;
+            } catch (error) {
+                console.error('GraphQL Error:', error);
+                return { errors: [error.message] };
+            }
+        }
+
+        async function testLogin() {
+            const query = `
+                mutation WebLogin($input: WebLoginInput!) {
+                    webLogin(input: $input) {
+                        success
+                        user {
+                            id
+                            username
+                            role
+                            companyId
+                        }
+                        companies {
+                            id
+                            nama
+                        }
+                        message
+                        sessionId
+                    }
+                }
+            `;
+
+            const variables = {
+                input: {
+                    identifier: 'companyadmin',
+                    password: 'demo123'
+                }
+            };
+
+            const result = await testGraphQLQuery(query, variables);
+            const resultDiv = document.getElementById('login-result');
+
+            if (result.errors) {
+                resultDiv.innerHTML = `<div class="error">❌ Login failed: ${JSON.stringify(result.errors, null, 2)}</div>`;
+            } else if (result.data?.webLogin?.success) {
+                currentCompanyId = result.data.webLogin.user.companyId;
+                resultDiv.innerHTML = `
+                    <div class="success">
+                        ✅ Login successful!<br>
+                        User: ${result.data.webLogin.user.username}<br>
+                        Role: ${result.data.webLogin.user.role}<br>
+                        Company ID: ${currentCompanyId}<br>
+                        Session: ${result.data.webLogin.sessionId}<br>
+                        Message: ${result.data.webLogin.message}
+                    </div>
+                `;
+            } else {
+                resultDiv.innerHTML = `<div class="error">❌ Login failed: ${result.data?.webLogin?.message || 'Unknown error'}</div>`;
+            }
+        }
+
+        async function testEstatesByCompany() {
+            if (!currentCompanyId) {
+                document.getElementById('estates-result').innerHTML = '<div class="error">❌ Please login first</div>';
+                return;
+            }
+
+            const query = `
+                query GetEstatesByCompany($companyId: ID!) {
+                    estatesByCompany(companyId: $companyId) {
+                        id
+                        code
+                        name
+                        description
+                        location
+                        areaHa
+                        area
+                        isActive
+                        companyId
+                        createdAt
+                        updatedAt
+                    }
+                }
+            `;
+
+            const result = await testGraphQLQuery(query, { companyId: currentCompanyId });
+            const resultDiv = document.getElementById('estates-result');
+
+            if (result.errors) {
+                resultDiv.innerHTML = `<div class="error">❌ GET estates failed: ${JSON.stringify(result.errors, null, 2)}</div>`;
+            } else {
+                const estates = result.data?.estatesByCompany || [];
+                resultDiv.innerHTML = `
+                    <div class="success">
+                        ✅ GET estates successful!<br>
+                        Found ${estates.length} estates for company<br>
+                        <pre>${JSON.stringify(estates, null, 2)}</pre>
+                    </div>
+                `;
+            }
+        }
+
+        async function testCreateEstate() {
+            if (!currentCompanyId) {
+                document.getElementById('create-result').innerHTML = '<div class="error">❌ Please login first</div>';
+                return;
+            }
+
+            const query = `
+                mutation CreateEstate($input: CreateEstateInput!) {
+                    createEstate(input: $input) {
+                        id
+                        code
+                        name
+                        description
+                        location
+                        areaHa
+                        area
+                        isActive
+                        companyId
+                        createdAt
+                        updatedAt
+                    }
+                }
+            `;
+
+            const variables = {
+                input: {
+                    code: "WEB001",
+                    name: "Web Test Estate",
+                    description: "This is a test estate created via web interface",
+                    location: "Web Test Location",
+                    areaHa: 1500.0,
+                    companyId: currentCompanyId,
+                    isActive: true
+                }
+            };
+
+            const result = await testGraphQLQuery(query, variables);
+            const resultDiv = document.getElementById('create-result');
+
+            if (result.errors) {
+                resultDiv.innerHTML = `<div class="error">❌ CREATE estate failed: ${JSON.stringify(result.errors, null, 2)}</div>`;
+            } else if (result.data?.createEstate) {
+                resultDiv.innerHTML = `
+                    <div class="success">
+                        ✅ CREATE estate successful!<br>
+                        Created: ${result.data.createEstate.name}<br>
+                        ID: ${result.data.createEstate.id}<br>
+                        <pre>${JSON.stringify(result.data.createEstate, null, 2)}</pre>
+                    </div>
+                `;
+                // Store the created estate ID for update test
+                window.createdEstateId = result.data.createEstate.id;
+            } else {
+                resultDiv.innerHTML = `<div class="error">❌ CREATE estate failed: No data returned</div>`;
+            }
+        }
+
+        async function testUpdateEstate() {
+            if (!currentCompanyId) {
+                document.getElementById('update-result').innerHTML = '<div class="error">❌ Please login first</div>';
+                return;
+            }
+
+            if (!window.createdEstateId) {
+                document.getElementById('update-result').innerHTML = '<div class="error">❌ Please create an estate first</div>';
+                return;
+            }
+
+            const query = `
+                mutation UpdateEstate($id: ID!, $input: UpdateEstateInput!) {
+                    updateEstate(id: $id, input: $input) {
+                        id
+                        code
+                        name
+                        description
+                        location
+                        areaHa
+                        area
+                        isActive
+                        companyId
+                        createdAt
+                        updatedAt
+                    }
+                }
+            `;
+
+            const variables = {
+                id: window.createdEstateId,
+                input: {
+                    name: "Updated Web Test Estate",
+                    description: "This estate has been updated via web interface",
+                    location: "Updated Web Test Location",
+                    isActive: true
+                }
+            };
+
+            const result = await testGraphQLQuery(query, variables);
+            const resultDiv = document.getElementById('update-result');
+
+            if (result.errors) {
+                resultDiv.innerHTML = `<div class="error">❌ UPDATE estate failed: ${JSON.stringify(result.errors, null, 2)}</div>`;
+            } else if (result.data?.updateEstate) {
+                resultDiv.innerHTML = `
+                    <div class="success">
+                        ✅ UPDATE estate successful!<br>
+                        Updated: ${result.data.updateEstate.name}<br>
+                        <pre>${JSON.stringify(result.data.updateEstate, null, 2)}</pre>
+                    </div>
+                `;
+            } else {
+                resultDiv.innerHTML = `<div class="error">❌ UPDATE estate failed: No data returned</div>`;
+            }
+        }
+    </script>
+</body>
+</html>

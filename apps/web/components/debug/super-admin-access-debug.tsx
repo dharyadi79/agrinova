@@ -6,7 +6,7 @@ import { PermissionManager } from '@/lib/auth/permissions';
 import { PERMISSIONS } from '@/types/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { CheckCircle, XCircle, AlertCircle, User, Shield, Settings } from 'lucide-react';
+import { CheckCircle, XCircle, CircleAlert, User, Shield, Settings } from 'lucide-react';
 
 export function SuperAdminAccessDebug() {
   const { user, isAuthenticated, isLoading } = useAuth();
@@ -40,7 +40,7 @@ export function SuperAdminAccessDebug() {
       permissions: user.permissions || []
     } : null,
     accessChecks: {
-      isSuperAdmin: user?.role === 'super_admin',
+      isSuperAdmin: user?.role === 'SUPER_ADMIN',
       hasPermission: user ? PermissionManager.hasPermission(user, PERMISSIONS.SUPER_ADMIN_ALL) : false,
       canAccessRoute: user ? PermissionManager.canAccessRoute(user, '/dashboard/super-admin') : false,
       redirectPath: user ? PermissionManager.getRoleBasedRedirectPath(user) : '/login'
@@ -99,7 +99,7 @@ export function SuperAdminAccessDebug() {
                 <div><strong>Name:</strong> {user.name}</div>
                 <div className="flex items-center gap-2">
                   <strong>Role:</strong> 
-                  <Badge variant={user.role === 'super_admin' ? 'default' : 'secondary'}>
+                  <Badge variant={user.role === 'SUPER_ADMIN' ? 'default' : 'secondary'}>
                     {user.role}
                   </Badge>
                 </div>
@@ -138,7 +138,7 @@ export function SuperAdminAccessDebug() {
                 </Badge>
               </div>
               <div className="flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 text-blue-600" />
+                <CircleAlert className="h-4 w-4 text-blue-600" />
                 <span>Redirect Path: </span>
                 <Badge variant="outline">
                   {debugInfo.accessChecks.redirectPath}
@@ -170,12 +170,12 @@ export function SuperAdminAccessDebug() {
                   ❌ User is not authenticated. Please log in first.
                 </div>
               )}
-              {isAuthenticated && user?.role !== 'super_admin' && (
+              {isAuthenticated && user?.role !== 'SUPER_ADMIN' && (
                 <div className="text-orange-600">
                   ⚠️ User role is "{user?.role}" but should be "super_admin" for dashboard access.
                 </div>
               )}
-              {isAuthenticated && user?.role === 'super_admin' && !debugInfo.accessChecks.hasPermission && (
+              {isAuthenticated && user?.role === 'SUPER_ADMIN' && !debugInfo.accessChecks.hasPermission && (
                 <div className="text-orange-600">
                   ⚠️ User has super_admin role but missing SUPER_ADMIN_ALL permission.
                 </div>

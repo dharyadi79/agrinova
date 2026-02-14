@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:internet_connection_checker/internet_connection_checker.dart';
 import 'package:logger/logger.dart';
+import 'config_service.dart';
 
 enum NetworkStatus {
   online,
@@ -13,6 +15,9 @@ class ConnectivityService {
   static final Logger _logger = Logger();
   final Connectivity _connectivity;
   final InternetConnectionChecker _internetChecker = InternetConnectionChecker.instance;
+  
+  // For USB debugging: check local server as fallback
+  bool _useLocalServerFallback = true;
   
   final StreamController<NetworkStatus> _networkStatusController = 
       StreamController<NetworkStatus>.broadcast();
@@ -90,12 +95,59 @@ class ConnectivityService {
       // Even if connected to WiFi/Mobile, check actual internet connectivity
       _updateNetworkStatus(NetworkStatus.checking);
       
+      // First try standard internet check
       final hasInternet = await _internetChecker.hasConnection;
-      _updateNetworkStatus(hasInternet ? NetworkStatus.online : NetworkStatus.offline);
+      
+      if (hasInternet) {
+        _updateNetworkStatus(NetworkStatus.online);
+        return;
+      }
+      
+      // Fallback: Try to reach local server (for USB debugging scenarios)
+      if (_useLocalServerFallback) {
+        final hasLocalServer = await _checkLocalServerConnectivity();
+        if (hasLocalServer) {
+          _logger.i('📱 Connected via local server (USB debugging mode)');
+          _updateNetworkStatus(NetworkStatus.online);
+          return;
+        }
+      }
+      
+      _updateNetworkStatus(NetworkStatus.offline);
       
     } catch (e) {
       _logger.e('Error handling connectivity change: $e');
       _updateNetworkStatus(NetworkStatus.offline);
+    }
+  }
+
+  /// Check if local development server is reachable (for USB debugging)
+  Future<bool> _checkLocalServerConnectivity() async {
+    try {
+      final config = await ConfigService.getConfig();
+      final healthUrl = '${config.baseUrl}/health';
+      
+      _logger.d('🔍 Checking local server connectivity: $healthUrl');
+      
+      final client = HttpClient();
+      client.connectionTimeout = const Duration(seconds: 3);
+      
+      final request = await client.getUrl(Uri.parse(healthUrl));
+      final response = await request.close().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => throw TimeoutException('Local server check timeout'),
+      );
+      
+      await response.drain();
+      client.close(force: true);
+      
+      final isSuccess = response.statusCode >= 200 && response.statusCode < 400;
+      _logger.d('📊 Local server health check: ${isSuccess ? 'SUCCESS' : 'FAILED'} (${response.statusCode})');
+      
+      return isSuccess;
+    } catch (e) {
+      _logger.d('❌ Local server connectivity check failed: $e');
+      return false;
     }
   }
 
@@ -142,10 +194,26 @@ class ConnectivityService {
         return false;
       }
       
+      // First try standard internet check
       final hasInternet = await _internetChecker.hasConnection;
-      _updateNetworkStatus(hasInternet ? NetworkStatus.online : NetworkStatus.offline);
       
-      return hasInternet;
+      if (hasInternet) {
+        _updateNetworkStatus(NetworkStatus.online);
+        return true;
+      }
+      
+      // Fallback: Try to reach local server (for USB debugging scenarios)
+      if (_useLocalServerFallback) {
+        final hasLocalServer = await _checkLocalServerConnectivity();
+        if (hasLocalServer) {
+          _logger.i('📱 Connected via local server (USB debugging mode)');
+          _updateNetworkStatus(NetworkStatus.online);
+          return true;
+        }
+      }
+      
+      _updateNetworkStatus(NetworkStatus.offline);
+      return false;
     } catch (e) {
       _logger.e('Error checking connection: $e');
       _updateNetworkStatus(NetworkStatus.offline);
@@ -246,11 +314,11 @@ class ConnectivityService {
   }
 
   // Dispose resources
-  void dispose() {
+  Future<void> dispose() async {
     try {
-      _connectivitySubscription.cancel();
-      _internetSubscription.cancel();
-      _networkStatusController.close();
+      await _connectivitySubscription.cancel();
+      await _internetSubscription.cancel();
+      await _networkStatusController.close();
       _logger.d('Connectivity service disposed');
     } catch (e) {
       _logger.e('Error disposing connectivity service: $e');

@@ -1,0 +1,12 @@
+{
+  "query": "mutation UpdateCompany($input: UpdateCompanyInput!) { updateCompany(input: $input) { id nama alamat telepon status updatedAt } }",
+  "variables": {
+    "input": {
+      "id": "b9f2772a-2027-4dc4-8ec5-a8224911cce2",
+      "nama": "Updated Test Company CRUD",
+      "alamat": "456 Updated Street",
+      "telepon": "987-654-3210",
+      "status": "INACTIVE"
+    }
+  }
+}

@@ -104,9 +104,9 @@ export function AssignmentModal({
       });
       
       // Set default tab based on user role
-      if (currentUser.role === 'area_manager') {
+      if (currentUser.role === 'AREA_MANAGER') {
         setActiveTab('companies');
-      } else if (currentUser.role === 'manager') {
+      } else if (currentUser.role === 'MANAGER') {
         setActiveTab('estates');
       }
     }
@@ -135,7 +135,7 @@ export function AssignmentModal({
       
       if (!matchesSearch) return false;
       
-      if (showOnlyAvailable && currentUser?.role === 'manager') {
+      if (showOnlyAvailable && currentUser?.role === 'MANAGER') {
         // For managers, only show companies where their Area Manager has access
         const areaManager = users.find(u => u.id === currentUser.reportingToAreaManagerId);
         return areaManager?.assignedCompanies?.includes(company.id) || false;
@@ -157,7 +157,7 @@ export function AssignmentModal({
         return false;
       }
       
-      if (showOnlyAvailable && currentUser?.role === 'manager') {
+      if (showOnlyAvailable && currentUser?.role === 'MANAGER') {
         // Only show estates in companies where their Area Manager has access
         const areaManager = users.find(u => u.id === currentUser.reportingToAreaManagerId);
         return areaManager?.assignedCompanies?.includes(estate.companyId) || false;
@@ -218,7 +218,7 @@ export function AssignmentModal({
       setLoading(true);
       
       // Save company assignments if changed for area managers
-      if (currentUser.role === 'area_manager') {
+      if (currentUser.role === 'AREA_MANAGER') {
         const companyChanges = JSON.stringify(assignmentState.companyAssignments.sort()) !==
                               JSON.stringify(assignmentState.originalCompanyAssignments.sort());
         if (companyChanges) {
@@ -227,7 +227,7 @@ export function AssignmentModal({
       }
       
       // Save estate assignments if changed for managers
-      if (currentUser.role === 'manager') {
+      if (currentUser.role === 'MANAGER') {
         const estateChanges = JSON.stringify(assignmentState.estateAssignments.sort()) !==
                              JSON.stringify(assignmentState.originalEstateAssignments.sort());
         if (estateChanges) {
@@ -246,7 +246,7 @@ export function AssignmentModal({
   const getAssignmentConflicts = () => {
     const conflicts: string[] = [];
     
-    if (currentUser?.role === 'manager') {
+    if (currentUser?.role === 'MANAGER') {
       // Check if manager has estates assigned in companies their Area Manager doesn't oversee
       const areaManager = users.find(u => u.id === currentUser.reportingToAreaManagerId);
       const areaManagerCompanies = areaManager?.assignedCompanies || [];
@@ -272,7 +272,7 @@ export function AssignmentModal({
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {currentUser.role === 'area_manager' ? (
+            {currentUser.role === 'AREA_MANAGER' ? (
               <Crown className="h-5 w-5 text-blue-600" />
             ) : (
               <Shield className="h-5 w-5 text-green-600" />
@@ -280,7 +280,7 @@ export function AssignmentModal({
             {mode === 'edit' ? 'Edit' : 'Create'} Assignments - {currentUser.name}
           </DialogTitle>
           <DialogDescription>
-            {currentUser.role === 'area_manager' 
+            {currentUser.role === 'AREA_MANAGER' 
               ? 'Manage company assignments for this Area Manager'
               : 'Manage estate assignments for this Manager'
             }
@@ -315,7 +315,7 @@ export function AssignmentModal({
                     {currentUser.status}
                   </Badge>
                 </div>
-                {currentUser.role === 'manager' && currentUser.reportingToAreaManagerName && (
+                {currentUser.role === 'MANAGER' && currentUser.reportingToAreaManagerName && (
                   <div className="col-span-2">
                     <Label className="text-xs text-muted-foreground">Reports To</Label>
                     <p className="font-medium">{currentUser.reportingToAreaManagerName}</p>
@@ -387,7 +387,7 @@ export function AssignmentModal({
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger 
                 value="companies" 
-                disabled={currentUser.role !== 'area_manager'}
+                disabled={currentUser.role !== 'AREA_MANAGER'}
                 className="flex items-center gap-2"
               >
                 <Building2 className="h-4 w-4" />
@@ -398,7 +398,7 @@ export function AssignmentModal({
               </TabsTrigger>
               <TabsTrigger 
                 value="estates" 
-                disabled={currentUser.role !== 'manager'}
+                disabled={currentUser.role !== 'MANAGER'}
                 className="flex items-center gap-2"
               >
                 <MapPin className="h-4 w-4" />
@@ -476,7 +476,7 @@ export function AssignmentModal({
                     const company = companies.find(c => c.id === estate.companyId);
                     
                     // Check availability for managers
-                    const isAvailable = currentUser.role !== 'manager' || (() => {
+                    const isAvailable = currentUser.role !== 'MANAGER' || (() => {
                       const areaManager = users.find(u => u.id === currentUser.reportingToAreaManagerId);
                       return areaManager?.assignedCompanies?.includes(estate.companyId) || false;
                     })();

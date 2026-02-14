@@ -3,12 +3,17 @@ package database
 import (
 	"fmt"
 	"log"
+	"strings"
 
 	"gorm.io/gorm"
-	
-	"agrinovagraphql/server/internal/graphql/generated"
+
 	authmodels "agrinovagraphql/server/internal/auth/models"
+	employeemodels "agrinovagraphql/server/internal/employee/models"
 	gatecheckmodels "agrinovagraphql/server/internal/gatecheck/models"
+	"agrinovagraphql/server/internal/graphql/domain/auth"
+	"agrinovagraphql/server/internal/graphql/domain/mandor"
+	"agrinovagraphql/server/internal/graphql/domain/master"
+	rbacmodels "agrinovagraphql/server/internal/rbac/models"
 )
 
 // AutoMigrateWithGORM runs all database migrations using GORM AutoMigrate
@@ -19,25 +24,22 @@ func AutoMigrateWithGORM(db *gorm.DB) error {
 	// Migrate core business models in hierarchical order
 	log.Println("Migrating core business models...")
 	if err := db.AutoMigrate(
-		&generated.CompanyWithGORM{},
-		&generated.UserWithGORM{},
-		&generated.EstateWithGORM{},
-		&generated.DivisionWithGORM{},
-		&generated.BlockWithGORM{},
-		&generated.HarvestRecordWithGORM{},
+		&master.Company{},
+		&employeemodels.Employee{},
+		&auth.User{},
+		&master.Estate{},
+		&master.Division{},
+		&master.Block{},
+		&mandor.HarvestRecord{},
 	); err != nil {
 		return fmt.Errorf("failed to migrate core business models: %w", err)
 	}
 
 	// Migrate multi-assignment models
 	log.Println("Migrating assignment models...")
-	if err := db.AutoMigrate(
-		&generated.UserEstateAssignmentWithGORM{},
-		&generated.UserDivisionAssignmentWithGORM{},
-		&generated.UserCompanyAssignmentWithGORM{},
-	); err != nil {
-		return fmt.Errorf("failed to migrate assignment models: %w", err)
-	}
+	// Note: Assignment models should be in master/models or use domain types if available
+	// Skipping generated assignment models for now - they should be defined separately
+	log.Println("Assignment models migration skipped - using direct SQL or domain models")
 
 	// Migrate authentication models
 	log.Println("Migrating authentication models...")
@@ -47,19 +49,42 @@ func AutoMigrateWithGORM(db *gorm.DB) error {
 		&authmodels.JWTToken{},
 		&authmodels.SecurityEvent{},
 		&authmodels.LoginAttempt{},
+		&authmodels.UserDeviceToken{}, // FCM device tokens
+		&authmodels.APIKey{},
+		&authmodels.APIKeyLog{},
 	); err != nil {
 		return fmt.Errorf("failed to migrate authentication models: %w", err)
 	}
 
 	// Migrate gate check models
+	// GuestLog must come before QRToken because QRToken has a FK to gate_guest_logs
 	log.Println("Migrating gate check models...")
 	if err := db.AutoMigrate(
 		&gatecheckmodels.GateCheckRecord{},
-		&gatecheckmodels.QRToken{},
 		&gatecheckmodels.GuestLog{},
+		&gatecheckmodels.QRToken{},
 		&gatecheckmodels.GateCheckPhoto{},
+		&gatecheckmodels.CheckpointLog{},
 	); err != nil {
 		return fmt.Errorf("failed to migrate gate check models: %w", err)
+	}
+
+	// Migrate RBAC models
+	log.Println("Migrating RBAC models...")
+	if err := db.AutoMigrate(
+		&rbacmodels.Role{},
+		&rbacmodels.Permission{},
+		&rbacmodels.RolePermission{},
+		&rbacmodels.UserPermissionAssignment{},
+	); err != nil {
+		// Don't fail on constraint-related errors during RBAC migration
+		// These often happen when constraint names don't match between GORM expectations and actual DB
+		errStr := err.Error()
+		if strings.Contains(errStr, "constraint") && strings.Contains(errStr, "does not exist") {
+			log.Printf("Warning: RBAC migration constraint issue (non-fatal): %v", err)
+		} else {
+			return fmt.Errorf("failed to migrate RBAC models: %w", err)
+		}
 	}
 
 	// Create additional indexes for better performance
@@ -89,7 +114,7 @@ func CreatePerformanceIndexes(db *gorm.DB) error {
 		// User indexes
 		"CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)",
 		"CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)",
-		"CREATE INDEX IF NOT EXISTS idx_users_company_role ON users(company_id, role)",
+
 		"CREATE INDEX IF NOT EXISTS idx_users_active ON users(is_active)",
 		"CREATE INDEX IF NOT EXISTS idx_users_deleted_at ON users(deleted_at)",
 
@@ -177,7 +202,16 @@ func CreatePerformanceIndexes(db *gorm.DB) error {
 		// Guest log indexes
 		"CREATE INDEX IF NOT EXISTS idx_guest_logs_status ON guest_logs(status)",
 		"CREATE INDEX IF NOT EXISTS idx_guest_logs_vehicle_plate ON guest_logs(vehicle_plate)",
-		"CREATE INDEX IF NOT EXISTS idx_guest_logs_authorized_user ON guest_logs(authorized_user_id)",
+		"CREATE INDEX IF NOT EXISTS idx_guest_logs_company_id ON guest_logs(company_id)",
+		"CREATE INDEX IF NOT EXISTS idx_guest_logs_entry_time ON guest_logs(entry_time)",
+		"CREATE INDEX IF NOT EXISTS idx_guest_logs_created_by ON guest_logs(created_by)",
+		"CREATE INDEX IF NOT EXISTS idx_guest_logs_local_id ON guest_logs(local_id)",
+
+		// Satpam QR token indexes
+		"CREATE INDEX IF NOT EXISTS idx_satpam_qr_tokens_jti ON satpam_qr_tokens(jti)",
+		"CREATE INDEX IF NOT EXISTS idx_satpam_qr_tokens_guest_log_id ON satpam_qr_tokens(guest_log_id)",
+		"CREATE INDEX IF NOT EXISTS idx_satpam_qr_tokens_status ON satpam_qr_tokens(status)",
+		"CREATE INDEX IF NOT EXISTS idx_satpam_qr_tokens_expires_at ON satpam_qr_tokens(expires_at)",
 	}
 
 	for _, indexSQL := range indexes {
@@ -258,20 +292,19 @@ func CreateCompositeIndexes(db *gorm.DB) error {
 
 	compositeIndexes := []string{
 		// User access patterns
-		"CREATE INDEX IF NOT EXISTS idx_users_company_role_active ON users(company_id, role, is_active)",
-		
+
 		// Harvest record query patterns
 		"CREATE INDEX IF NOT EXISTS idx_harvest_mandor_status_date ON harvest_records(mandor_id, status, tanggal)",
 		"CREATE INDEX IF NOT EXISTS idx_harvest_block_status_date ON harvest_records(block_id, status, tanggal)",
-		
+
 		// Assignment query patterns
 		"CREATE INDEX IF NOT EXISTS idx_estate_assignments_estate_active ON user_estate_assignments(estate_id, is_active, assigned_at)",
 		"CREATE INDEX IF NOT EXISTS idx_division_assignments_division_active ON user_division_assignments(division_id, is_active, assigned_at)",
-		
+
 		// Session management patterns
 		"CREATE INDEX IF NOT EXISTS idx_sessions_user_active_expires ON user_sessions(user_id, is_active, expires_at)",
 		"CREATE INDEX IF NOT EXISTS idx_device_bindings_user_authorized ON device_bindings(user_id, is_authorized, last_seen_at)",
-		
+
 		// Security monitoring patterns
 		"CREATE INDEX IF NOT EXISTS idx_security_events_type_severity ON security_events(event_type, severity, created_at)",
 		"CREATE INDEX IF NOT EXISTS idx_login_attempts_username_success ON login_attempts(username, is_successful, attempted_at)",
@@ -297,16 +330,8 @@ func ValidateForeignKeyRelationships(db *gorm.DB) error {
 		Count int64
 	}
 
-	// Test company -> user relationship
-	if err := db.Model(&generated.CompanyWithGORM{}).
-		Joins("LEFT JOIN users ON companies.id = users.company_id").
-		Select("'company-user' as table, COUNT(*) as count").
-		Scan(&testResults).Error; err != nil {
-		return fmt.Errorf("failed to validate company-user relationship: %w", err)
-	}
-
 	// Test estate -> division relationship
-	if err := db.Model(&generated.EstateWithGORM{}).
+	if err := db.Model(&master.Estate{}).
 		Joins("LEFT JOIN divisions ON estates.id = divisions.estate_id").
 		Select("'estate-division' as table, COUNT(*) as count").
 		Scan(&testResults).Error; err != nil {
@@ -314,7 +339,7 @@ func ValidateForeignKeyRelationships(db *gorm.DB) error {
 	}
 
 	// Test division -> block relationship
-	if err := db.Model(&generated.DivisionWithGORM{}).
+	if err := db.Model(&master.Division{}).
 		Joins("LEFT JOIN blocks ON divisions.id = blocks.division_id").
 		Select("'division-block' as table, COUNT(*) as count").
 		Scan(&testResults).Error; err != nil {

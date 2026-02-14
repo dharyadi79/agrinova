@@ -14,97 +14,71 @@ import '../models/jwt_models.dart';
 import '../services/jwt_storage_service.dart';
 import '../services/connectivity_service.dart';
 import '../services/database_service.dart';
+import '../database/enhanced_database_service.dart';
 import '../services/permission_service.dart';
 import '../services/user_sync_service.dart';
+import '../services/auth_service.dart';
+import '../services/biometric_auth_service.dart';
+import '../services/device_service.dart';
+import '../network/graphql_client_service.dart';
+import '../graphql/graphql_client.dart';
+import '../../features/auth/domain/repositories/auth_repository.dart';
+import '../../features/auth/data/repositories/auth_repository.dart';
+import '../../features/auth/data/services/graphql_auth_service.dart';
+import '../../features/auth/data/datasources/auth_remote_datasource.dart';
+import '../../features/auth/data/datasources/auth_local_datasource.dart';
+import '../../features/auth/domain/usecases/login_usecase.dart';
+import '../../features/auth/domain/usecases/logout_usecase.dart';
+import '../../features/auth/presentation/blocs/auth_bloc.dart';
+import '../../features/auth/presentation/blocs/biometric_auth_bloc.dart';
+import '../../features/harvest/data/repositories/harvest_repository.dart';
+import '../../features/harvest/presentation/blocs/harvest_bloc.dart';
+import '../../features/dashboard/presentation/blocs/mandor_dashboard_bloc.dart';
 import '../services/location_service.dart';
 import '../services/camera_service.dart';
-import '../services/notification_service.dart';
-import '../services/device_service.dart';
-import '../services/biometric_auth_service.dart';
-import '../database/enhanced_database_service.dart';
-import '../services/gate_check_camera_service.dart';
-import '../services/jwt_qr_service.dart';
-import '../network/graphql_client.dart';
-import '../../features/auth/data/services/graphql_auth_service.dart';
-import '../../features/auth/data/repositories/auth_repository.dart';
+import '../services/graphql_sync_service.dart';
+import '../services/harvest_sync_service.dart';
+import '../services/mandor_master_sync_service.dart';
+import '../../features/approval/data/repositories/approval_repository.dart';
+import '../../features/approval/presentation/blocs/approval_bloc.dart';
+import '../services/fcm_service.dart';
+import '../services/notification_storage_service.dart';
 
-final GetIt sl = GetIt.instance;
+
+final sl = GetIt.instance;
 
 class ServiceLocator {
   static Future<void> init() async {
-    await _registerExternalDependencies();
-    await _registerCoreServices();
-    await _registerDataSources();
-    await _registerRepositories();
-    await _registerBlocs();
-  }
+    // External
+    final sharedPreferences = await SharedPreferences.getInstance();
+    sl.registerLazySingleton(() => sharedPreferences);
+    sl.registerLazySingleton(() => Logger());
+    sl.registerLazySingleton(() => Connectivity());
+    sl.registerLazySingleton(() => InternetConnectionChecker.instance);
+    sl.registerLazySingleton(() => LocalAuthentication());
+    sl.registerLazySingleton(() => FirebaseMessaging.instance);
+    sl.registerLazySingleton(() => FlutterLocalNotificationsPlugin());
 
-  static Future<void> _registerExternalDependencies() async {
-    // Register External Services
-    sl.registerLazySingleton<LocalAuthentication>(() => LocalAuthentication());
-    sl.registerLazySingleton<FirebaseMessaging>(() => FirebaseMessaging.instance);
-    sl.registerLazySingleton<FlutterLocalNotificationsPlugin>(() => FlutterLocalNotificationsPlugin());
-    sl.registerLazySingleton<Connectivity>(() => Connectivity());
-    
-    // Initialize available cameras
-    final cameras = await availableCameras();
-    sl.registerSingleton<List<CameraDescription>>(cameras);
-  }
+    // FCM Service (singleton for push notifications)
+    sl.registerLazySingleton<FCMService>(() => FCMService());
 
-  static Future<void> _registerCoreServices() async {
+    // Notification Storage Service (for storing FCM notifications locally)
+    sl.registerLazySingleton<NotificationStorageService>(() => NotificationStorageService());
+
     // Core Services
+    sl.registerLazySingleton<ConnectivityService>(() => ConnectivityService(
+      sl(),
+    ));
+
     sl.registerLazySingleton<JWTStorageService>(() => JWTStorageService());
-    sl.registerLazySingleton<DatabaseService>(() => DatabaseService());
-    sl.registerLazySingleton<PermissionService>(() => PermissionService());
-    sl.registerLazySingleton<ConnectivityService>(() => ConnectivityService(sl<Connectivity>()));
-    sl.registerLazySingleton<UserSyncService>(() => UserSyncService());
     
-    // Advanced Services
-    sl.registerLazySingleton<LocationService>(() => LocationService(
-      permissionService: sl<PermissionService>(),
-    ));
-    
-    sl.registerLazySingleton<CameraService>(() => CameraService(
-      cameras: sl<List<CameraDescription>>(),
-      permissionService: sl<PermissionService>(),
-    ));
-    
-    sl.registerLazySingleton<NotificationService>(() => NotificationService(
-      firebaseMessaging: sl<FirebaseMessaging>(),
-      localNotifications: sl<FlutterLocalNotificationsPlugin>(),
-    ));
-
-    // Device Service
     sl.registerLazySingleton<DeviceService>(() => DeviceService());
-    
-    // Biometric Auth Service
-    sl.registerLazySingleton<BiometricAuthService>(() => BiometricAuthService(
-      localAuth: sl<LocalAuthentication>(),
-      jwtStorageService: sl<JWTStorageService>(),
-      deviceService: sl<DeviceService>(),
+
+    sl.registerLazySingleton<GraphQLClientService>(() => AgroGraphQLClient(
+      jwtStorageService: sl(),
+      connectivityService: sl(),
     ));
 
-    // Register Enhanced Database Service
-    sl.registerLazySingleton<EnhancedDatabaseService>(() => EnhancedDatabaseService());
-
-    // Register Gate Check specific services
-    sl.registerLazySingleton<GateCheckCameraService>(() => GateCheckCameraService(
-      permissionService: sl<PermissionService>(),
-      locationService: sl<LocationService>(),
-    ));
-    
-    sl.registerLazySingleton<JWTQRService>(() => JWTQRService());
-
-    // Register minimal Dio Client for app updates
-    // Removed for now as we're using GraphQL
-  }
-
-  static Future<void> _registerDataSources() async {
-    // GraphQL Services
-    sl.registerLazySingleton<GraphQLClientService>(() => GraphQLClientService.getInstance(
-      jwtStorage: sl<JWTStorageService>(),
-    ));
-    
     // Initialize GraphQL client with base URL
     final graphqlClient = sl<GraphQLClientService>();
     await graphqlClient.initialize(baseUrl: ApiConstants.baseUrl);
@@ -113,26 +87,118 @@ class ServiceLocator {
       graphqlClient: sl<GraphQLClientService>(),
       jwtStorage: sl<JWTStorageService>(),
     ));
+    
+    sl.registerLazySingleton<BiometricAuthService>(() => BiometricAuthService(
+      localAuth: sl<LocalAuthentication>(),
+      jwtStorageService: sl<JWTStorageService>(),
+    ));
+
+    sl.registerLazySingleton<DatabaseService>(() => DatabaseService());
+    sl.registerLazySingleton<EnhancedDatabaseService>(() => EnhancedDatabaseService());
+
+    // Permission Service (needed by Location and Camera services)
+    sl.registerLazySingleton<PermissionService>(() => PermissionService());
+
+    // Get available cameras
+    List<CameraDescription> cameras = [];
+    try {
+      cameras = await availableCameras();
+    } catch (e) {
+      // Camera not available - continue without cameras
+    }
+
+    sl.registerLazySingleton<LocationService>(() => LocationService(
+      permissionService: sl<PermissionService>(),
+    ));
+    
+    sl.registerLazySingleton<CameraService>(() => CameraService(
+      cameras: cameras,
+      permissionService: sl<PermissionService>(),
+    ));
+    
+    sl.registerLazySingleton<GraphQLSyncService>(() => GraphQLSyncService(
+      database: sl<EnhancedDatabaseService>(),
+      graphqlClient: sl<GraphQLClientService>() as AgroGraphQLClient,
+      connectivity: sl<ConnectivityService>(),
+      jwtStorage: sl<JWTStorageService>(),
+    ));
+
+    sl.registerLazySingleton<HarvestSyncService>(() => HarvestSyncService(
+      graphqlClient: sl<GraphQLClientService>() as AgroGraphQLClient,
+      databaseService: sl<EnhancedDatabaseService>(),
+    ));
+
+    sl.registerLazySingleton<MandorMasterSyncService>(() => MandorMasterSyncService(
+      graphqlClient: sl<GraphQLClientService>() as AgroGraphQLClient,
+      databaseService: sl<EnhancedDatabaseService>(),
+      jwtStorageService: sl<JWTStorageService>(),
+    ));
+
+    await _registerRepositories();
+    await _registerBlocs();
   }
 
   static Future<void> _registerRepositories() async {
+    // Auth Data Sources
+    sl.registerLazySingleton<AuthRemoteDataSource>(() => AuthRemoteDataSourceImpl(
+      sl<GraphQLAuthService>(),
+    ));
+    
+    sl.registerLazySingleton<AuthLocalDataSource>(() => AuthLocalDataSourceImpl(
+      localAuth: sl<LocalAuthentication>(),
+    ));
+
     // Auth Repository
     sl.registerLazySingleton<AuthRepository>(() => AuthRepositoryImpl(
-      graphqlService: sl<GraphQLAuthService>(),
-      localAuth: sl<LocalAuthentication>(),
-      jwtStorageService: sl<JWTStorageService>(),
+      remoteDataSource: sl<AuthRemoteDataSource>(),
+      localDataSource: sl<AuthLocalDataSource>(),
       connectivityService: sl<ConnectivityService>(),
     ));
 
-    // Partial Update Repository - concrete implementations should be registered separately
-    // sl.registerLazySingleton<PartialUpdateRepository>(() => PartialUpdateRepository(
-    //   databaseService: sl<DatabaseService>(),
-    // ));
+    // Auth Use Cases
+    sl.registerLazySingleton(() => LoginUseCase(sl()));
+    sl.registerLazySingleton(() => LogoutUseCase(sl()));
+
+    sl.registerLazySingleton<HarvestRepository>(() => HarvestRepositoryImpl(
+      databaseService: sl<EnhancedDatabaseService>(),
+      syncService: sl<GraphQLSyncService>(),
+      locationService: sl<LocationService>(),
+      cameraService: sl<CameraService>(),
+      connectivityService: sl<ConnectivityService>(),
+      jwtStorageService: sl<JWTStorageService>(),
+    ));
+
+    sl.registerLazySingleton<ApprovalRepository>(() => ApprovalRepositoryImpl(
+      graphQLClient: sl<GraphQLClientService>() as AgroGraphQLClient,
+    ));
   }
 
   static Future<void> _registerBlocs() async {
-    // Auth BLoC is registered in the auth feature
-    // Other BLoCs will be registered in their respective features
+    sl.registerFactory(() => AuthBloc(
+      authRepository: sl(),
+      storageService: sl(),
+      connectivityService: sl(),
+    ));
+    
+    sl.registerFactory(() => BiometricAuthBloc(
+      biometricAuthService: sl<BiometricAuthService>(),
+    ));
+
+    sl.registerFactory(() => HarvestBloc(
+      harvestRepository: sl<HarvestRepository>(),
+      locationService: sl<LocationService>(),
+      cameraService: sl<CameraService>(),
+      syncService: sl<GraphQLSyncService>(),
+    ));
+
+    sl.registerFactory(() => MandorDashboardBloc(
+      harvestRepository: sl<HarvestRepository>(),
+      jwtStorageService: sl<JWTStorageService>(),
+    ));
+
+    sl.registerFactory(() => ApprovalBloc(
+      approvalRepository: sl<ApprovalRepository>(),
+    ));
   }
 }
 

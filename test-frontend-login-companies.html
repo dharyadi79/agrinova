@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Frontend Login and Companies</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .success {
+            background-color: #d4edda;
+            border-color: #c3e6cb;
+            color: #155724;
+        }
+        .error {
+            background-color: #f8d7da;
+            border-color: #f5c6cb;
+            color: #721c24;
+        }
+        .warning {
+            background-color: #fff3cd;
+            border-color: #ffeaa7;
+            color: #856404;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        button:disabled {
+            background-color: #6c757d;
+            cursor: not-allowed;
+        }
+        .log {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .status {
+            font-weight: bold;
+            padding: 5px 10px;
+            border-radius: 3px;
+            display: inline-block;
+            margin: 5px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 Frontend Login & Companies Test</h1>
+        
+        <div class="section">
+            <h2>📋 Test Status</h2>
+            <div id="status">
+                <div class="status warning">Ready to start tests</div>
+            </div>
+        </div>
+        
+        <div class="section">
+            <h2>🔧 Controls</h2>
+            <button onclick="runAllTests()">Run All Tests</button>
+            <button onclick="testLogin()">Test Login Only</button>
+            <button onclick="testCompanies()">Test Companies Only</button>
+            <button onclick="openLoginPage()">Open Login Page</button>
+            <button onclick="openCompaniesPage()">Open Companies Page</button>
+            <button onclick="clearLog()">Clear Log</button>
+        </div>
+        
+        <div class="section">
+            <h2>📊 Test Results</h2>
+            <div id="results">
+                <div class="warning">No tests run yet</div>
+            </div>
+        </div>
+        
+        <div class="section">
+            <h2>📝 Log</h2>
+            <div id="log" class="log">Waiting for tests to start...</div>
+        </div>
+    </div>
+
+    <script>
+        // Configuration
+        const GRAPHQL_URL = 'http://localhost:8080/graphql';
+        const FRONTEND_URL = 'http://localhost:3000';
+        const CREDENTIALS = {
+            identifier: 'superadmin',
+            password: 'demo123'
+        };
+
+        let testResults = {
+            login: null,
+            companies: null,
+            authentication: null
+        };
+
+        // Utility functions
+        function log(message) {
+            const logElement = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            logElement.textContent += `[${timestamp}] ${message}\n`;
+            logElement.scrollTop = logElement.scrollHeight;
+            console.log(message);
+        }
+
+        function updateStatus(message, type = 'warning') {
+            const statusElement = document.getElementById('status');
+            statusElement.innerHTML = `<div class="status ${type}">${message}</div>`;
+        }
+
+        function updateResults() {
+            const resultsElement = document.getElementById('results');
+            let html = '<div>';
+            
+            // Login test result
+            if (testResults.login === true) {
+                html += '<div class="success">✅ Login: Success</div>';
+            } else if (testResults.login === false) {
+                html += '<div class="error">❌ Login: Failed</div>';
+            } else {
+                html += '<div class="warning">⏳ Login: Not tested</div>';
+            }
+            
+            // Companies test result
+            if (testResults.companies === true) {
+                html += '<div class="success">✅ Companies: Success</div>';
+            } else if (testResults.companies === false) {
+                html += '<div class="error">❌ Companies: Failed</div>';
+            } else {
+                html += '<div class="warning">⏳ Companies: Not tested</div>';
+            }
+            
+            // Authentication test result
+            if (testResults.authentication === true) {
+                html += '<div class="success">✅ Authentication: Working</div>';
+            } else if (testResults.authentication === false) {
+                html += '<div class="error">❌ Authentication: Failed</div>';
+            } else {
+                html += '<div class="warning">⏳ Authentication: Not tested</div>';
+            }
+            
+            html += '</div>';
+            resultsElement.innerHTML = html;
+        }
+
+        function clearLog() {
+            document.getElementById('log').textContent = 'Log cleared.\n';
+        }
+
+        // Test functions
+        async function testLogin() {
+            log('🔐 Testing login to GraphQL backend...');
+            updateStatus('Testing login...', 'warning');
+            
+            try {
+                const response = await fetch(GRAPHQL_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        query: `
+                            mutation WebLogin($input: WebLoginInput!) {
+                                webLogin(input: $input) {
+                                    success
+                                    user {
+                                        id
+                                        username
+                                        role
+                                    }
+                                    sessionId
+                                    message
+                                }
+                            }
+                        `,
+                        variables: {
+                            input: CREDENTIALS
+                        }
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                const data = await response.json();
+                
+                if (data.errors) {
+                    throw new Error(`GraphQL Error: ${data.errors[0].message}`);
+                }
+
+                log('✅ Login successful!');
+                log(`👤 User: ${data.data.webLogin.user.username} (${data.data.webLogin.user.role})`);
+                log(`🆔 Session: ${data.data.webLogin.sessionId}`);
+                
+                testResults.login = true;
+                updateStatus('Login successful', 'success');
+                
+                return data.data.webLogin;
+
+            } catch (error) {
+                log(`❌ Login failed: ${error.message}`);
+                testResults.login = false;
+                updateStatus('Login failed', 'error');
+                return null;
+            } finally {
+                updateResults();
+            }
+        }
+
+        async function testCompanies() {
+            log('📋 Testing companies GraphQL query...');
+            updateStatus('Testing companies query...', 'warning');
+            
+            try {
+                // First, let's test without authentication
+                let response = await fetch(GRAPHQL_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        query: `
+                            query GetCompanies {
+                                companies {
+                                    id
+                                    nama
+                                    status
+                                }
+                            }
+                        `
+                    })
+                });
+
+                let data = await response.json();
+                
+                if (data.errors && data.errors[0].message.includes('authentication required')) {
+                    log('⚠️ Companies query requires authentication (expected)');
+                    testResults.authentication = true;
+                    
+                    // Now test with authentication
+                    log('🔓 Testing with authentication...');
+                    
+                    // Login first to get cookies
+                    const loginResponse = await fetch(GRAPHQL_URL, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            query: `
+                                mutation WebLogin($input: WebLoginInput!) {
+                                    webLogin(input: $input) {
+                                        success
+                                        sessionId
+                                    }
+                                }
+                            `,
+                            variables: {
+                                input: CREDENTIALS
+                            }
+                        })
+                    });
+                    
+                    // Extract cookies
+                    const cookies = loginResponse.headers.get('set-cookie');
+                    
+                    if (!cookies) {
+                        throw new Error('No authentication cookies received');
+                    }
+                    
+                    // Now query companies with cookies
+                    response = await fetch(GRAPHQL_URL, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Cookie': cookies
+                        },
+                        body: JSON.stringify({
+                            query: `
+                                query GetCompanies {
+                                    companies {
+                                        id
+                                        nama
+                                        status
+                                    }
+                                }
+                            `
+                        })
+                    });
+                    
+                    data = await response.json();
+                    
+                    if (data.errors) {
+                        throw new Error(`Authenticated query failed: ${data.errors[0].message}`);
+                    }
+                    
+                    log('✅ Authenticated companies query successful!');
+                    log(`📊 Found ${data.data.companies.length} companies`);
+                    data.data.companies.forEach((company, index) => {
+                        log(`  ${index + 1}. ${company.nama} (${company.status})`);
+                    });
+                    
+                    testResults.companies = true;
+                    updateStatus('Companies query successful', 'success');
+                    
+                } else if (data.errors) {
+                    throw new Error(`GraphQL Error: ${data.errors[0].message}`);
+                } else {
+                    log('✅ Companies query successful without authentication (unexpected)');
+                    log(`📊 Found ${data.data.companies.length} companies`);
+                    testResults.companies = true;
+                    testResults.authentication = false; // No auth required
+                    updateStatus('Companies query successful (no auth)', 'success');
+                }
+
+            } catch (error) {
+                log(`❌ Companies test failed: ${error.message}`);
+                testResults.companies = false;
+                updateStatus('Companies test failed', 'error');
+            } finally {
+                updateResults();
+            }
+        }
+
+        async function testFrontendPages() {
+            log('🌐 Testing frontend pages...');
+            
+            // Test login page
+            try {
+                const loginResponse = await fetch(`${FRONTEND_URL}/login`);
+                log(`📄 Login page: ${loginResponse.status} ${loginResponse.statusText}`);
+            } catch (error) {
+                log(`❌ Login page error: ${error.message}`);
+            }
+            
+            // Test companies page (without login)
+            try {
+                const companiesResponse = await fetch(`${FRONTEND_URL}/dashboard/companies`);
+                log(`📄 Companies page: ${companiesResponse.status} ${companiesResponse.statusText}`);
+                
+                if (companiesResponse.status === 404) {
+                    log('⚠️ Companies page returns 404 - possible routing issue');
+                } else if (companiesResponse.status === 200) {
+                    log('✅ Companies page accessible');
+                } else {
+                    log(`⚠️ Companies page returns ${companiesResponse.status}`);
+                }
+            } catch (error) {
+                log(`❌ Companies page error: ${error.message}`);
+            }
+        }
+
+        async function runAllTests() {
+            log('🚀 Starting comprehensive frontend tests...\n');
+            updateStatus('Running all tests...', 'warning');
+            
+            // Reset results
+            testResults = { login: null, companies: null, authentication: null };
+            updateResults();
+            
+            // Run tests in sequence
+            await testLogin();
+            await testCompanies();
+            await testFrontendPages();
+            
+            log('\n🎉 All tests completed!');
+            updateStatus('All tests completed', 'success');
+        }
+
+        function openLoginPage() {
+            log('🔗 Opening login page...');
+            window.open(`${FRONTEND_URL}/login`, '_blank');
+        }
+
+        function openCompaniesPage() {
+            log('🔗 Opening companies page...');
+            window.open(`${FRONTEND_URL}/dashboard/companies`, '_blank');
+        }
+
+        // Auto-run tests on page load
+        document.addEventListener('DOMContentLoaded', function() {
+            log('🎯 Test page loaded. Ready to test frontend functionality!');
+            log('💡 Recommendation: Run "Run All Tests" first, then try opening the pages manually.');
+        });
+    </script>
+</body>
+</html>

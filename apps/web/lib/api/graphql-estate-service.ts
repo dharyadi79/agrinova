@@ -1,4 +1,4 @@
-import { useQuery, useMutation } from '@apollo/client';
+import { useQuery, useMutation } from '@apollo/client/react';
 import { 
   GET_ESTATES,
   GET_ESTATES_BY_COMPANY,

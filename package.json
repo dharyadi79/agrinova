@@ -4,22 +4,20 @@
   "description": "Sistem digital panen & gate check kebun sawit dengan dukungan offline-first",
   "version": "1.0.0",
   "scripts": {
-    "dev:api": "cd apps/api && npm run dev",
+    "dev:api": "cd apps/golang && go run ./cmd/server/main.go",
     "dev:web": "cd apps/web && npm run dev",
-    "dev:mobile": "cd apps/mobile && npm start",
-    "build:api": "cd apps/api && npm run build",
+    "dev:mobile": "cd apps/mobile && flutter run",
+    "build:api": "cd apps/golang && go build ./cmd/server",
     "build:web": "cd apps/web && npm run build",
-    "start:api": "cd apps/api && npm start",
+    "start:api": "cd apps/golang && go run ./cmd/server/main.go",
     "start:web": "cd apps/web && npm start",
-    "start:api:safe": "node scripts/port-manager.js startup 3001 && cd apps/api && npm run start:dev",
-    "install:all": "cd apps/api && npm install && cd ../web && npm install --legacy-peer-deps && cd ../mobile && npm install --legacy-peer-deps",
-    "port:check": "node scripts/port-manager.js check 3001",
-    "port:kill": "node scripts/port-manager.js kill 3001",
-    "port:find": "node scripts/port-manager.js find 3001",
+    "start:api:safe": "node scripts/port-manager.js startup 8080 && cd apps/golang && go run ./cmd/server/main.go",
+    "install:all": "cd apps/golang && go mod download && cd ../web && npm install --legacy-peer-deps && cd ../mobile && flutter pub get",
+    "port:check": "node scripts/port-manager.js check 8080",
+    "port:kill": "node scripts/port-manager.js kill 8080",
+    "port:find": "node scripts/port-manager.js find 8080",
     "diagnostics": "node scripts/server-diagnostics.js",
-    "db:push": "cd apps/api && npx prisma db push",
-    "db:seed": "cd apps/api && npx tsx prisma/seed.ts",
-    "db:reset": "cd apps/api && npx prisma db push --force-reset && npm run db:seed"
+    "db:seed": "cd apps/golang && go run ./cmd/seed/main.go"
   },
   "devDependencies": {
     "axios": "^1.11.0",
@@ -46,7 +44,8 @@
   "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e",
   "dependencies": {
     "bcrypt": "^6.0.0",
-    "node-fetch": "^3.3.2",
+    "docx": "^9.5.1",
+    "node-fetch": "^2.7.0",
     "socket.io-client": "^4.8.1"
   }
 }

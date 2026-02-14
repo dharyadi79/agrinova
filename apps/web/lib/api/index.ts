@@ -7,5 +7,4 @@ export { ApiManagementService } from './api-management';
 export { default as apiClient } from './cookie-client';
 
 // Export types
-export type { ApiResponse, PaginatedResponse } from './graphql-api-management';
-export type { CookieLoginResponse } from './cookie-client';
+export type { ApiResponse, CookieLoginResponse } from './cookie-client';

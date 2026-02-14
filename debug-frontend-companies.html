@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Frontend Companies</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        .container { max-width: 1200px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; }
+        .test-section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .success { background: #e8f5e8; border-color: #4caf50; }
+        .error { background: #ffeaea; border-color: #f44336; }
+        .warning { background: #fff3e0; border-color: #ff9800; }
+        .info { background: #e3f2fd; border-color: #2196f3; }
+        button { padding: 10px 15px; margin: 5px; border: none; border-radius: 4px; cursor: pointer; }
+        .btn-primary { background: #2196f3; color: white; }
+        .btn-success { background: #4caf50; color: white; }
+        .btn-warning { background: #ff9800; color: white; }
+        pre { background: #f0f0f0; padding: 10px; border-radius: 4px; overflow-x: auto; }
+        .status { font-weight: bold; }
+        .log { margin: 5px 0; padding: 5px; border-left: 3px solid #ccc; }
+        .log.success { border-color: #4caf50; }
+        .log.error { border-color: #f44336; }
+        .log.warning { border-color: #ff9800; }
+        .log.info { border-color: #2196f3; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 Frontend Company Management Debug Tool</h1>
+        <p>Tool untuk debug masalah company management di frontend Next.js</p>
+        
+        <div class="test-section info">
+            <h3>🔧 Test Controls</h3>
+            <button class="btn-primary" onclick="testAuthentication()">1. Test Authentication</button>
+            <button class="btn-primary" onclick="testCompaniesQuery()">2. Test Companies Query</button>
+            <button class="btn-primary" onclick="testCreateCompany()">3. Test Create Company</button>
+            <button class="btn-success" onclick="runAllTests()">🚀 Run All Tests</button>
+            <button class="btn-warning" onclick="clearLogs()">🧹 Clear Logs</button>
+        </div>
+
+        <div class="test-section">
+            <h3>📊 Test Results</h3>
+            <div id="results"></div>
+        </div>
+
+        <div class="test-section">
+            <h3>📝 Debug Logs</h3>
+            <div id="logs"></div>
+        </div>
+
+        <div class="test-section">
+            <h3>🔍 System Information</h3>
+            <div id="systemInfo"></div>
+        </div>
+    </div>
+
+    <script>
+        const graphqlUrl = 'http://localhost:8080/graphql';
+        let sessionCookies = '';
+
+        // Logging functions
+        function log(message, type = 'info') {
+            const logs = document.getElementById('logs');
+            const logDiv = document.createElement('div');
+            logDiv.className = `log ${type}`;
+            logDiv.innerHTML = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logs.appendChild(logDiv);
+            logs.scrollTop = logs.scrollHeight;
+            console.log(`[${type.toUpperCase()}] ${message}`);
+        }
+
+        function updateResult(testName, status, details) {
+            const results = document.getElementById('results');
+            const resultDiv = document.createElement('div');
+            resultDiv.className = `test-section ${status}`;
+            resultDiv.innerHTML = `
+                <h4>${testName}</h4>
+                <div class="status">${status === 'success' ? '✅ PASSED' : status === 'error' ? '❌ FAILED' : '⚠️ WARNING'}</div>
+                <pre>${details}</pre>
+            `;
+            results.appendChild(resultDiv);
+        }
+
+        function clearLogs() {
+            document.getElementById('logs').innerHTML = '';
+            document.getElementById('results').innerHTML = '';
+        }
+
+        // GraphQL helper function
+        async function makeGraphQLRequest(query, variables = {}, useAuth = false) {
+            try {
+                const headers = {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                };
+
+                if (useAuth && sessionCookies) {
+                    headers['Cookie'] = sessionCookies;
+                }
+
+                log(`Making GraphQL request: ${query.split('{')[0]}...`, 'info');
+                
+                const response = await fetch(graphqlUrl, {
+                    method: 'POST',
+                    headers,
+                    credentials: 'include', // Important for cookies
+                    body: JSON.stringify({ query, variables })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                const result = await response.json();
+                
+                // Update session cookies if provided
+                const newCookies = response.headers.get('set-cookie');
+                if (newCookies) {
+                    sessionCookies = newCookies;
+                    log(`Received session cookies: ${newCookies.substring(0, 50)}...`, 'success');
+                }
+
+                if (result.errors) {
+                    log(`GraphQL errors: ${JSON.stringify(result.errors)}`, 'error');
+                    throw new Error(result.errors[0]?.message || 'GraphQL Error');
+                }
+
+                return result;
+            } catch (error) {
+                log(`Request failed: ${error.message}`, 'error');
+                throw error;
+            }
+        }
+
+        // Test 1: Authentication
+        async function testAuthentication() {
+            log('🔐 Testing Authentication...', 'info');
+            
+            try {
+                const loginQuery = `
+                    mutation {
+                        webLogin(input: { 
+                            identifier: "superadmin", 
+                            password: "demo123" 
+                        }) {
+                            success
+                            user {
+                                username
+                                role
+                            }
+                            companies {
+                                id
+                                nama
+                            }
+                            message
+                        }
+                    }
+                `;
+
+                const result = await makeGraphQLRequest(loginQuery);
+                
+                if (result.data?.webLogin?.success) {
+                    const user = result.data.webLogin.user;
+                    const companies = result.data.webLogin.companies;
+                    
+                    log(`Login successful: ${user.username} (${user.role})`, 'success');
+                    log(`User has access to ${companies.length} companies`, 'success');
+                    
+                    updateResult('Authentication Test', 'success', 
+                        `✅ Login successful\n` +
+                        `👤 User: ${user.username}\n` +
+                        `🎭 Role: ${user.role}\n` +
+                        `🏢 Companies: ${companies.length}\n` +
+                        `🍪 Session cookies: ${sessionCookies ? 'Present' : 'Missing'}`
+                    );
+                    
+                    return true;
+                } else {
+                    const message = result.data?.webLogin?.message || 'Unknown error';
+                    log(`Login failed: ${message}`, 'error');
+                    updateResult('Authentication Test', 'error', `❌ Login failed: ${message}`);
+                    return false;
+                }
+            } catch (error) {
+                log(`Authentication test failed: ${error.message}`, 'error');
+                updateResult('Authentication Test', 'error', `❌ Authentication failed: ${error.message}`);
+                return false;
+            }
+        }
+
+        // Test 2: Companies Query
+        async function testCompaniesQuery() {
+            log('🏢 Testing Companies Query...', 'info');
+            
+            try {
+                const companiesQuery = `
+                    query {
+                        companies {
+                            id
+                            nama
+                            alamat
+                            telepon
+                            status
+                            users {
+                                id
+                                username
+                            }
+                            estates {
+                                id
+                                nama
+                            }
+                            createdAt
+                        }
+                    }
+                `;
+
+                const result = await makeGraphQLRequest(companiesQuery, {}, true);
+                
+                if (result.data?.companies) {
+                    const companies = result.data.companies;
+                    log(`Companies query successful: Found ${companies.length} companies`, 'success');
+                    
+                    // Log sample companies
+                    companies.slice(0, 3).forEach(company => {
+                        log(`📋 ${company.nama} (${company.status}) - ${company.users.length} users, ${company.estates.length} estates`, 'info');
+                    });
+                    
+                    updateResult('Companies Query Test', 'success',
+                        `✅ Query successful\n` +
+                        `🏢 Total companies: ${companies.length}\n` +
+                        `📊 Sample companies:\n` +
+                        companies.slice(0, 3).map(c => `  - ${c.nama} (${c.status})`).join('\n')
+                    );
+                    
+                    return companies;
+                } else {
+                    log('Companies query returned no data', 'warning');
+                    updateResult('Companies Query Test', 'warning', '⚠️ Query returned no data');
+                    return [];
+                }
+            } catch (error) {
+                log(`Companies query failed: ${error.message}`, 'error');
+                updateResult('Companies Query Test', 'error', `❌ Query failed: ${error.message}`);
+                return null;
+            }
+        }
+
+        // Test 3: Create Company
+        async function testCreateCompany() {
+            log('➕ Testing Create Company...', 'info');
+            
+            try {
+                const createMutation = `
+                    mutation {
+                        createCompany(input: {
+                            nama: "Debug Test Company ${Date.now()}"
+                            alamat: "Test Address from Browser"
+                            telepon: "081234567890"
+                        }) {
+                            id
+                            nama
+                            alamat
+                            status
+                            createdAt
+                        }
+                    }
+                `;
+
+                const result = await makeGraphQLRequest(createMutation, {}, true);
+                
+                if (result.data?.createCompany) {
+                    const company = result.data.createCompany;
+                    log(`Company created successfully: ${company.nama}`, 'success');
+                    
+                    updateResult('Create Company Test', 'success',
+                        `✅ Company created successfully\n` +
+                        `🏢 Name: ${company.nama}\n` +
+                        `📍 Address: ${company.alamat}\n` +
+                        `📊 Status: ${company.status}\n` +
+                        `🆔 ID: ${company.id}`
+                    );
+                    
+                    return company;
+                } else {
+                    log('Create company returned no data', 'warning');
+                    updateResult('Create Company Test', 'warning', '⚠️ Mutation returned no data');
+                    return null;
+                }
+            } catch (error) {
+                log(`Create company failed: ${error.message}`, 'error');
+                updateResult('Create Company Test', 'error', `❌ Mutation failed: ${error.message}`);
+                return null;
+            }
+        }
+
+        // Run all tests sequentially
+        async function runAllTests() {
+            clearLogs();
+            log('🚀 Starting comprehensive test suite...', 'info');
+            
+            try {
+                // Test 1: Authentication
+                const authSuccess = await testAuthentication();
+                if (!authSuccess) {
+                    log('❌ Authentication failed, skipping other tests', 'error');
+                    return;
+                }
+                
+                await new Promise(resolve => setTimeout(resolve, 1000)); // Wait 1 second
+                
+                // Test 2: Companies Query
+                const companies = await testCompaniesQuery();
+                if (companies === null) {
+                    log('❌ Companies query failed, skipping create test', 'error');
+                    return;
+                }
+                
+                await new Promise(resolve => setTimeout(resolve, 1000)); // Wait 1 second
+                
+                // Test 3: Create Company
+                await testCreateCompany();
+                
+                log('✅ All tests completed!', 'success');
+                
+                // Final summary
+                const summaryDiv = document.createElement('div');
+                summaryDiv.className = 'test-section success';
+                summaryDiv.innerHTML = `
+                    <h4>🎯 Test Suite Summary</h4>
+                    <p><strong>Status:</strong> ✅ All tests completed</p>
+                    <p><strong>Recommendation:</strong> Backend and authentication are working perfectly. 
+                    If the frontend is still not showing companies, the issue is likely in:</p>
+                    <ul>
+                        <li>🔍 User not logged in on the frontend</li>
+                        <li>🔍 Apollo Client configuration</li>
+                        <li>🔍 React component state management</li>
+                        <li>🔍 Permission checks in the UI</li>
+                    </ul>
+                `;
+                document.getElementById('results').appendChild(summaryDiv);
+                
+            } catch (error) {
+                log(`Test suite failed: ${error.message}`, 'error');
+            }
+        }
+
+        // Display system information
+        function displaySystemInfo() {
+            const info = {
+                'User Agent': navigator.userAgent,
+                'Current URL': window.location.href,
+                'Cookies': document.cookie || 'No cookies',
+                'Local Storage': Object.keys(localStorage).length > 0 ? Object.keys(localStorage).join(', ') : 'Empty',
+                'Session Storage': Object.keys(sessionStorage).length > 0 ? Object.keys(sessionStorage).join(', ') : 'Empty',
+                'GraphQL Endpoint': graphqlUrl
+            };
+
+            const systemInfoDiv = document.getElementById('systemInfo');
+            systemInfoDiv.innerHTML = Object.entries(info)
+                .map(([key, value]) => `<strong>${key}:</strong> ${value}`)
+                .join('<br>');
+        }
+
+        // Initialize page
+        document.addEventListener('DOMContentLoaded', function() {
+            displaySystemInfo();
+            log('🔧 Debug tool loaded. Ready to test!', 'info');
+        });
+    </script>
+</body>
+</html>

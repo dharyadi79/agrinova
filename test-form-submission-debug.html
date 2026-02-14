@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Company CRUD Form Submission Debug</title>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            margin: 20px; 
+            background: #f5f5f5; 
+        }
+        .container { 
+            max-width: 800px; 
+            margin: 0 auto; 
+            background: white; 
+            padding: 20px; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1); 
+        }
+        .test-section { 
+            margin: 20px 0; 
+            padding: 15px; 
+            border: 1px solid #ddd; 
+            border-radius: 5px; 
+        }
+        .success { background: #e8f5e8; border-color: #4caf50; }
+        .error { background: #ffeaea; border-color: #f44336; }
+        .info { background: #e3f2fd; border-color: #2196f3; }
+        .warning { background: #fff3e0; border-color: #ff9800; }
+        button { 
+            padding: 10px 20px; 
+            margin: 5px; 
+            border: none; 
+            border-radius: 4px; 
+            cursor: pointer; 
+            background: #2196f3; 
+            color: white; 
+        }
+        button:hover { background: #1976d2; }
+        pre { 
+            background: #f4f4f4; 
+            padding: 10px; 
+            border-radius: 4px; 
+            overflow-x: auto; 
+            font-size: 12px; 
+        }
+        input, textarea, select { 
+            width: 100%; 
+            padding: 8px; 
+            margin: 5px 0; 
+            border: 1px solid #ddd; 
+            border-radius: 4px; 
+        }
+        .form-group { margin: 15px 0; }
+        .debug-info { 
+            background: #f8f9fa; 
+            border: 1px solid #dee2e6; 
+            padding: 10px; 
+            border-radius: 4px; 
+            margin: 10px 0; 
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Company CRUD Form Submission Debug Tool</h1>
+        <p>This tool tests the exact same workflow as the Next.js frontend to identify where the form submission might be failing.</p>
+
+        <!-- Authentication Status -->
+        <div id="auth-status" class="test-section info">
+            <h3>🔐 Authentication Status</h3>
+            <p>Testing authentication state...</p>
+            <button onclick="testAuthentication()">Test Authentication</button>
+            <div id="auth-result"></div>
+        </div>
+
+        <!-- Company List Test -->
+        <div id="companies-list" class="test-section info">
+            <h3>📋 Companies List Test</h3>
+            <p>Testing GET_COMPANIES query...</p>
+            <button onclick="testGetCompanies()">Load Companies</button>
+            <div id="companies-result"></div>
+        </div>
+
+        <!-- Create Company Form -->
+        <div id="create-form" class="test-section info">
+            <h3>➕ Create Company Form Test</h3>
+            <div class="form-group">
+                <label>Company Name:</label>
+                <input type="text" id="create-nama" value="Debug Test Company" required>
+            </div>
+            <div class="form-group">
+                <label>Address:</label>
+                <textarea id="create-alamat">123 Debug Test Street</textarea>
+            </div>
+            <div class="form-group">
+                <label>Phone:</label>
+                <input type="text" id="create-telepon" value="555-DEBUG">
+            </div>
+            <div class="form-group">
+                <label>Status:</label>
+                <select id="create-status">
+                    <option value="ACTIVE">Active</option>
+                    <option value="INACTIVE">Inactive</option>
+                    <option value="SUSPENDED">Suspended</option>
+                </select>
+            </div>
+            <button onclick="testCreateCompany()">Create Company</button>
+            <div id="create-result"></div>
+        </div>
+
+        <!-- Update Company Form -->
+        <div id="update-form" class="test-section warning">
+            <h3>📝 Update Company Form Test</h3>
+            <p>Select a company from the list above first, then test updating it.</p>
+            <div class="form-group">
+                <label>Company ID (auto-filled):</label>
+                <input type="text" id="update-id" readonly>
+            </div>
+            <div class="form-group">
+                <label>Company Name:</label>
+                <input type="text" id="update-nama">
+            </div>
+            <div class="form-group">
+                <label>Address:</label>
+                <textarea id="update-alamat"></textarea>
+            </div>
+            <div class="form-group">
+                <label>Phone:</label>
+                <input type="text" id="update-telepon">
+            </div>
+            <div class="form-group">
+                <label>Status:</label>
+                <select id="update-status">
+                    <option value="ACTIVE">Active</option>
+                    <option value="INACTIVE">Inactive</option>
+                    <option value="SUSPENDED">Suspended</option>
+                </select>
+            </div>
+            <button onclick="testUpdateCompany()">Update Company</button>
+            <div id="update-result"></div>
+        </div>
+
+        <!-- Debug Information -->
+        <div id="debug-info" class="test-section">
+            <h3>🔧 Debug Information</h3>
+            <div class="debug-info">
+                <h4>Browser Information:</h4>
+                <pre id="browser-info"></pre>
+            </div>
+            <div class="debug-info">
+                <h4>Network Requests Log:</h4>
+                <pre id="network-log"></pre>
+            </div>
+            <button onclick="clearLogs()">Clear Logs</button>
+        </div>
+    </div>
+
+    <script>
+        // Global variables
+        let authCookies = '';
+        let networkLog = [];
+        let selectedCompany = null;
+
+        // Initialize page
+        document.addEventListener('DOMContentLoaded', function() {
+            updateBrowserInfo();
+            logNetwork('Page loaded', 'info');
+        });
+
+        function updateBrowserInfo() {
+            const info = {
+                userAgent: navigator.userAgent,
+                cookieEnabled: navigator.cookieEnabled,
+                language: navigator.language,
+                onLine: navigator.onLine,
+                url: window.location.href,
+                timestamp: new Date().toISOString()
+            };
+            document.getElementById('browser-info').textContent = JSON.stringify(info, null, 2);
+        }
+
+        function logNetwork(message, type = 'info', data = null) {
+            const timestamp = new Date().toISOString();
+            const logEntry = {
+                timestamp,
+                type,
+                message,
+                data: data ? JSON.stringify(data, null, 2) : null
+            };
+            networkLog.push(logEntry);
+            
+            const logElement = document.getElementById('network-log');
+            logElement.textContent = networkLog.map(entry => 
+                `[${entry.timestamp}] ${entry.type.toUpperCase()}: ${entry.message}${entry.data ? '\n' + entry.data : ''}`
+            ).join('\n\n');
+            logElement.scrollTop = logElement.scrollHeight;
+        }
+
+        function clearLogs() {
+            networkLog = [];
+            document.getElementById('network-log').textContent = '';
+        }
+
+        async function testAuthentication() {
+            try {
+                logNetwork('Testing authentication...', 'info');
+                
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        query: `mutation { 
+                            webLogin(input: { 
+                                identifier: "superadmin", 
+                                password: "demo123" 
+                            }) { 
+                                success 
+                                user { id username role }
+                                sessionId
+                            } 
+                        }`
+                    })
+                });
+
+                const data = await response.json();
+                logNetwork('Authentication response received', 'success', data);
+
+                // Extract cookies
+                const setCookieHeader = response.headers.get('set-cookie');
+                if (setCookieHeader) {
+                    authCookies = setCookieHeader;
+                    logNetwork('Cookies extracted', 'success', { cookies: authCookies });
+                }
+
+                if (data.data?.webLogin?.success) {
+                    document.getElementById('auth-status').className = 'test-section success';
+                    document.getElementById('auth-result').innerHTML = `
+                        <h4>✅ Authentication Successful</h4>
+                        <pre>${JSON.stringify(data.data.webLogin, null, 2)}</pre>
+                    `;
+                } else {
+                    document.getElementById('auth-status').className = 'test-section error';
+                    document.getElementById('auth-result').innerHTML = `
+                        <h4>❌ Authentication Failed</h4>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (error) {
+                logNetwork('Authentication error', 'error', error);
+                document.getElementById('auth-status').className = 'test-section error';
+                document.getElementById('auth-result').innerHTML = `
+                    <h4>❌ Authentication Error</h4>
+                    <p>${error.message}</p>
+                `;
+            }
+        }
+
+        async function testGetCompanies() {
+            try {
+                logNetwork('Testing GET_COMPANIES query...', 'info');
+                
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Cookie': authCookies
+                    },
+                    body: JSON.stringify({
+                        query: `query {
+                            companies {
+                                id
+                                nama
+                                alamat
+                                telepon
+                                status
+                                createdAt
+                                updatedAt
+                            }
+                        }`
+                    })
+                });
+
+                const data = await response.json();
+                logNetwork('GET_COMPANIES response received', 'success', data);
+
+                if (data.data?.companies) {
+                    document.getElementById('companies-list').className = 'test-section success';
+                    let companiesHtml = `<h4>✅ Found ${data.data.companies.length} Companies</h4>`;
+                    
+                    data.data.companies.forEach((company, index) => {
+                        companiesHtml += `
+                            <div style="border: 1px solid #ddd; margin: 5px 0; padding: 10px; border-radius: 4px;">
+                                <strong>${company.nama}</strong> (${company.status})
+                                <button onclick="selectCompanyForUpdate('${company.id}', '${company.nama}', '${company.alamat || ''}', '${company.telepon || ''}', '${company.status}')">
+                                    Select for Update
+                                </button>
+                            </div>
+                        `;
+                    });
+                    
+                    document.getElementById('companies-result').innerHTML = companiesHtml;
+                } else {
+                    document.getElementById('companies-list').className = 'test-section error';
+                    document.getElementById('companies-result').innerHTML = `
+                        <h4>❌ GET_COMPANIES Failed</h4>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (error) {
+                logNetwork('GET_COMPANIES error', 'error', error);
+                document.getElementById('companies-list').className = 'test-section error';
+                document.getElementById('companies-result').innerHTML = `
+                    <h4>❌ GET_COMPANIES Error</h4>
+                    <p>${error.message}</p>
+                `;
+            }
+        }
+
+        function selectCompanyForUpdate(id, nama, alamat, telepon, status) {
+            selectedCompany = { id, nama, alamat, telepon, status };
+            document.getElementById('update-id').value = id;
+            document.getElementById('update-nama').value = nama;
+            document.getElementById('update-alamat').value = alamat;
+            document.getElementById('update-telepon').value = telepon;
+            document.getElementById('update-status').value = status;
+            
+            document.getElementById('update-form').className = 'test-section info';
+            logNetwork(`Company selected for update: ${nama}`, 'info', selectedCompany);
+        }
+
+        async function testCreateCompany() {
+            try {
+                const formData = {
+                    nama: document.getElementById('create-nama').value,
+                    alamat: document.getElementById('create-alamat').value,
+                    telepon: document.getElementById('create-telepon').value,
+                    status: document.getElementById('create-status').value
+                };
+
+                logNetwork('Testing CREATE_COMPANY mutation...', 'info', formData);
+                
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Cookie': authCookies
+                    },
+                    body: JSON.stringify({
+                        query: `mutation CreateCompany($input: CreateCompanyInput!) {
+                            createCompany(input: $input) {
+                                id
+                                nama
+                                alamat
+                                telepon
+                                status
+                                createdAt
+                            }
+                        }`,
+                        variables: {
+                            input: formData
+                        }
+                    })
+                });
+
+                const data = await response.json();
+                logNetwork('CREATE_COMPANY response received', 'success', data);
+
+                if (data.data?.createCompany) {
+                    document.getElementById('create-form').className = 'test-section success';
+                    document.getElementById('create-result').innerHTML = `
+                        <h4>✅ Company Created Successfully</h4>
+                        <pre>${JSON.stringify(data.data.createCompany, null, 2)}</pre>
+                    `;
+                    // Refresh companies list
+                    testGetCompanies();
+                } else {
+                    document.getElementById('create-form').className = 'test-section error';
+                    document.getElementById('create-result').innerHTML = `
+                        <h4>❌ CREATE_COMPANY Failed</h4>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (error) {
+                logNetwork('CREATE_COMPANY error', 'error', error);
+                document.getElementById('create-form').className = 'test-section error';
+                document.getElementById('create-result').innerHTML = `
+                    <h4>❌ CREATE_COMPANY Error</h4>
+                    <p>${error.message}</p>
+                `;
+            }
+        }
+
+        async function testUpdateCompany() {
+            if (!selectedCompany) {
+                alert('Please select a company from the list first');
+                return;
+            }
+
+            try {
+                const formData = {
+                    id: document.getElementById('update-id').value,
+                    nama: document.getElementById('update-nama').value,
+                    alamat: document.getElementById('update-alamat').value,
+                    telepon: document.getElementById('update-telepon').value,
+                    status: document.getElementById('update-status').value
+                };
+
+                logNetwork('Testing UPDATE_COMPANY mutation...', 'info', formData);
+                
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Cookie': authCookies
+                    },
+                    body: JSON.stringify({
+                        query: `mutation UpdateCompany($input: UpdateCompanyInput!) {
+                            updateCompany(input: $input) {
+                                id
+                                nama
+                                alamat
+                                telepon
+                                status
+                                updatedAt
+                            }
+                        }`,
+                        variables: {
+                            input: formData
+                        }
+                    })
+                });
+
+                const data = await response.json();
+                logNetwork('UPDATE_COMPANY response received', 'success', data);
+
+                if (data.data?.updateCompany) {
+                    document.getElementById('update-form').className = 'test-section success';
+                    document.getElementById('update-result').innerHTML = `
+                        <h4>✅ Company Updated Successfully</h4>
+                        <pre>${JSON.stringify(data.data.updateCompany, null, 2)}</pre>
+                    `;
+                    // Refresh companies list
+                    testGetCompanies();
+                } else {
+                    document.getElementById('update-form').className = 'test-section error';
+                    document.getElementById('update-result').innerHTML = `
+                        <h4>❌ UPDATE_COMPANY Failed</h4>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (error) {
+                logNetwork('UPDATE_COMPANY error', 'error', error);
+                document.getElementById('update-form').className = 'test-section error';
+                document.getElementById('update-result').innerHTML = `
+                    <h4>❌ UPDATE_COMPANY Error</h4>
+                    <p>${error.message}</p>
+                `;
+            }
+        }
+    </script>
+</body>
+</html>

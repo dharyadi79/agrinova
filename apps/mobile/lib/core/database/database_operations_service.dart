@@ -27,7 +27,7 @@ class DatabaseOperationsService {
       // Each table has its own business ID field
       String businessId;
       switch (table) {
-        case 'guest_logs':
+        case 'gate_guest_logs':
           businessId = values['guest_id'] as String;
           break;
         case 'harvest_records':
@@ -39,7 +39,7 @@ class DatabaseOperationsService {
         case 'tbs_records':
           businessId = values['tbs_id'] as String;
           break;
-        case 'qr_scan_history':
+        case 'gate_qr_scan_history':
           businessId = values['scan_id'] as String;
           break;
         case 'harvest_employees':
@@ -78,7 +78,7 @@ class DatabaseOperationsService {
         // Extract the business ID based on table type
         String businessId;
         switch (table) {
-          case 'guest_logs':
+          case 'gate_guest_logs':
             businessId = values['guest_id'] as String;
             break;
           case 'harvest_records':
@@ -90,7 +90,7 @@ class DatabaseOperationsService {
           case 'tbs_records':
             businessId = values['tbs_id'] as String;
             break;
-          case 'qr_scan_history':
+          case 'gate_qr_scan_history':
             businessId = values['scan_id'] as String;
             break;
           case 'gate_check_photos':
@@ -225,7 +225,7 @@ class DatabaseOperationsService {
 
   Future<void> updateGateCheckExit(Database db, String gateCheckId, Map<String, dynamic> exitData) async {
     exitData['exit_time'] = DateTime.now().millisecondsSinceEpoch;
-    exitData['status'] = 'EXITED';
+    exitData['status'] = 'EXIT';
     exitData['needs_sync'] = 1;
     
     await updateWithVersion(
@@ -243,7 +243,7 @@ class DatabaseOperationsService {
     scanData['user_id'] = userId;
     scanData['scanned_at'] = DateTime.now().millisecondsSinceEpoch;
     
-    await insertWithId(db, 'qr_scan_history', scanData);
+    await insertWithId(db, 'gate_qr_scan_history', scanData);
     return scanId;
   }
 
@@ -272,7 +272,7 @@ class DatabaseOperationsService {
     
     // Don't override status if it's already set (for intent-based system)
     if (!guestData.containsKey('status')) {
-      guestData['status'] = 'INSIDE'; // Default fallback only
+      guestData['status'] = 'ENTRY'; // Default fallback only
     }
     
     guestData['sync_status'] = 'PENDING';
@@ -282,12 +282,12 @@ class DatabaseOperationsService {
       guestData['entry_time'] = DateTime.now().millisecondsSinceEpoch; // Default fallback only
     }
     
-    await insertWithId(db, 'guest_logs', guestData);
+    await insertWithId(db, 'gate_guest_logs', guestData);
     
     // Add to sync queue
     await addToSyncQueue({
       'operationType': 'CREATE',
-      'tableName': 'guest_logs',
+      'tableName': 'gate_guest_logs',
       'recordId': guestId,
       'data': guestData,
       'priority': 2,
@@ -304,7 +304,7 @@ class DatabaseOperationsService {
       exitData['updated_at'] = DateTime.now().millisecondsSinceEpoch;
       
       await db.update(
-        'guest_logs',
+        'gate_guest_logs',
         exitData,
         where: 'guest_id = ?',
         whereArgs: [guestId],
@@ -319,7 +319,7 @@ class DatabaseOperationsService {
 
   Future<List<Map<String, dynamic>>> getRecentGuestLogs(Database db, {int limit = 10}) async {
     return await db.query(
-      'guest_logs',
+      'gate_guest_logs',
       orderBy: 'created_at DESC',
       limit: limit,
     );
@@ -327,7 +327,7 @@ class DatabaseOperationsService {
 
   Future<List<Map<String, dynamic>>> getActiveGuests(Database db) async {
     return await db.query(
-      'guest_logs',
+      'gate_guest_logs',
       where: 'status = ?',
       whereArgs: ['INSIDE'],
       orderBy: 'entry_time ASC',
@@ -347,14 +347,36 @@ class DatabaseOperationsService {
     double? longitude,
   }) async {
     final photoId = _uuid.v4();
-    
+
+    // Extract file extension and derive mime type for v8 schema compatibility
+    final dotIndex = fileName.lastIndexOf('.');
+    final fileExtension = dotIndex != -1 ? fileName.substring(dotIndex).toLowerCase() : '.jpg';
+    String mimeType;
+    switch (fileExtension) {
+      case '.jpg':
+      case '.jpeg':
+        mimeType = 'image/jpeg';
+        break;
+      case '.png':
+        mimeType = 'image/png';
+        break;
+      case '.webp':
+        mimeType = 'image/webp';
+        break;
+      default:
+        mimeType = 'image/jpeg';
+    }
+
     final photoData = {
       'photo_id': photoId,
       'related_record_type': relatedRecordType,
       'related_record_id': relatedRecordId,
       'file_path': filePath,
       'file_name': fileName,
+      'original_file_name': fileName,
       'file_size': fileSize,
+      'file_extension': fileExtension,
+      'mime_type': mimeType,
       'photo_type': photoType,
       'latitude': latitude,
       'longitude': longitude,
@@ -363,7 +385,7 @@ class DatabaseOperationsService {
       'sync_status': 'PENDING',
       'is_uploaded': 0,
     };
-    
+
     await insertWithId(db, 'gate_check_photos', photoData);
     return photoId;
   }
@@ -392,9 +414,9 @@ class DatabaseOperationsService {
     }
   }
 
-  Future<int> update(Database db, String table, Map<String, dynamic> values, String whereClause, List<dynamic> whereArgs) async {
+  Future<int> update(Database db, String table, Map<String, dynamic> values, {String? where, List<Object?>? whereArgs}) async {
     try {
-      final count = await db.update(table, values, where: whereClause, whereArgs: whereArgs);
+      final count = await db.update(table, values, where: where, whereArgs: whereArgs);
       _logger.d('Updated $count records in $table');
       return count;
     } catch (e) {
@@ -472,9 +494,10 @@ class DatabaseOperationsService {
     await db.transaction((txn) async {
       await txn.delete('harvest_records', where: 'mandor_id = ?', whereArgs: [userId]);
       await txn.delete('gate_check_records', where: 'created_by = ?', whereArgs: [userId]);
-      await txn.delete('guest_logs', where: 'created_by = ?', whereArgs: [userId]);
+      await txn.delete('gate_guest_logs', where: 'created_by = ?', whereArgs: [userId]);
+      await txn.delete('gate_employee_logs', where: 'created_by = ?', whereArgs: [userId]);
       await txn.delete('gate_check_photos', where: 'created_by = ?', whereArgs: [userId]);
-      await txn.delete('jwt_tokens', where: 'user_id = ?', whereArgs: [userId]);
+      await txn.delete('gate_qr_tokens', where: 'generated_by = ?', whereArgs: [userId]);
       await txn.delete('sync_queue', where: 'user_id = ?', whereArgs: [userId]);
       await txn.delete('notifications', where: 'user_id = ?', whereArgs: [userId]);
       await txn.delete('user_activity_logs', where: 'user_id = ?', whereArgs: [userId]);

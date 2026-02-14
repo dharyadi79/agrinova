@@ -10,7 +10,7 @@ const { promisify } = require('util');
 const execAsync = promisify(exec);
 
 class PortManager {
-  constructor(port = 3001) {
+  constructor(port = 8080) {
     this.port = port;
     this.isWindows = process.platform === 'win32';
   }
@@ -155,7 +155,7 @@ class PortManager {
 async function main() {
   const args = process.argv.slice(2);
   const command = args[0];
-  const port = parseInt(args[1]) || 3001;
+  const port = parseInt(args[1]) || 8080;
   
   const manager = new PortManager(port);
 
@@ -193,16 +193,16 @@ Port Manager for Agrinova API Server
 Usage: node port-manager.js <command> [port]
 
 Commands:
-  check     Check if port is in use (default: 3001)
+  check     Check if port is in use (default: 8080)
   kill      Kill process using the port
   find      Find next available port
   startup   Safe startup - kill conflicting process or find alternative port
 
 Examples:
-  node port-manager.js check 3001
-  node port-manager.js kill 3001  
-  node port-manager.js find 3001
-  node port-manager.js startup 3001
+  node port-manager.js check 8080
+  node port-manager.js kill 8080  
+  node port-manager.js find 8080
+  node port-manager.js startup 8080
         `);
     }
   } catch (error) {

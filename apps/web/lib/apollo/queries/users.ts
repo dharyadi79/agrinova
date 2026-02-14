@@ -1,39 +1,58 @@
-import { gql } from '@apollo/client';
+import { gql } from 'graphql-tag';
 
 // Get all users query (for super admin)
 export const GET_USERS = gql`
-  query GetUsers($filters: UserFilters) {
-    users(filters: $filters) {
-      data {
+  query GetUsers(
+    $companyId: String
+    $role: UserRole
+    $isActive: Boolean
+    $search: String
+    $limit: Int
+    $offset: Int
+  ) {
+    users(
+      companyId: $companyId
+      role: $role
+      isActive: $isActive
+      search: $search
+      limit: $limit
+      offset: $offset
+    ) {
+      users {
         id
         username
-        nama
+        name
         email
+        phoneNumber
         role
         companyId
         company {
           id
-          nama
-          status
+          name
         }
-        employeeId
-        phone
-        position
+        companies {
+          id
+          name
+        }
+        estates {
+          id
+          name
+        }
+        divisions {
+          id
+          name
+        }
         isActive
         createdAt
-        lastLogin
-        assignedEstates
-        assignedEstateNames
-        assignedDivisions
-        assignedDivisionNames
-        assignedCompanies
-        assignedCompanyNames
+        updatedAt
       }
-      pagination {
-        page
-        limit
-        total
-        pages
+      totalCount
+      hasNextPage
+      pageInfo {
+        currentPage
+        totalPages
+        hasNextPage
+        hasPreviousPage
       }
     }
   }
@@ -45,27 +64,35 @@ export const GET_USER = gql`
     user(id: $id) {
       id
       username
-      nama
+      name
       email
+      phoneNumber
       role
       companyId
       company {
         id
-        nama
-        status
+        name
       }
-      employeeId
-      phone
-      position
+      companies {
+        id
+        name
+      }
+      estates {
+        id
+        name
+      }
+      divisions {
+        id
+        name
+      }
+      managerId
+      manager {
+        id
+        name
+      }
       isActive
       createdAt
-      lastLogin
-      assignedEstates
-      assignedEstateNames
-      assignedDivisions
-      assignedDivisionNames
-      assignedCompanies
-      assignedCompanyNames
+      updatedAt
     }
   }
 `;
@@ -74,37 +101,49 @@ export const GET_USER = gql`
 export const CREATE_USER = gql`
   mutation CreateUser($input: CreateUserInput!) {
     createUser(input: $input) {
-      id
-      username
-      nama
-      email
-      role
-      companyId
-      employeeId
-      phone
-      position
-      isActive
-      createdAt
+      success
+      message
+      user {
+        id
+        username
+        name
+        email
+        phoneNumber
+        role
+        companyId
+        isActive
+        createdAt
+      }
+      errors {
+        field
+        message
+      }
     }
   }
 `;
 
 // Update user mutation
 export const UPDATE_USER = gql`
-  mutation UpdateUser($id: ID!, $input: UpdateUserInput!) {
-    updateUser(id: $id, input: $input) {
-      id
-      username
-      nama
-      email
-      role
-      companyId
-      employeeId
-      phone
-      position
-      isActive
-      createdAt
-      lastLogin
+  mutation UpdateUser($input: UpdateUserInput!) {
+    updateUser(input: $input) {
+      success
+      message
+      user {
+        id
+        username
+        name
+        email
+        phoneNumber
+        role
+        companyId
+        isActive
+        createdAt
+        updatedAt
+      }
+      errors {
+        field
+        message
+      }
     }
   }
 `;
@@ -112,7 +151,10 @@ export const UPDATE_USER = gql`
 // Delete user mutation
 export const DELETE_USER = gql`
   mutation DeleteUser($id: ID!) {
-    deleteUser(id: $id)
+    deleteUser(id: $id) {
+      success
+      message
+    }
   }
 `;
 
@@ -128,8 +170,7 @@ export const GET_ACCESSIBLE_COMPANIES = gql`
   query GetAccessibleCompanies {
     accessibleCompanies {
       id
-      nama
-      status
+      name
     }
   }
 `;
@@ -146,8 +187,8 @@ export const GET_COMPANY_ESTATES = gql`
   query GetCompanyEstates($companyId: ID!) {
     companyEstates(companyId: $companyId) {
       id
-      nama
-      kode
+      name
+      code
     }
   }
 `;
@@ -157,89 +198,101 @@ export const GET_ESTATE_DIVISIONS = gql`
   query GetEstateDivisions($estateId: ID!) {
     estateDivisions(estateId: $estateId) {
       id
-      nama
-      kode
+      name
+      code
     }
   }
 `;
 
 // Type definitions for TypeScript
 export interface UserFilters {
-  page?: number;
-  limit?: number;
-  search?: string;
+  companyId?: string;
   role?: string;
-  estate?: string;
-  division?: string;
-  status?: string;
-  assignmentType?: string;
+  isActive?: boolean;
+  search?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export interface User {
   id: string;
   username: string;
-  nama: string;
+  name: string;
   email?: string;
+  phoneNumber?: string;
   role: string;
   companyId?: string;
   company?: Company;
-  employeeId?: string;
-  phone?: string;
-  position?: string;
+  companies?: Company[];
+  estates?: Estate[];
+  divisions?: Division[];
+  managerId?: string;
+  manager?: { id: string; name: string };
   isActive: boolean;
   createdAt: string;
-  lastLogin?: string;
-  assignedEstates?: string[];
-  assignedEstateNames?: string[];
-  assignedDivisions?: string[];
-  assignedDivisionNames?: string[];
-  assignedCompanies?: string[];
-  assignedCompanyNames?: string[];
+  updatedAt?: string;
 }
 
 export interface Company {
   id: string;
-  nama: string;
-  status: string;
+  name: string;
 }
 
 export interface Estate {
   id: string;
-  nama: string;
-  kode: string;
+  name: string;
+  code?: string;
 }
 
 export interface Division {
   id: string;
-  nama: string;
-  kode: string;
+  name: string;
+  code?: string;
 }
 
 export interface UsersResponse {
-  data: User[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    pages: number;
+  users: User[];
+  totalCount: number;
+  hasNextPage: boolean;
+  pageInfo: {
+    currentPage: number;
+    totalPages: number;
+    hasNextPage: boolean;
+    hasPreviousPage: boolean;
   };
+}
+
+export interface UserMutationResponse {
+  success: boolean;
+  message: string;
+  user?: User;
+  errors?: { field: string; message: string }[];
 }
 
 export interface CreateUserInput {
   username: string;
-  email: string;
-  nama: string;
-  password: string;
+  name: string;
+  email?: string;
+  phoneNumber?: string;
   role: string;
-  companyId: string;
-  phone?: string;
-  employeeId?: string;
-  assignedEstateIds?: string[];
-  assignedDivisionIds?: string[];
-  assignedCompanyIds?: string[];
-  mustChangePassword?: boolean;
-  emailVerified?: boolean;
+  companyIds?: string[];
+  estateIds?: string[];
+  divisionIds?: string[];
+  managerId?: string;
+  password: string;
   isActive?: boolean;
 }
 
-export interface UpdateUserInput extends Partial<Omit<CreateUserInput, 'password' | 'companyId'>> {}
+export interface UpdateUserInput {
+  id: string;
+  username?: string;
+  name?: string;
+  email?: string;
+  phoneNumber?: string;
+  role?: string;
+  companyIds?: string[];
+  estateIds?: string[];
+  divisionIds?: string[];
+  managerId?: string;
+  isActive?: boolean;
+}

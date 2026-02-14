@@ -2,69 +2,108 @@ package resolvers
 
 import (
 	"context"
-	
-	"agrinovagraphql/server/internal/master/services"
+	"fmt"
+
+	"agrinovagraphql/server/internal/graphql/domain/auth"
+	"agrinovagraphql/server/internal/graphql/domain/master"
 	"agrinovagraphql/server/internal/master/models"
-	"agrinovagraphql/server/internal/graphql/generated"
+	"agrinovagraphql/server/internal/master/services"
+	"agrinovagraphql/server/internal/middleware"
 )
 
 // MasterResolver handles master data GraphQL operations
 type MasterResolver struct {
-	masterService services.MasterService
+	MasterService services.MasterService
+	rbacService   *middleware.AuthMiddleware
+}
+
+// GetMasterService returns the master service
+func (r *MasterResolver) GetMasterService() services.MasterService {
+	return r.MasterService
 }
 
 // NewMasterResolver creates a new master resolver
-func NewMasterResolver(masterService services.MasterService) *MasterResolver {
+func NewMasterResolver(masterService services.MasterService, authMiddleware *middleware.AuthMiddleware) *MasterResolver {
 	return &MasterResolver{
-		masterService: masterService,
+		MasterService: masterService,
+		rbacService:   authMiddleware,
 	}
 }
 
 // Company operations
 
-func (r *MasterResolver) CreateCompany(ctx context.Context, input generated.CreateCompanyInput) (*generated.Company, error) {
+func (r *MasterResolver) CreateCompany(ctx context.Context, input master.CreateCompanyInput) (*master.Company, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	req := &models.CreateCompanyRequest{
-		Nama:    input.Nama,
-		Alamat:  stringFromPtr(input.Alamat),
-		Telepon: stringFromPtr(input.Telepon),
+
+	// RBAC Permission Check: Require company:create permission
+	if r.rbacService != nil {
+		if err := r.rbacService.CheckRBACPermission(ctx, "company:create"); err != nil {
+			return nil, &models.MasterDataError{
+				Code:    models.ErrCodePermissionDenied,
+				Message: fmt.Sprintf("access denied: %v", err),
+			}
+		}
 	}
-	
-	company, err := r.masterService.CreateCompany(ctx, req, userID)
+
+	req := &models.CreateCompanyRequest{
+		Name:        input.Name,
+		CompanyCode: input.CompanyCode,
+		Description: stringFromPtr(input.Description),
+		LogoURL:     stringFromPtr(input.LogoURL),
+		Address:     stringFromPtr(input.Address),
+		Phone:       stringFromPtr(input.Phone),
+		Status:      input.Status,
+		IsActive:    input.IsActive,
+	}
+
+	company, err := r.MasterService.CreateCompany(ctx, req, userID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertCompanyToGraphQL(company), nil
 }
 
-func (r *MasterResolver) UpdateCompany(ctx context.Context, input generated.UpdateCompanyInput) (*generated.Company, error) {
+func (r *MasterResolver) UpdateCompany(ctx context.Context, input master.UpdateCompanyInput) (*master.Company, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	req := &models.UpdateCompanyRequest{
-		ID:      input.ID,
-		Nama:    input.Nama,
-		Alamat:  input.Alamat,
-		Telepon: input.Telepon,
+
+	// RBAC Permission Check: Require company:write permission
+	if r.rbacService != nil {
+		if err := r.rbacService.CheckRBACPermission(ctx, "company:write"); err != nil {
+			return nil, &models.MasterDataError{
+				Code:    models.ErrCodePermissionDenied,
+				Message: fmt.Sprintf("access denied: %v", err),
+			}
+		}
 	}
-	
+
+	req := &models.UpdateCompanyRequest{
+		ID:          input.ID,
+		Name:        input.Name,
+		CompanyCode: input.CompanyCode,
+		Description: input.Description,
+		LogoURL:     input.LogoURL,
+		Address:     input.Address,
+		Phone:       input.Phone,
+		IsActive:    input.IsActive,
+	}
+
 	if input.Status != nil {
 		status := models.CompanyStatus(*input.Status)
 		req.Status = &status
 	}
-	
-	company, err := r.masterService.UpdateCompany(ctx, req, userID)
+
+	company, err := r.MasterService.UpdateCompany(ctx, req, userID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertCompanyToGraphQL(company), nil
 }
 
@@ -73,88 +112,147 @@ func (r *MasterResolver) DeleteCompany(ctx context.Context, id string) (bool, er
 	if err != nil {
 		return false, err
 	}
-	
-	if err := r.masterService.DeleteCompany(ctx, id, userID); err != nil {
+
+	// RBAC Permission Check: Require company:delete permission
+	if r.rbacService != nil {
+		if err := r.rbacService.CheckRBACPermission(ctx, "company:delete"); err != nil {
+			return false, &models.MasterDataError{
+				Code:    models.ErrCodePermissionDenied,
+				Message: fmt.Sprintf("access denied: %v", err),
+			}
+		}
+	}
+
+	if err := r.MasterService.DeleteCompany(ctx, id, userID); err != nil {
 		return false, err
 	}
-	
+
 	return true, nil
 }
 
-func (r *MasterResolver) GetCompanies(ctx context.Context) ([]*generated.Company, error) {
+func (r *MasterResolver) GetCompanies(ctx context.Context, search *string, isActive *bool, page *int32, limit *int32) (*master.CompanyPaginationResponse, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	companies, err := r.masterService.GetCompanies(ctx, nil, userID)
+
+	filters := &models.MasterFilters{}
+	if search != nil {
+		filters.Search = search
+	}
+	if isActive != nil {
+		filters.IsActive = isActive
+	}
+
+	// Pagination
+	p := 1
+	if page != nil && *page > 0 {
+		p = int(*page)
+	}
+	l := models.DefaultLimit
+	if limit != nil && *limit > 0 {
+		l = int(*limit)
+	}
+	offset := (p - 1) * l
+	filters.Limit = &l
+	filters.Offset = &offset
+
+	companies, err := r.MasterService.GetCompanies(ctx, filters, userID)
 	if err != nil {
 		return nil, err
 	}
-	
-	result := make([]*generated.Company, len(companies))
-	for i, company := range companies {
-		result[i] = r.convertCompanyToGraphQL(company)
+
+	total, err := r.MasterService.CountCompanies(ctx, filters, userID)
+	if err != nil {
+		return nil, err
 	}
-	
-	return result, nil
+
+	resultData := make([]*master.Company, len(companies))
+	for i, company := range companies {
+		resultData[i] = r.convertCompanyToGraphQL(company)
+	}
+
+	pages := int(total) / l
+	if int(total)%l > 0 {
+		pages++
+	}
+
+	return &master.CompanyPaginationResponse{
+		Data: resultData,
+		Pagination: &master.Pagination{
+			Page:  int32(p),
+			Limit: int32(l),
+			Total: int32(total),
+			Pages: int32(pages),
+		},
+	}, nil
 }
 
-func (r *MasterResolver) GetCompany(ctx context.Context, id string) (*generated.Company, error) {
+func (r *MasterResolver) GetCompany(ctx context.Context, id string) (*master.Company, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	company, err := r.masterService.GetCompanyByID(ctx, id, userID)
+
+	company, err := r.MasterService.GetCompanyByID(ctx, id, userID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertCompanyToGraphQL(company), nil
 }
 
 // Estate operations
 
-func (r *MasterResolver) CreateEstate(ctx context.Context, input generated.CreateEstateInput) (*generated.Estate, error) {
+func (r *MasterResolver) CreateEstate(ctx context.Context, input master.CreateEstateInput) (*master.Estate, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
+
+	if err := r.requirePermission(ctx, "estate:create"); err != nil {
+		return nil, err
+	}
+
 	req := &models.CreateEstateRequest{
-		Nama:      input.Nama,
-		Lokasi:    stringFromPtr(input.Lokasi),
+		Name:      input.Name,
+		Code:      input.Code,
+		Location:  stringFromPtr(input.Location),
 		LuasHa:    input.LuasHa,
 		CompanyID: input.CompanyID,
 	}
-	
-	estate, err := r.masterService.CreateEstate(ctx, req, userID)
+
+	estate, err := r.MasterService.CreateEstate(ctx, req, userID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertEstateToGraphQL(estate), nil
 }
 
-func (r *MasterResolver) UpdateEstate(ctx context.Context, input generated.UpdateEstateInput) (*generated.Estate, error) {
+func (r *MasterResolver) UpdateEstate(ctx context.Context, input master.UpdateEstateInput) (*master.Estate, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	req := &models.UpdateEstateRequest{
-		ID:     input.ID,
-		Nama:   input.Nama,
-		Lokasi: input.Lokasi,
-		LuasHa: input.LuasHa,
+
+	if err := r.requirePermission(ctx, "estate:update"); err != nil {
+		return nil, err
 	}
-	
-	estate, err := r.masterService.UpdateEstate(ctx, req, userID)
+
+	req := &models.UpdateEstateRequest{
+		ID:       input.ID,
+		Name:     input.Name,
+		Code:     input.Code,
+		Location: input.Location,
+		LuasHa:   input.LuasHa,
+	}
+
+	estate, err := r.MasterService.UpdateEstate(ctx, req, userID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertEstateToGraphQL(estate), nil
 }
 
@@ -163,92 +261,112 @@ func (r *MasterResolver) DeleteEstate(ctx context.Context, id string) (bool, err
 	if err != nil {
 		return false, err
 	}
-	
-	if err := r.masterService.DeleteEstate(ctx, id, userID); err != nil {
+
+	if err := r.requirePermission(ctx, "estate:delete"); err != nil {
 		return false, err
 	}
-	
+
+	if err := r.MasterService.DeleteEstate(ctx, id, userID); err != nil {
+		return false, err
+	}
+
 	return true, nil
 }
 
-func (r *MasterResolver) GetEstates(ctx context.Context) ([]*generated.Estate, error) {
+func (r *MasterResolver) GetEstates(ctx context.Context) ([]*master.Estate, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	estates, err := r.masterService.GetEstates(ctx, nil, userID)
+
+	if err := r.requirePermission(ctx, "estate:read"); err != nil {
+		return nil, err
+	}
+
+	estates, err := r.MasterService.GetEstates(ctx, nil, userID)
 	if err != nil {
 		return nil, err
 	}
-	
-	result := make([]*generated.Estate, len(estates))
+
+	result := make([]*master.Estate, len(estates))
 	for i, estate := range estates {
 		result[i] = r.convertEstateToGraphQL(estate)
 	}
-	
+
 	return result, nil
 }
 
-func (r *MasterResolver) GetEstate(ctx context.Context, id string) (*generated.Estate, error) {
+func (r *MasterResolver) GetEstate(ctx context.Context, id string) (*master.Estate, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	estate, err := r.masterService.GetEstateByID(ctx, id, userID)
+
+	if err := r.requirePermission(ctx, "estate:read"); err != nil {
+		return nil, err
+	}
+
+	estate, err := r.MasterService.GetEstateByID(ctx, id, userID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertEstateToGraphQL(estate), nil
 }
 
 // Block operations
 
-func (r *MasterResolver) CreateBlock(ctx context.Context, input generated.CreateBlockInput) (*generated.Block, error) {
+func (r *MasterResolver) CreateBlock(ctx context.Context, input master.CreateBlockInput) (*master.Block, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
+
+	if err := r.requirePermission(ctx, "block:create"); err != nil {
+		return nil, err
+	}
+
 	req := &models.CreateBlockRequest{
-		KodeBlok:     input.KodeBlok,
-		Nama:         input.Nama,
+		BlockCode:    input.BlockCode,
+		Name:         input.Name,
 		LuasHa:       input.LuasHa,
-		JenisTanaman: stringFromPtr(input.JenisTanaman),
-		TahunTanam:   int32PtrToIntPtr(input.TahunTanam),
+		CropType:     stringFromPtr(input.CropType),
+		PlantingYear: int32PtrToIntPtr(input.PlantingYear),
 		DivisionID:   input.DivisionID,
 	}
-	
-	block, err := r.masterService.CreateBlock(ctx, req, userID)
+
+	block, err := r.MasterService.CreateBlock(ctx, req, userID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertBlockToGraphQL(block), nil
 }
 
-func (r *MasterResolver) UpdateBlock(ctx context.Context, input generated.UpdateBlockInput) (*generated.Block, error) {
+func (r *MasterResolver) UpdateBlock(ctx context.Context, input master.UpdateBlockInput) (*master.Block, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
+
+	if err := r.requirePermission(ctx, "block:update"); err != nil {
+		return nil, err
+	}
+
 	req := &models.UpdateBlockRequest{
 		ID:           input.ID,
-		KodeBlok:     input.KodeBlok,
-		Nama:         input.Nama,
+		BlockCode:    input.BlockCode,
+		Name:         input.Name,
 		LuasHa:       input.LuasHa,
-		JenisTanaman: input.JenisTanaman,
-		TahunTanam:   int32PtrToIntPtr(input.TahunTanam),
+		CropType:     input.CropType,
+		PlantingYear: int32PtrToIntPtr(input.PlantingYear),
 	}
-	
-	block, err := r.masterService.UpdateBlock(ctx, req, userID)
+
+	block, err := r.MasterService.UpdateBlock(ctx, req, userID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertBlockToGraphQL(block), nil
 }
 
@@ -257,86 +375,106 @@ func (r *MasterResolver) DeleteBlock(ctx context.Context, id string) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	
-	if err := r.masterService.DeleteBlock(ctx, id, userID); err != nil {
+
+	if err := r.requirePermission(ctx, "block:delete"); err != nil {
 		return false, err
 	}
-	
+
+	if err := r.MasterService.DeleteBlock(ctx, id, userID); err != nil {
+		return false, err
+	}
+
 	return true, nil
 }
 
-func (r *MasterResolver) GetBlocks(ctx context.Context) ([]*generated.Block, error) {
+func (r *MasterResolver) GetBlocks(ctx context.Context) ([]*master.Block, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	blocks, err := r.masterService.GetBlocks(ctx, nil, userID)
+
+	if err := r.requirePermission(ctx, "block:read"); err != nil {
+		return nil, err
+	}
+
+	blocks, err := r.MasterService.GetBlocks(ctx, nil, userID)
 	if err != nil {
 		return nil, err
 	}
-	
-	result := make([]*generated.Block, len(blocks))
+
+	result := make([]*master.Block, len(blocks))
 	for i, block := range blocks {
 		result[i] = r.convertBlockToGraphQL(block)
 	}
-	
+
 	return result, nil
 }
 
-func (r *MasterResolver) GetBlock(ctx context.Context, id string) (*generated.Block, error) {
+func (r *MasterResolver) GetBlock(ctx context.Context, id string) (*master.Block, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	block, err := r.masterService.GetBlockByID(ctx, id, userID)
+
+	if err := r.requirePermission(ctx, "block:read"); err != nil {
+		return nil, err
+	}
+
+	block, err := r.MasterService.GetBlockByID(ctx, id, userID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertBlockToGraphQL(block), nil
 }
 
 // Division operations
 
-func (r *MasterResolver) CreateDivision(ctx context.Context, input generated.CreateDivisionInput) (*generated.Division, error) {
+func (r *MasterResolver) CreateDivision(ctx context.Context, input master.CreateDivisionInput) (*master.Division, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
+
+	if err := r.requirePermission(ctx, "division:create"); err != nil {
+		return nil, err
+	}
+
 	req := &models.CreateDivisionRequest{
-		Nama:     input.Nama,
-		Kode:     input.Kode,
+		Name:     input.Name,
+		Code:     input.Code,
 		EstateID: input.EstateID,
 	}
-	
-	division, err := r.masterService.CreateDivision(ctx, req, userID)
+
+	division, err := r.MasterService.CreateDivision(ctx, req, userID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertDivisionToGraphQL(division), nil
 }
 
-func (r *MasterResolver) UpdateDivision(ctx context.Context, input generated.UpdateDivisionInput) (*generated.Division, error) {
+func (r *MasterResolver) UpdateDivision(ctx context.Context, input master.UpdateDivisionInput) (*master.Division, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
+
+	if err := r.requirePermission(ctx, "division:update"); err != nil {
+		return nil, err
+	}
+
 	req := &models.UpdateDivisionRequest{
 		ID:   input.ID,
-		Nama: input.Nama,
-		Kode: input.Kode,
+		Name: input.Name,
+		Code: input.Code,
 	}
-	
-	division, err := r.masterService.UpdateDivision(ctx, req, userID)
+
+	division, err := r.MasterService.UpdateDivision(ctx, req, userID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertDivisionToGraphQL(division), nil
 }
 
@@ -345,103 +483,115 @@ func (r *MasterResolver) DeleteDivision(ctx context.Context, id string) (bool, e
 	if err != nil {
 		return false, err
 	}
-	
-	if err := r.masterService.DeleteDivision(ctx, id, userID); err != nil {
+
+	if err := r.requirePermission(ctx, "division:delete"); err != nil {
 		return false, err
 	}
-	
+
+	if err := r.MasterService.DeleteDivision(ctx, id, userID); err != nil {
+		return false, err
+	}
+
 	return true, nil
 }
 
-func (r *MasterResolver) GetDivisions(ctx context.Context) ([]*generated.Division, error) {
+func (r *MasterResolver) GetDivisions(ctx context.Context) ([]*master.Division, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	divisions, err := r.masterService.GetDivisions(ctx, nil, userID)
+
+	if err := r.requirePermission(ctx, "division:read"); err != nil {
+		return nil, err
+	}
+
+	divisions, err := r.MasterService.GetDivisions(ctx, nil, userID)
 	if err != nil {
 		return nil, err
 	}
-	
-	result := make([]*generated.Division, len(divisions))
+
+	result := make([]*master.Division, len(divisions))
 	for i, division := range divisions {
 		result[i] = r.convertDivisionToGraphQL(division)
 	}
-	
+
 	return result, nil
 }
 
-func (r *MasterResolver) GetDivision(ctx context.Context, id string) (*generated.Division, error) {
+func (r *MasterResolver) GetDivision(ctx context.Context, id string) (*master.Division, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	division, err := r.masterService.GetDivisionByID(ctx, id, userID)
+
+	if err := r.requirePermission(ctx, "division:read"); err != nil {
+		return nil, err
+	}
+
+	division, err := r.MasterService.GetDivisionByID(ctx, id, userID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertDivisionToGraphQL(division), nil
 }
 
 // Assignment operations
 
-func (r *MasterResolver) AssignUserToEstate(ctx context.Context, userID string, estateID string) (*generated.UserEstateAssignment, error) {
+func (r *MasterResolver) AssignUserToEstate(ctx context.Context, userID string, estateID string) (*models.UserEstateAssignment, error) {
 	assignerID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	req := &models.AssignUserToEstateRequest{
 		UserID:   userID,
 		EstateID: estateID,
 	}
-	
-	assignment, err := r.masterService.AssignUserToEstate(ctx, req, assignerID)
+
+	assignment, err := r.MasterService.AssignUserToEstate(ctx, req, assignerID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertEstateAssignmentToGraphQL(assignment), nil
 }
 
-func (r *MasterResolver) AssignUserToDivision(ctx context.Context, userID string, divisionID string) (*generated.UserDivisionAssignment, error) {
+func (r *MasterResolver) AssignUserToDivision(ctx context.Context, userID string, divisionID string) (*models.UserDivisionAssignment, error) {
 	assignerID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	req := &models.AssignUserToDivisionRequest{
 		UserID:     userID,
 		DivisionID: divisionID,
 	}
-	
-	assignment, err := r.masterService.AssignUserToDivision(ctx, req, assignerID)
+
+	assignment, err := r.MasterService.AssignUserToDivision(ctx, req, assignerID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertDivisionAssignmentToGraphQL(assignment), nil
 }
 
-func (r *MasterResolver) AssignUserToCompany(ctx context.Context, userID string, companyID string) (*generated.UserCompanyAssignment, error) {
+func (r *MasterResolver) AssignUserToCompany(ctx context.Context, userID string, companyID string) (*models.UserCompanyAssignment, error) {
 	assignerID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	req := &models.AssignUserToCompanyRequest{
 		UserID:    userID,
 		CompanyID: companyID,
 	}
-	
-	assignment, err := r.masterService.AssignUserToCompany(ctx, req, assignerID)
+
+	assignment, err := r.MasterService.AssignUserToCompany(ctx, req, assignerID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertCompanyAssignmentToGraphQL(assignment), nil
 }
 
@@ -450,11 +600,11 @@ func (r *MasterResolver) RemoveEstateAssignment(ctx context.Context, id string) 
 	if err != nil {
 		return false, err
 	}
-	
-	if err := r.masterService.RemoveEstateAssignment(ctx, id, userID); err != nil {
+
+	if err := r.MasterService.RemoveEstateAssignment(ctx, id, userID); err != nil {
 		return false, err
 	}
-	
+
 	return true, nil
 }
 
@@ -463,11 +613,11 @@ func (r *MasterResolver) RemoveDivisionAssignment(ctx context.Context, id string
 	if err != nil {
 		return false, err
 	}
-	
-	if err := r.masterService.RemoveDivisionAssignment(ctx, id, userID); err != nil {
+
+	if err := r.MasterService.RemoveDivisionAssignment(ctx, id, userID); err != nil {
 		return false, err
 	}
-	
+
 	return true, nil
 }
 
@@ -476,160 +626,250 @@ func (r *MasterResolver) RemoveCompanyAssignment(ctx context.Context, id string)
 	if err != nil {
 		return false, err
 	}
-	
-	if err := r.masterService.RemoveCompanyAssignment(ctx, id, userID); err != nil {
+
+	if err := r.MasterService.RemoveCompanyAssignment(ctx, id, userID); err != nil {
 		return false, err
 	}
-	
+
 	return true, nil
 }
 
 // Assignment query operations
 
-func (r *MasterResolver) GetMyAssignments(ctx context.Context) (*generated.UserAssignments, error) {
+func (r *MasterResolver) GetMyAssignments(ctx context.Context) (*auth.UserAssignments, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	assignments, err := r.masterService.GetUserAssignments(ctx, userID)
+
+	assignments, err := r.MasterService.GetUserAssignments(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return r.convertUserAssignmentsToGraphQL(assignments), nil
 }
 
-func (r *MasterResolver) GetEstateAssignments(ctx context.Context) ([]*generated.UserEstateAssignment, error) {
+func (r *MasterResolver) GetEstateAssignments(ctx context.Context) ([]*models.UserEstateAssignment, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	assignments, err := r.masterService.GetEstateAssignments(ctx, userID)
+
+	assignments, err := r.MasterService.GetEstateAssignments(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	
-	result := make([]*generated.UserEstateAssignment, len(assignments))
+
+	result := make([]*models.UserEstateAssignment, len(assignments))
 	for i, assignment := range assignments {
 		result[i] = r.convertEstateAssignmentToGraphQL(assignment)
 	}
-	
+
 	return result, nil
 }
 
-func (r *MasterResolver) GetDivisionAssignments(ctx context.Context) ([]*generated.UserDivisionAssignment, error) {
+func (r *MasterResolver) GetDivisionAssignments(ctx context.Context) ([]*models.UserDivisionAssignment, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	assignments, err := r.masterService.GetDivisionAssignments(ctx, userID)
+
+	assignments, err := r.MasterService.GetDivisionAssignments(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	
-	result := make([]*generated.UserDivisionAssignment, len(assignments))
+
+	result := make([]*models.UserDivisionAssignment, len(assignments))
 	for i, assignment := range assignments {
 		result[i] = r.convertDivisionAssignmentToGraphQL(assignment)
 	}
-	
+
 	return result, nil
 }
 
-func (r *MasterResolver) GetCompanyAssignments(ctx context.Context) ([]*generated.UserCompanyAssignment, error) {
+func (r *MasterResolver) GetCompanyAssignments(ctx context.Context) ([]*models.UserCompanyAssignment, error) {
 	userID, err := r.getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
-	assignments, err := r.masterService.GetCompanyAssignments(ctx, userID)
+
+	assignments, err := r.MasterService.GetCompanyAssignments(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	
-	result := make([]*generated.UserCompanyAssignment, len(assignments))
+
+	result := make([]*models.UserCompanyAssignment, len(assignments))
 	for i, assignment := range assignments {
 		result[i] = r.convertCompanyAssignmentToGraphQL(assignment)
 	}
-	
+
 	return result, nil
 }
 
 // Conversion functions
 
-func (r *MasterResolver) convertCompanyToGraphQL(company *models.Company) *generated.Company {
-	return &generated.Company{
-		ID:        company.ID,
-		Nama:      company.Nama,
-		Alamat:    company.Alamat,
-		Telepon:   company.Telepon,
-		Status:    generated.CompanyStatus(company.Status),
-		CreatedAt: company.CreatedAt,
-		UpdatedAt: company.UpdatedAt,
-		// Users and Estates will be handled by GraphQL field resolvers
+func (r *MasterResolver) convertCompanyToGraphQL(company *models.Company) *master.Company {
+	if company == nil {
+		return nil
 	}
+
+	result := &master.Company{
+		ID:          company.ID,
+		Name:        company.Name,
+		CompanyCode: company.CompanyCode,
+		Address:     company.Address,
+		Phone:       company.Phone,
+		Status:      master.CompanyStatus(company.Status),
+		Description: company.Description,
+		LogoURL:     company.LogoURL,
+		IsActive:    company.IsActive,
+		Estates:     []*master.Estate{},
+		CreatedAt:   company.CreatedAt,
+		UpdatedAt:   company.UpdatedAt,
+	}
+
+	for _, estate := range company.Estates {
+		if estate == nil {
+			continue
+		}
+		result.Estates = append(result.Estates, &master.Estate{
+			ID:        estate.ID,
+			Name:      estate.Name,
+			Code:      estate.Code,
+			Location:  estate.Location,
+			LuasHa:    estate.LuasHa,
+			CompanyID: estate.CompanyID,
+			Divisions: []*master.Division{},
+			CreatedAt: estate.CreatedAt,
+			UpdatedAt: estate.UpdatedAt,
+		})
+	}
+
+	return result
 }
 
-func (r *MasterResolver) convertEstateToGraphQL(estate *models.Estate) *generated.Estate {
-	return &generated.Estate{
+func (r *MasterResolver) convertEstateToGraphQL(estate *models.Estate) *master.Estate {
+	if estate == nil {
+		return nil
+	}
+
+	result := &master.Estate{
 		ID:        estate.ID,
-		Nama:      estate.Nama,
-		Lokasi:    estate.Lokasi,
+		Name:      estate.Name,
+		Code:      estate.Code,
+		Location:  estate.Location,
 		LuasHa:    estate.LuasHa,
 		CompanyID: estate.CompanyID,
+		Divisions: []*master.Division{},
 		CreatedAt: estate.CreatedAt,
 		UpdatedAt: estate.UpdatedAt,
-		// Company and Divisions will be handled by GraphQL field resolvers
 	}
+
+	if estate.Company != nil {
+		result.Company = r.convertCompanyToGraphQL(estate.Company)
+	}
+
+	for _, division := range estate.Divisions {
+		if division == nil {
+			continue
+		}
+		result.Divisions = append(result.Divisions, &master.Division{
+			ID:        division.ID,
+			Name:      division.Name,
+			Code:      division.Code,
+			EstateID:  division.EstateID,
+			Blocks:    []*master.Block{},
+			CreatedAt: division.CreatedAt,
+			UpdatedAt: division.UpdatedAt,
+		})
+	}
+
+	return result
 }
 
-func (r *MasterResolver) convertBlockToGraphQL(block *models.Block) *generated.Block {
-	return &generated.Block{
+func (r *MasterResolver) convertBlockToGraphQL(block *models.Block) *master.Block {
+	if block == nil {
+		return nil
+	}
+
+	result := &master.Block{
 		ID:           block.ID,
-		KodeBlok:     block.KodeBlok,
-		Nama:         block.Nama,
+		BlockCode:    block.BlockCode,
+		Name:         block.Name,
 		LuasHa:       block.LuasHa,
-		JenisTanaman: block.JenisTanaman,
-		TahunTanam:   block.TahunTanam,
+		CropType:     block.CropType,
+		PlantingYear: block.PlantingYear,
 		DivisionID:   block.DivisionID,
+		IsActive:     block.IsActive,
 		CreatedAt:    block.CreatedAt,
 		UpdatedAt:    block.UpdatedAt,
-		// Division and HarvestRecords will be handled by GraphQL field resolvers
 	}
+
+	if block.Division != nil {
+		result.Division = r.convertDivisionToGraphQL(block.Division)
+	}
+
+	return result
 }
 
-func (r *MasterResolver) convertDivisionToGraphQL(division *models.Division) *generated.Division {
-	return &generated.Division{
+func (r *MasterResolver) convertDivisionToGraphQL(division *models.Division) *master.Division {
+	if division == nil {
+		return nil
+	}
+
+	result := &master.Division{
 		ID:        division.ID,
-		Nama:      division.Nama,
-		Kode:      division.Kode,
+		Name:      division.Name,
+		Code:      division.Code,
 		EstateID:  division.EstateID,
+		Blocks:    []*master.Block{},
 		CreatedAt: division.CreatedAt,
 		UpdatedAt: division.UpdatedAt,
-		// Estate will be handled by GraphQL field resolvers
 	}
+
+	if division.Estate != nil {
+		result.Estate = r.convertEstateToGraphQL(division.Estate)
+	}
+
+	for _, block := range division.Blocks {
+		if block == nil {
+			continue
+		}
+		result.Blocks = append(result.Blocks, &master.Block{
+			ID:           block.ID,
+			BlockCode:    block.BlockCode,
+			Name:         block.Name,
+			LuasHa:       block.LuasHa,
+			CropType:     block.CropType,
+			PlantingYear: block.PlantingYear,
+			DivisionID:   block.DivisionID,
+			IsActive:     block.IsActive,
+			CreatedAt:    block.CreatedAt,
+			UpdatedAt:    block.UpdatedAt,
+		})
+	}
+
+	return result
 }
 
-func (r *MasterResolver) convertUserToGraphQL(user *generated.User) *generated.User {
-	return &generated.User{
-		ID:        user.ID,
-		Username:  user.Username,
-		Nama:      user.Nama,
-		Email:     user.Email,
-		NoTelpon:  user.NoTelpon,
-		Role:      generated.UserRole(user.Role),
-		CompanyID: user.CompanyID,
-		IsActive:  user.IsActive,
-		CreatedAt: user.CreatedAt,
-		UpdatedAt: user.UpdatedAt,
+func (r *MasterResolver) convertUserToGraphQL(user *auth.User) *auth.User {
+	return &auth.User{
+		ID:          user.ID,
+		Username:    user.Username,
+		Name:        user.Name,
+		Email:       user.Email,
+		PhoneNumber: user.PhoneNumber,
+		Role:        auth.UserRole(user.Role),
+		IsActive:    user.IsActive,
+		CreatedAt:   user.CreatedAt,
+		UpdatedAt:   user.UpdatedAt,
 		// Company will be handled by GraphQL field resolvers
 	}
 }
 
-func (r *MasterResolver) convertEstateAssignmentToGraphQL(assignment *models.UserEstateAssignment) *generated.UserEstateAssignment {
-	return &generated.UserEstateAssignment{
+func (r *MasterResolver) convertEstateAssignmentToGraphQL(assignment *models.UserEstateAssignment) *models.UserEstateAssignment {
+	return &models.UserEstateAssignment{
 		ID:         assignment.ID,
 		UserID:     assignment.UserID,
 		EstateID:   assignment.EstateID,
@@ -642,8 +882,8 @@ func (r *MasterResolver) convertEstateAssignmentToGraphQL(assignment *models.Use
 	}
 }
 
-func (r *MasterResolver) convertDivisionAssignmentToGraphQL(assignment *models.UserDivisionAssignment) *generated.UserDivisionAssignment {
-	return &generated.UserDivisionAssignment{
+func (r *MasterResolver) convertDivisionAssignmentToGraphQL(assignment *models.UserDivisionAssignment) *models.UserDivisionAssignment {
+	return &models.UserDivisionAssignment{
 		ID:         assignment.ID,
 		UserID:     assignment.UserID,
 		DivisionID: assignment.DivisionID,
@@ -656,8 +896,8 @@ func (r *MasterResolver) convertDivisionAssignmentToGraphQL(assignment *models.U
 	}
 }
 
-func (r *MasterResolver) convertCompanyAssignmentToGraphQL(assignment *models.UserCompanyAssignment) *generated.UserCompanyAssignment {
-	return &generated.UserCompanyAssignment{
+func (r *MasterResolver) convertCompanyAssignmentToGraphQL(assignment *models.UserCompanyAssignment) *models.UserCompanyAssignment {
+	return &models.UserCompanyAssignment{
 		ID:         assignment.ID,
 		UserID:     assignment.UserID,
 		CompanyID:  assignment.CompanyID,
@@ -670,26 +910,26 @@ func (r *MasterResolver) convertCompanyAssignmentToGraphQL(assignment *models.Us
 	}
 }
 
-func (r *MasterResolver) convertUserAssignmentsToGraphQL(assignments *models.UserAssignmentsResponse) *generated.UserAssignments {
+func (r *MasterResolver) convertUserAssignmentsToGraphQL(assignments *models.UserAssignmentsResponse) *auth.UserAssignments {
 	// Convert estates
-	estates := make([]*generated.Estate, len(assignments.Estates))
+	estates := make([]*master.Estate, len(assignments.Estates))
 	for i, estate := range assignments.Estates {
 		estates[i] = r.convertEstateToGraphQL(&estate)
 	}
-	
+
 	// Convert divisions
-	divisions := make([]*generated.Division, len(assignments.Divisions))
+	divisions := make([]*master.Division, len(assignments.Divisions))
 	for i, division := range assignments.Divisions {
 		divisions[i] = r.convertDivisionToGraphQL(&division)
 	}
-	
+
 	// Convert companies
-	companies := make([]*generated.Company, len(assignments.Companies))
+	companies := make([]*master.Company, len(assignments.Companies))
 	for i, company := range assignments.Companies {
 		companies[i] = r.convertCompanyToGraphQL(&company)
 	}
-	
-	return &generated.UserAssignments{
+
+	return &auth.UserAssignments{
 		Estates:   estates,
 		Divisions: divisions,
 		Companies: companies,
@@ -699,27 +939,26 @@ func (r *MasterResolver) convertUserAssignmentsToGraphQL(assignments *models.Use
 // Helper functions
 
 func (r *MasterResolver) getUserIDFromContext(ctx context.Context) (string, error) {
-	// TODO: Extract user ID from JWT context
-	// This is a placeholder - in a real implementation, you'd extract this from the JWT token
-	// stored in the context by the authentication middleware
-	
-	userID := ctx.Value("user_id")
-	if userID == nil {
+	userID := middleware.GetCurrentUserID(ctx)
+	if userID == "" {
 		return "", &models.MasterDataError{
 			Code:    models.ErrCodePermissionDenied,
 			Message: "authentication required",
 		}
 	}
-	
-	userIDStr, ok := userID.(string)
-	if !ok {
-		return "", &models.MasterDataError{
-			Code:    models.ErrCodePermissionDenied,
-			Message: "invalid user context",
+	return userID, nil
+}
+
+func (r *MasterResolver) requirePermission(ctx context.Context, permission string) error {
+	if r.rbacService != nil {
+		if err := r.rbacService.CheckRBACPermission(ctx, permission); err != nil {
+			return &models.MasterDataError{
+				Code:    models.ErrCodePermissionDenied,
+				Message: fmt.Sprintf("access denied: %v", err),
+			}
 		}
 	}
-	
-	return userIDStr, nil
+	return nil
 }
 
 func stringFromPtr(s *string) string {

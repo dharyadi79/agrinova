@@ -4,7 +4,7 @@ import * as React from 'react';
 import { Company, Estate, Divisi } from '@/types/auth';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Building, MapPin, Grid3x3, Loader2, AlertCircle } from 'lucide-react';
+import { Building, MapPin, Grid3x3, Loader2, CircleAlert } from 'lucide-react';
 import { mockCompanyDataService } from '@/lib/data/mock-company-data';
 
 interface HierarchySelectorProps {
@@ -199,7 +199,7 @@ export function HierarchySelector({
           )}
           {errors.company && (
             <p className="text-sm text-red-600 flex items-center">
-              <AlertCircle className="h-4 w-4 mr-1" />
+              <CircleAlert className="h-4 w-4 mr-1" />
               {errors.company}
             </p>
           )}
@@ -248,7 +248,7 @@ export function HierarchySelector({
           )}
           {errors.estate && (
             <p className="text-sm text-red-600 flex items-center">
-              <AlertCircle className="h-4 w-4 mr-1" />
+              <CircleAlert className="h-4 w-4 mr-1" />
               {errors.estate}
             </p>
           )}
@@ -297,7 +297,7 @@ export function HierarchySelector({
           )}
           {errors.division && (
             <p className="text-sm text-red-600 flex items-center">
-              <AlertCircle className="h-4 w-4 mr-1" />
+              <CircleAlert className="h-4 w-4 mr-1" />
               {errors.division}
             </p>
           )}

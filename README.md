@@ -54,7 +54,7 @@ Agrinova is a comprehensive palm oil harvest management system designed for mode
 ```
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
 │   Mobile Apps   │    │  Web Dashboard  │    │  API Server     │
-│   (Flutter)     │◄───┤   (Next.js)     │◄───┤   (NestJS)      │
+│   (Flutter)     │◄───┤   (Next.js)     │◄───┤   (Go GraphQL)      │
 │   Offline-First │    │   Real-time     │    │   WebSocket     │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
          │                        │                       │
@@ -62,7 +62,7 @@ Agrinova is a comprehensive palm oil harvest management system designed for mode
          ▼                        ▼                       ▼
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
 │    SQLite       │    │     Browser     │    │   PostgreSQL    │
-│   Local DB      │    │     Storage     │    │   Redis Cache   │
+│   Local DB      │    │     Storage     │    │   RLS + GORM   │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
 ```
 
@@ -85,32 +85,29 @@ core/
 ## 🛠️ Tech Stack
 
 ### Backend (API Server)
-- **NestJS** - Node.js framework
-- **PostgreSQL** - Primary database
-- **Redis** - Caching and pub/sub
-- **Prisma** - Database ORM
-- **JWT** - Authentication
-- **WebSocket** - Real-time communication
+- **Go** - Gin HTTP server
+- **GraphQL (gqlgen)** - Schema-first GraphQL API
+- **PostgreSQL** - Primary database with GORM
+- **JWT + Cookies** - Authentication
+- **WebSocket** - Real-time subscriptions
 
 ### Frontend (Web Dashboard)
-- **Next.js 14** - React framework
+- **Next.js 16** - React framework (App Router)
 - **TypeScript** - Type safety
 - **Tailwind CSS** - Styling
-- **Shadcn/UI** - Component library
-- **React Query** - Data fetching
+- **Radix UI + shadcn/ui** - Component primitives
+- **Apollo Client** - GraphQL data layer
 - **Zustand** - State management
 
 ### Mobile (Flutter Apps)
 - **Flutter** - Cross-platform framework
 - **Dart** - Programming language
 - **SQLite** - Local database
-- **Bloc/Cubit** - State management
-- **Dio** - HTTP client
-- **Hive** - Local storage
+- **flutter_bloc** - State management
+- **graphql_flutter** - GraphQL client
 
 ### Infrastructure
 - **PostgreSQL** - Primary database
-- **Redis** - Caching and messaging
 - **Firebase** - Push notifications
 
 ## ⚡ Prerequisites
@@ -126,7 +123,13 @@ Before starting, ensure you have the following installed:
    npm --version
    ```
 
-2. **PostgreSQL** (v14.0 or higher)
+2. **Go** (v1.24.0 or higher)
+   ```bash
+   # Check version
+   go version
+   ```
+
+3. **PostgreSQL** (v14.0 or higher)
    ```bash
    # Install PostgreSQL
    # Windows: Download from https://www.postgresql.org/download/windows/
@@ -135,17 +138,6 @@ Before starting, ensure you have the following installed:
    
    # Check version
    psql --version
-   ```
-
-3. **Redis** (v6.0 or higher)
-   ```bash
-   # Install Redis
-   # Windows: Download from https://github.com/microsoftarchive/redis/releases
-   # macOS: brew install redis
-   # Linux: sudo apt-get install redis-server
-   
-   # Check version
-   redis-server --version
    ```
 
 4. **Flutter** (for mobile development)
@@ -169,8 +161,8 @@ Before starting, ensure you have the following installed:
 - **VS Code** with extensions:
   - Flutter/Dart
   - TypeScript
+  - Go
   - PostgreSQL
-  - Prisma
 
 ## 🚀 Quick Start
 
@@ -186,31 +178,34 @@ cd agrinova
 Copy environment files:
 
 ```bash
-# API Server
-cp apps/api/.env.example apps/api/.env
+# Go GraphQL API
+cp apps/golang/.env.example apps/golang/.env
 
 # Web Dashboard
-cp apps/web/.env.example apps/web/.env
+cp apps/web/.env.example apps/web/.env.local
 
-# Root environment
+# Root environment (optional)
 cp .env.example .env
 ```
 
 Edit the environment files with your configuration:
 
 ```bash
-# apps/api/.env
-DATABASE_URL="postgresql://agrinova:password@localhost:5432/agrinova_dev?schema=public"
-REDIS_HOST="localhost"
-REDIS_PORT=6379
-JWT_SECRET="your-super-secret-jwt-key-change-this-in-production"
-JWT_REFRESH_SECRET="your-super-secret-refresh-key-change-this-in-production"
-PORT=3001
-NODE_ENV=development
+# apps/golang/.env
+AGRINOVA_SERVER_PORT=8080
+AGRINOVA_DATABASE_HOST=localhost
+AGRINOVA_DATABASE_PORT=5432
+AGRINOVA_DATABASE_USER=agrinova
+AGRINOVA_DATABASE_PASSWORD=your_password
+AGRINOVA_DATABASE_NAME=agrinova_go
+JWT_ACCESS_SECRET="your-access-secret-32+chars"
+JWT_REFRESH_SECRET="your-refresh-secret-32+chars"
+JWT_OFFLINE_SECRET="your-offline-secret-32+chars"
 
-# apps/web/.env
-NEXT_PUBLIC_API_URL="http://localhost:3001/api/v1"
-NEXT_PUBLIC_WS_URL="ws://localhost:3001"
+# apps/web/.env.local
+NEXT_PUBLIC_GRAPHQL_URL="/api/graphql"
+NEXT_PUBLIC_WS_URL="ws://localhost:3000/api/graphql"
+BACKEND_GRAPHQL_URL="http://localhost:8080/graphql"
 NEXTAUTH_SECRET="your-nextauth-secret-change-this-in-production"
 NEXTAUTH_URL="http://localhost:3000"
 ```
@@ -225,15 +220,6 @@ sudo service postgresql start
 # or
 brew services start postgresql
 
-# Start Redis service
-# Windows: Start Redis service from Services or run redis-server
-# macOS/Linux:
-sudo service redis-server start
-# or
-brew services start redis
-# or simply run:
-redis-server
-
 # Create database
 psql -U postgres -c "CREATE DATABASE agrinova_dev;"
 psql -U postgres -c "CREATE USER agrinova WITH ENCRYPTED PASSWORD 'password';"
@@ -243,32 +229,28 @@ psql -U postgres -c "GRANT ALL PRIVILEGES ON DATABASE agrinova_dev TO agrinova;"
 ### 4. Install Dependencies
 
 ```bash
-# Install root dependencies
+# Install root tooling (optional, for scripts)
 npm install
 
-# Install API dependencies
-cd apps/api && npm install && cd ../..
+# Go dependencies
+cd apps/golang && go mod download && cd ../..
 
-# Install Web dependencies
-cd apps/web && npm install && cd ../..
+# Web dependencies
+cd apps/web && npm install --legacy-peer-deps && cd ../..
 
-# Install core packages
-cd core/dto && npm install && cd ../..
-cd packages/ui && npm install && cd ../..
+# Flutter dependencies
+cd apps/mobile && flutter pub get && cd ../..
 ```
 
 ### 5. Database Setup
 
 ```bash
-# Generate Prisma client
-cd apps/api
-npm run prisma:generate
+# The Go server can auto-migrate in development when DEV_AUTO_MIGRATE=true
+# (see apps/golang/.env)
 
-# Run database migrations
-npm run prisma:migrate
-
-# Seed initial data
-npm run db:seed
+# Seed initial data (optional)
+cd apps/golang
+go run ./cmd/seed/main.go
 
 cd ../..
 ```
@@ -276,48 +258,37 @@ cd ../..
 ### 6. Start Development Servers
 
 ```bash
-# Start all services
-npm run dev
-
-# Or start individually:
-# API Server
+# Start API server
 npm run dev:api
 
-# Web Dashboard
+# Start web dashboard
 npm run dev:web
+
+# Run mobile app (requires a device or emulator)
+npm run dev:mobile
 ```
 
 ### 7. Access Applications
 
 - **Web Dashboard**: http://localhost:3000
-- **API Documentation**: http://localhost:3001/api/v1/docs
+- **GraphQL API**: http://localhost:8080/graphql
 - **PostgreSQL**: Direct connection via psql or GUI tools like pgAdmin
-- **Redis**: Direct connection via redis-cli or GUI tools like Redis Desktop Manager
 
 ## 🔧 Development Setup
 
 ### API Server Development
 
 ```bash
-cd apps/api
-
-# Install dependencies
-npm install
-
-# Generate Prisma client
-npm run prisma:generate
-
-# Run migrations
-npm run prisma:migrate
+cd apps/golang
 
 # Start development server
-npm run start:dev
+go run ./cmd/server/main.go
+
+# Regenerate GraphQL code after schema changes
+go generate ./...
 
 # Run tests
-npm run test
-
-# Generate API documentation
-npm run build
+go test ./...
 ```
 
 ### Web Dashboard Development
@@ -391,11 +362,11 @@ npm run storybook
 ```bash
 # Copy production environment files
 cp .env.example .env.prod
-cp apps/api/.env.example apps/api/.env.prod
+cp apps/golang/.env.example apps/golang/.env.prod
 cp apps/web/.env.example apps/web/.env.prod
 
 # Edit with production values
-# Update database URLs, Redis connection, JWT secrets, etc.
+# Update database URLs and JWT secrets, etc.
 ```
 
 2. **Setup Production Database**
@@ -414,22 +385,13 @@ psql -U postgres -c "GRANT ALL PRIVILEGES ON DATABASE agrinova_prod TO agrinova_
 3. **Build and Deploy API Server**
 
 ```bash
-cd apps/api
+cd apps/golang
 
-# Install production dependencies
-npm ci --only=production
-
-# Generate Prisma client
-npm run prisma:generate
-
-# Run production migrations
-npm run prisma:migrate:prod
-
-# Build application
-npm run build
+# Build API server
+go build -o agrinova-server ./cmd/server
 
 # Start production server
-PORT=3001 NODE_ENV=production npm run start:prod
+GO_ENV=production AGRINOVA_SERVER_PORT=8080 ./agrinova-server
 ```
 
 4. **Build and Deploy Web Dashboard**
@@ -449,30 +411,13 @@ PORT=3000 NODE_ENV=production npm start
 
 5. **Process Management**
 
-Use PM2 for production process management:
-
-```bash
-# Install PM2
-npm install -g pm2
-
-# Start API server
-pm2 start apps/api/dist/main.js --name "agrinova-api"
-
-# Start Web server  
-pm2 start apps/web/server.js --name "agrinova-web"
-
-# Save PM2 configuration
-pm2 save
-pm2 startup
-```
+Use a process manager suitable for each service:
+- API (Go): systemd, supervisor, or your preferred service manager
+- Web (Next.js): PM2 or a container runtime
 
 ### Database Management
 
 ```bash
-# Run migrations in production
-cd apps/api
-npm run prisma:migrate:prod
-
 # Backup database
 pg_dump -U agrinova_prod -h localhost agrinova_prod > backup_$(date +%Y%m%d_%H%M%S).sql
 
@@ -482,43 +427,19 @@ psql -U agrinova_prod -h localhost -d agrinova_prod < backup.sql
 
 ## 📚 API Documentation
 
-### Swagger Documentation
+### GraphQL Endpoint
 
-Access interactive API documentation at:
-- Development: http://localhost:3001/api/v1/docs
-- Production: https://your-domain.com/api/v1/docs
+Access the GraphQL API at:
+- Development: http://localhost:8080/graphql
+- Production: https://api.your-domain.com/graphql
 
-### Key Endpoints
+### Schema
 
-#### Authentication
-```
-GET  /api/v1/auth/me
-```
+The GraphQL schema lives in `apps/golang/internal/graphql/schema/*.graphqls`.
 
-#### Panen (Harvest)
-```
-GET    /api/v1/panen
-POST   /api/v1/panen
-GET    /api/v1/panen/:id
-PUT    /api/v1/panen/:id
-DELETE /api/v1/panen/:id
-POST   /api/v1/panen/:id/approve
-```
+### Playground
 
-#### Gate Check
-```
-GET    /api/v1/gate-check
-POST   /api/v1/gate-check
-GET    /api/v1/gate-check/:id
-PUT    /api/v1/gate-check/:id
-```
-
-#### Sync
-```
-POST   /api/v1/sync/upload
-GET    /api/v1/sync/download
-POST   /api/v1/sync/resolve-conflict
-```
+If `AGRINOVA_GRAPHQL_PLAYGROUND_ENABLED=true`, open the GraphQL endpoint in a browser to explore queries and mutations.
 
 ## 📱 Mobile App
 
@@ -636,7 +557,7 @@ touch src/app/api/your-endpoint/route.ts
 
 ### Database Schema
 
-The system uses PostgreSQL with Prisma ORM. Key tables:
+The system uses PostgreSQL with GORM. Key tables:
 
 - **companies** - Multi-tenant company data
 - **estates** - Plantation estates
@@ -680,16 +601,13 @@ The system uses PostgreSQL with Prisma ORM. Key tables:
 ### API Testing
 
 ```bash
-cd apps/api
+cd apps/golang
 
-# Unit tests
-npm run test
-
-# E2E tests
-npm run test:e2e
+# Unit and integration tests
+go test ./...
 
 # Test coverage
-npm run test:cov
+go test -cover ./...
 ```
 
 ### Web Testing
@@ -737,17 +655,6 @@ brew services list | grep postgresql
 psql -U agrinova -d agrinova_dev -c "SELECT 1;"
 ```
 
-#### Redis Connection
-```bash
-# Check Redis status
-sudo service redis-server status
-# or
-brew services list | grep redis
-
-# Test connection
-redis-cli ping
-```
-
 #### Mobile Build Issues
 ```bash
 # Clean Flutter cache
@@ -761,10 +668,9 @@ flutter upgrade
 
 #### Sync Issues
 ```bash
-# Check API server logs
-pm2 logs agrinova-api | grep sync
-# or if running directly:
-tail -f apps/api/logs/app.log | grep sync
+# Check API server logs (stdout or your process manager)
+# Example (systemd):
+# journalctl -u agrinova-api -f
 
 # Reset sync state
 # In mobile app: Settings > Advanced > Reset Sync
@@ -781,11 +687,8 @@ CREATE INDEX CONCURRENTLY idx_tbs_collection_time ON tbs (collection_time);
 
 #### API Optimization
 ```bash
-# Check Redis memory usage
-redis-cli info memory
-
-# Monitor API performance
-# Access metrics at /api/v1/metrics
+# Monitor API performance via logs and profiling tools
+# If metrics are enabled, expose a /metrics endpoint
 # Use tools like htop, iotop for system monitoring
 ```
 

@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cookie Persistence Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        .test-section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .success { background-color: #d4edda; border-color: #c3e6cb; }
+        .error { background-color: #f8d7da; border-color: #f5c6cb; }
+        button { padding: 10px 20px; margin: 5px; background: #007bff; color: white; border: none; border-radius: 3px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        #log { background: #f8f9fa; padding: 10px; border-radius: 3px; height: 300px; overflow-y: auto; font-family: monospace; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+    <h1>🧪 Cookie Persistence Test</h1>
+
+    <div class="test-section">
+        <h2>🔍 Cookie Analysis</h2>
+        <button onclick="analyzeCookies()">Analyze Current Cookies</button>
+        <div id="cookie-analysis"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>🔐 Login Test</h2>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0;">
+            <input type="email" id="email" placeholder="Email" value="super-admin@agrinova.com" style="padding: 8px; border: 1px solid #ddd; border-radius: 3px;">
+            <input type="password" id="password" placeholder="Password" value="admin123" style="padding: 8px; border: 1px solid #ddd; border-radius: 3px;">
+        </div>
+        <button onclick="testLogin()">Test Login</button>
+        <button onclick="testAuth()">Test Authentication Status</button>
+        <div id="login-result"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>📋 Event Log</h2>
+        <button onclick="clearLog()">Clear Log</button>
+        <div id="log"></div>
+    </div>
+
+    <script>
+        function log(message, type = 'info') {
+            const logEl = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            const prefix = type === 'error' ? '❌' : type === 'success' ? '✅' : 'ℹ️';
+            logEl.textContent += `[${timestamp}] ${prefix} ${message}\n`;
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        function clearLog() {
+            document.getElementById('log').textContent = '';
+        }
+
+        function analyzeCookies() {
+            log('🍪 Analyzing current cookies...');
+
+            const allCookies = document.cookie;
+            const cookies = allCookies.split(';').map(c => c.trim()).filter(c => c.length > 0);
+
+            const analysis = {
+                totalCookies: cookies.length,
+                hasAuthSession: allCookies.includes('auth-session='),
+                hasCSRFToken: allCookies.includes('csrf-token='),
+                hasSessionToken: allCookies.includes('session_token='),
+                hasUserInfo: allCookies.includes('user_info='),
+                cookies: cookies
+            };
+
+            log(`Found ${analysis.totalCookies} cookies:`, analysis.hasAuthSession && analysis.hasCSRFToken ? 'success' : 'error');
+            cookies.forEach(cookie => {
+                const [name, value] = cookie.split('=');
+                const displayValue = value ? value.substring(0, 20) + (value.length > 20 ? '...' : '') : '';
+                log(`  - ${name}: ${displayValue}`);
+            });
+
+            const analysisEl = document.getElementById('cookie-analysis');
+            analysisEl.innerHTML = `
+                <div class="${analysis.hasAuthSession && analysis.hasCSRFToken ? 'success' : 'error'}">
+                    <strong>Cookie Validation Result:</strong><br>
+                    🍪 auth-session: ${analysis.hasAuthSession ? '✅ Found' : '❌ Missing'}<br>
+                    🛡️ csrf-token: ${analysis.hasCSRFToken ? '✅ Found' : '❌ Missing'}<br>
+                    🎯 Authentication Status: ${analysis.hasAuthSession && analysis.hasCSRFToken ? '✅ Valid' : '❌ Invalid'}
+                </div>
+            `;
+
+            return analysis;
+        }
+
+        async function testLogin() {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+
+            if (!email || !password) {
+                log('❌ Email and password are required', 'error');
+                return;
+            }
+
+            log(`🔐 Testing login with: ${email}`);
+
+            const loginMutation = `
+                mutation WebLogin($input: WebLoginInput!) {
+                    webLogin(input: $input) {
+                        success
+                        message
+                        user {
+                            id
+                            email
+                            nama
+                            role
+                        }
+                        sessionInfo {
+                            sessionId
+                            expiresAt
+                        }
+                    }
+                }
+            `;
+
+            try {
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Origin': 'http://localhost:3000'
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        query: loginMutation,
+                        variables: {
+                            input: {
+                                usernameOrEmail: email,
+                                password: password,
+                                rememberMe: false
+                            }
+                        }
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.errors) {
+                    log(`❌ Login failed: ${result.errors[0].message}`, 'error');
+                    document.getElementById('login-result').innerHTML = `
+                        <div class="error">
+                            <strong>❌ Login Failed:</strong><br>
+                            ${result.errors[0].message}
+                        </div>
+                    `;
+                } else {
+                    const { webLogin } = result.data;
+                    if (webLogin.success) {
+                        log(`✅ Login successful for ${webLogin.user.email} (${webLogin.user.role})`, 'success');
+                        log(`🆔 Session ID: ${webLogin.sessionInfo?.sessionId || 'N/A'}`);
+                        log(`⏰ Expires: ${webLogin.sessionInfo?.expiresAt || 'N/A'}`);
+
+                        document.getElementById('login-result').innerHTML = `
+                            <div class="success">
+                                <strong>✅ Login Successful:</strong><br>
+                                📧 Email: ${webLogin.user.email}<br>
+                                👤 Name: ${webLogin.user.nama}<br>
+                                🔑 Role: ${webLogin.user.role}<br>
+                                🆔 Session: ${webLogin.sessionInfo?.sessionId || 'N/A'}
+                            </div>
+                        `;
+
+                        // Analyze cookies after successful login
+                        setTimeout(() => {
+                            log('🍪 Analyzing cookies after login...');
+                            analyzeCookies();
+                        }, 1000);
+                    } else {
+                        log(`❌ Login failed: ${webLogin.message}`, 'error');
+                        document.getElementById('login-result').innerHTML = `
+                            <div class="error">
+                                <strong>❌ Login Failed:</strong><br>
+                                ${webLogin.message}
+                            </div>
+                        `;
+                    }
+                }
+            } catch (error) {
+                log(`❌ Network error: ${error.message}`, 'error');
+                document.getElementById('login-result').innerHTML = `
+                    <div class="error">
+                        <strong>❌ Network Error:</strong><br>
+                        ${error.message}
+                    </div>
+                `;
+            }
+        }
+
+        async function testAuth() {
+            log('🔍 Testing authentication status...');
+
+            const authQuery = `
+                query CurrentUser {
+                    currentUser {
+                        user {
+                            id
+                            email
+                            nama
+                            role
+                        }
+                        sessionInfo {
+                            sessionId
+                            expiresAt
+                        }
+                    }
+                }
+            `;
+
+            try {
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Origin': 'http://localhost:3000'
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        query: authQuery
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.errors) {
+                    log(`❌ Authentication check failed: ${result.errors[0].message}`, 'error');
+                } else {
+                    const { currentUser } = result.data;
+                    if (currentUser?.user) {
+                        log(`✅ User is authenticated: ${currentUser.user.email} (${currentUser.user.role})`, 'success');
+                        log(`🆔 Current Session: ${currentUser.sessionInfo?.sessionId || 'N/A'}`);
+                    } else {
+                        log('❌ User is not authenticated', 'error');
+                    }
+                }
+            } catch (error) {
+                log(`❌ Authentication check error: ${error.message}`, 'error');
+            }
+        }
+
+        // Initialize page
+        window.addEventListener('load', () => {
+            log('🚀 Cookie Persistence Test loaded');
+            analyzeCookies();
+        });
+
+        // Test cookie persistence on page reload
+        window.addEventListener('beforeunload', () => {
+            const analysis = analyzeCookies();
+            if (analysis.hasAuthSession && analysis.hasCSRFToken) {
+                log('💾 Page unloading with valid authentication cookies');
+            } else {
+                log('⚠️ Page unloading without authentication cookies');
+            }
+        });
+    </script>
+</body>
+</html>

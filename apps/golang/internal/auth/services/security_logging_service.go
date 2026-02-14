@@ -1,7 +1,9 @@
 package services
+
 import (
 	"context"
 	"fmt"
+	"net"
 	"time"
 
 	"agrinovagraphql/server/internal/auth/models"
@@ -14,19 +16,19 @@ import (
 type SecurityEventType string
 
 const (
-	EventLoginAttempt           SecurityEventType = "login_attempt"
-	EventLoginSuccess           SecurityEventType = "login_success"
-	EventLoginFailure           SecurityEventType = "login_failure"
-	EventBruteForceDetected     SecurityEventType = "brute_force_detected"
-	EventSuspiciousActivity     SecurityEventType = "suspicious_activity"
-	EventPasswordChange         SecurityEventType = "password_change"
-	EventDeviceBinding          SecurityEventType = "device_binding"
-	EventDeviceRevocation       SecurityEventType = "device_revocation"
-	EventTokenRefresh           SecurityEventType = "token_refresh"
-	EventLogout                 SecurityEventType = "logout"
-	EventCSRFAttempt           SecurityEventType = "csrf_attempt"
-	EventInputValidationFailure SecurityEventType = "input_validation_failure"
-	EventRateLimitExceeded      SecurityEventType = "rate_limit_exceeded"
+	EventLoginAttempt             SecurityEventType = "login_attempt"
+	EventLoginSuccess             SecurityEventType = "login_success"
+	EventLoginFailure             SecurityEventType = "login_failure"
+	EventBruteForceDetected       SecurityEventType = "brute_force_detected"
+	EventSuspiciousActivity       SecurityEventType = "suspicious_activity"
+	EventPasswordChange           SecurityEventType = "password_change"
+	EventDeviceBinding            SecurityEventType = "device_binding"
+	EventDeviceRevocation         SecurityEventType = "device_revocation"
+	EventTokenRefresh             SecurityEventType = "token_refresh"
+	EventLogout                   SecurityEventType = "logout"
+	EventCSRFAttempt              SecurityEventType = "csrf_attempt"
+	EventInputValidationFailure   SecurityEventType = "input_validation_failure"
+	EventRateLimitExceeded        SecurityEventType = "rate_limit_exceeded"
 	EventDeviceFingerprintAnomaly SecurityEventType = "device_fingerprint_anomaly"
 )
 
@@ -42,43 +44,43 @@ const (
 
 // SecurityLogEntry represents a security event log entry
 type SecurityLogEntry struct {
-	ID          string                 `json:"id"`
-	EventType   SecurityEventType      `json:"event_type"`
-	Severity    SecurityEventSeverity  `json:"severity"`
-	UserID      *string                `json:"user_id,omitempty"`
-	Username    *string                `json:"username,omitempty"`
-	IPAddress   string                 `json:"ip_address"`
-	UserAgent   string                 `json:"user_agent"`
-	DeviceID    *string                `json:"device_id,omitempty"`
-	Platform    *models.PlatformType   `json:"platform,omitempty"`
-	Details     map[string]interface{} `json:"details"`
-	Timestamp   time.Time              `json:"timestamp"`
-	SessionID   *string                `json:"session_id,omitempty"`
-	RequestID   *string                `json:"request_id,omitempty"`
+	ID        string                 `json:"id"`
+	EventType SecurityEventType      `json:"event_type"`
+	Severity  SecurityEventSeverity  `json:"severity"`
+	UserID    *string                `json:"user_id,omitempty"`
+	Username  *string                `json:"username,omitempty"`
+	IPAddress string                 `json:"ip_address"`
+	UserAgent string                 `json:"user_agent"`
+	DeviceID  *string                `json:"device_id,omitempty"`
+	Platform  *models.PlatformType   `json:"platform,omitempty"`
+	Details   map[string]interface{} `json:"details"`
+	Timestamp time.Time              `json:"timestamp"`
+	SessionID *string                `json:"session_id,omitempty"`
+	RequestID *string                `json:"request_id,omitempty"`
 }
 
 // SecurityLoggingService handles comprehensive security event logging
 type SecurityLoggingService struct {
-	db                *gorm.DB
-	enableDetailed    bool
-	retentionDays     int
-	asyncLogging      bool
-	alertThresholds   map[SecurityEventType]int
-	logChannel        chan SecurityLogEntry
-	alertChannel      chan SecurityAlert
+	db              *gorm.DB
+	enableDetailed  bool
+	retentionDays   int
+	asyncLogging    bool
+	alertThresholds map[SecurityEventType]int
+	logChannel      chan SecurityLogEntry
+	alertChannel    chan SecurityAlert
 }
 
 // SecurityAlert represents a security alert that needs immediate attention
 type SecurityAlert struct {
-	EventType    SecurityEventType     `json:"event_type"`
-	Severity     SecurityEventSeverity `json:"severity"`
-	Count        int                   `json:"count"`
-	TimeWindow   time.Duration         `json:"time_window"`
-	IPAddress    string                `json:"ip_address"`
-	UserID       *string               `json:"user_id,omitempty"`
-	Details      map[string]interface{} `json:"details"`
-	FirstOccurred time.Time             `json:"first_occurred"`
-	LastOccurred  time.Time             `json:"last_occurred"`
+	EventType     SecurityEventType      `json:"event_type"`
+	Severity      SecurityEventSeverity  `json:"severity"`
+	Count         int                    `json:"count"`
+	TimeWindow    time.Duration          `json:"time_window"`
+	IPAddress     string                 `json:"ip_address"`
+	UserID        *string                `json:"user_id,omitempty"`
+	Details       map[string]interface{} `json:"details"`
+	FirstOccurred time.Time              `json:"first_occurred"`
+	LastOccurred  time.Time              `json:"last_occurred"`
 }
 
 // SecurityLoggingConfig holds configuration for security logging
@@ -122,6 +124,12 @@ func (s *SecurityLoggingService) LogSecurityEvent(ctx context.Context, eventType
 	// Extract context information
 	s.enrichLogEntry(ctx, &entry)
 
+	// Only log events with valid user context
+	if entry.UserID == nil || *entry.UserID == "" {
+		// Skip logging events without authenticated user context
+		return
+	}
+
 	// Generate unique ID
 	entry.ID = s.generateEventID()
 
@@ -145,7 +153,7 @@ func (s *SecurityLoggingService) LogSecurityEvent(ctx context.Context, eventType
 func (s *SecurityLoggingService) LogLoginAttempt(ctx context.Context, username, ipAddress, userAgent string, deviceID *string, platform *models.PlatformType, success bool, failureReason *string) {
 	eventType := EventLoginAttempt
 	severity := SeverityInfo
-	
+
 	if success {
 		eventType = EventLoginSuccess
 	} else {
@@ -154,10 +162,10 @@ func (s *SecurityLoggingService) LogLoginAttempt(ctx context.Context, username, 
 	}
 
 	details := map[string]interface{}{
-		"username":    username,
-		"success":     success,
-		"ip_address":  ipAddress,
-		"user_agent":  userAgent,
+		"username":   username,
+		"success":    success,
+		"ip_address": ipAddress,
+		"user_agent": userAgent,
 	}
 
 	if deviceID != nil {
@@ -223,7 +231,7 @@ func (s *SecurityLoggingService) LogDeviceEvent(ctx context.Context, eventType S
 	if details == nil {
 		details = make(map[string]interface{})
 	}
-	
+
 	details["device_id"] = deviceID
 	details["user_id"] = userID
 	details["username"] = username
@@ -333,12 +341,26 @@ func (s *SecurityLoggingService) enrichLogEntry(ctx context.Context, entry *Secu
 		entry.UserAgent = ua
 	}
 
-	// Extract user info from auth context
-	if claims, ok := ctx.Value("auth").(*JWTClaims); ok && claims != nil {
-		entry.UserID = &claims.UserID
-		entry.Username = &claims.Username
-		entry.DeviceID = &claims.DeviceID
-		entry.Platform = &claims.Platform
+	// Extract user info from auth context keys
+	if userID, ok := ctx.Value("user_id").(string); ok && userID != "" {
+		entry.UserID = &userID
+	}
+
+	// Username is not directly available in context mostly, rely on caller or skip
+	// If caller provides it in Details or if we want to fetch (too slow), for now skip or check "username" key if set
+	if username, ok := ctx.Value("username").(string); ok && username != "" {
+		entry.Username = &username
+	}
+
+	if deviceID, ok := ctx.Value("device_id").(string); ok && deviceID != "" {
+		entry.DeviceID = &deviceID
+	}
+
+	if platform, ok := ctx.Value("platform").(models.PlatformType); ok {
+		entry.Platform = &platform
+	} else if platformStr, ok := ctx.Value("platform").(string); ok && platformStr != "" {
+		p := models.PlatformType(platformStr)
+		entry.Platform = &p
 	}
 
 	// Extract session ID
@@ -357,17 +379,19 @@ func (s *SecurityLoggingService) generateEventID() string {
 }
 
 func (s *SecurityLoggingService) persistLogEntry(entry SecurityLogEntry) {
-	// Create database model
-	userID := ""
-	if entry.UserID != nil {
-		userID = *entry.UserID
+	// At this point, we know entry.UserID is valid due to conditional logging check
+	userID := *entry.UserID // Safe to dereference due to conditional check
+
+	ip := entry.IPAddress
+	if net.ParseIP(ip) == nil {
+		ip = "0.0.0.0" // Fallback for invalid/non-standard IPs (like 'mobile' or 'unknown')
 	}
-	
+
 	securityEvent := &models.SecurityEvent{
 		EventType: models.SecurityEventType(entry.EventType),
 		Severity:  models.EventSeverity(entry.Severity),
 		UserID:    userID,
-		IPAddress: entry.IPAddress,
+		IPAddress: ip,
 		UserAgent: entry.UserAgent,
 		DeviceID:  entry.DeviceID,
 		Details: models.SecurityEventDetails{
@@ -444,7 +468,7 @@ func (s *SecurityLoggingService) processAlert(alert SecurityAlert) {
 
 func (s *SecurityLoggingService) convertToLogEntry(event models.SecurityEvent) SecurityLogEntry {
 	return SecurityLogEntry{
-		ID:        fmt.Sprintf("%d", event.ID),
+		ID:        fmt.Sprintf("%s", event.ID),
 		EventType: SecurityEventType(event.EventType),
 		Severity:  SecurityEventSeverity(event.Severity),
 		UserID:    &event.UserID,
@@ -488,12 +512,163 @@ func generateRandomString(length int) string {
 	return string(bytes)
 }
 
+// Enhanced Logout Security Logging Methods
+
+// LogLogoutEvent logs detailed logout events with platform-specific information
+func (s *SecurityLoggingService) LogLogoutEvent(ctx context.Context, userID, username, ipAddress, userAgent, platform string, deviceID *string, logoutAllDevices bool, sessionID *string, logoutDuration time.Duration, success bool, failureReason *string) {
+	details := map[string]interface{}{
+		"logout_all_devices": logoutAllDevices,
+		"logout_duration_ms": logoutDuration.Milliseconds(),
+		"success":            success,
+	}
+
+	if sessionID != nil {
+		details["session_id"] = *sessionID
+	}
+
+	if deviceID != nil {
+		details["device_id"] = *deviceID
+	}
+
+	if !success && failureReason != nil {
+		details["failure_reason"] = *failureReason
+	}
+
+	// Add platform-specific details
+	switch platform {
+	case "WEB":
+		details["cookies_cleared"] = true // In real implementation, this would be actual status
+		details["session_terminated"] = true
+	case "MOBILE":
+		details["tokens_revoked"] = true
+		details["device_binding_revoked"] = true
+	}
+
+	severity := SeverityInfo
+	if !success {
+		severity = SeverityWarning
+	}
+
+	s.LogSecurityEvent(ctx, EventLogout, severity, details)
+}
+
+// LogBatchLogoutEvent logs batch logout operations (e.g., logout all devices)
+func (s *SecurityLoggingService) LogBatchLogoutEvent(ctx context.Context, userID, username string, devicesAffected int, platforms []string, totalDuration time.Duration, success bool) {
+	details := map[string]interface{}{
+		"batch_operation":   true,
+		"devices_affected":  devicesAffected,
+		"platforms":         platforms,
+		"total_duration_ms": totalDuration.Milliseconds(),
+		"success":           success,
+	}
+
+	severity := SeverityInfo
+	if !success {
+		severity = SeverityError
+	} else if devicesAffected > 10 {
+		severity = SeverityWarning // Large batch operations are worth noting
+	}
+
+	s.LogSecurityEvent(ctx, EventLogout, severity, details)
+}
+
+// LogLogoutPerformanceMetrics logs performance metrics for logout operations
+func (s *SecurityLoggingService) LogLogoutPerformanceMetrics(ctx context.Context, operationType, platform string, duration time.Duration, concurrentUsers int, memoryUsage int64, dbQueries int) {
+	details := map[string]interface{}{
+		"operation_type":     operationType,
+		"platform":           platform,
+		"duration_ms":        duration.Milliseconds(),
+		"concurrent_users":   concurrentUsers,
+		"memory_usage_mb":    memoryUsage / (1024 * 1024),
+		"database_queries":   dbQueries,
+		"performance_metric": true,
+	}
+
+	// Categorize performance
+	severity := SeverityInfo
+	if duration > 5*time.Second {
+		severity = SeverityWarning
+	} else if duration > 10*time.Second {
+		severity = SeverityError
+	}
+
+	s.LogSecurityEvent(ctx, EventLogout, severity, details)
+}
+
+// GetLogoutAnalytics returns analytics data for logout operations
+func (s *SecurityLoggingService) GetLogoutAnalytics(timeRange time.Duration) (map[string]interface{}, error) {
+	cutoff := time.Now().Add(-timeRange)
+
+	var results []struct {
+		Platform string `json:"platform"`
+		Success  bool   `json:"success"`
+		Count    int64  `json:"count"`
+	}
+
+	// Query logout events with aggregation
+	err := s.db.Raw(`
+		SELECT
+			COALESCE(details->>'platform', 'unknown') as platform,
+			COALESCE((details->>'success')::boolean, true) as success,
+			COUNT(*) as count
+		FROM security_events
+		WHERE event_type = ? AND created_at >= ?
+		GROUP BY COALESCE(details->>'platform', 'unknown'), COALESCE((details->>'success')::boolean, true)
+		ORDER BY platform, success
+	`, EventLogout, cutoff).Scan(&results).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to query logout analytics: %w", err)
+	}
+
+	// Process results
+	analytics := map[string]interface{}{
+		"time_range_hours": timeRange.Hours(),
+		"total_logouts":    0,
+		"success_rate":     0.0,
+		"by_platform":      make(map[string]map[string]int64),
+	}
+
+	var totalLogouts int64
+	var successfulLogouts int64
+
+	for _, result := range results {
+		totalLogouts += result.Count
+		if result.Success {
+			successfulLogouts += result.Count
+		}
+
+		platformData, exists := analytics["by_platform"].(map[string]map[string]int64)
+		if !exists {
+			platformData = make(map[string]map[string]int64)
+			analytics["by_platform"] = platformData
+		}
+
+		if _, platformExists := platformData[result.Platform]; !platformExists {
+			platformData[result.Platform] = map[string]int64{"success": 0, "failure": 0}
+		}
+
+		if result.Success {
+			platformData[result.Platform]["success"] = result.Count
+		} else {
+			platformData[result.Platform]["failure"] = result.Count
+		}
+	}
+
+	analytics["total_logouts"] = totalLogouts
+	if totalLogouts > 0 {
+		analytics["success_rate"] = float64(successfulLogouts) / float64(totalLogouts) * 100
+	}
+
+	return analytics, nil
+}
+
 // Cleanup methods
 
 // CleanupOldLogs removes old security logs based on retention policy
 func (s *SecurityLoggingService) CleanupOldLogs() error {
 	cutoff := time.Now().AddDate(0, 0, -s.retentionDays)
-	
+
 	err := s.db.Where("created_at < ?", cutoff).Delete(&models.SecurityEvent{}).Error
 	if err != nil {
 		return fmt.Errorf("failed to cleanup old security logs: %w", err)

@@ -1,14 +1,11 @@
 import { apolloClient } from '@/lib/apollo/client';
-import { 
+import {
   WEB_LOGIN_MUTATION,
-  LOGIN_MUTATION, 
-  LOGOUT_MUTATION, 
+  LOGOUT_MUTATION,
   ME_QUERY,
   type WebLoginInput,
   type WebLoginPayload,
-  type LoginInput,
-  type AuthPayload,
-  type User 
+  type User
 } from '@/lib/apollo/queries/auth';
 
 // Response interface to match the expected structure
@@ -47,16 +44,56 @@ class CookieApiClient {
     try {
       console.log('🔍 [CookieApiClient] GraphQL webLogin attempt:', { username: request.username });
 
+      // Validate input parameters
+      if (!request.username || request.username.trim() === '') {
+        console.error('❌ [CookieApiClient] Missing or empty username/identifier');
+        return {
+          success: false,
+          message: 'Username atau email harus diisi.',
+        };
+      }
+
+      if (!request.password || request.password.trim() === '') {
+        console.error('❌ [CookieApiClient] Missing or empty password');
+        return {
+          success: false,
+          message: 'Password harus diisi.',
+        };
+      }
+
       // Prepare GraphQL webLogin input (simpler than regular login)
+      const identifier = request.username.trim();
       const webLoginInput: WebLoginInput = {
-        identifier: request.username,
+        identifier: identifier,
         password: request.password,
       };
+
+      console.log('🔍 [CookieApiClient] Prepared webLoginInput:', {
+        identifier: webLoginInput.identifier,
+        password: '[REDACTED]', // Don't log passwords
+        identifierType: typeof webLoginInput.identifier,
+        identifierLength: webLoginInput.identifier.length,
+        identifierValue: JSON.stringify(webLoginInput.identifier)
+      });
+
+      const mutationVariables = { input: webLoginInput };
+      console.log('🔍 [CookieApiClient] GraphQL mutation variables:', {
+        input: {
+          identifier: webLoginInput.identifier,
+          password: '[REDACTED]'
+        }
+      });
+      console.log('🔍 [CookieApiClient] Variables stringified:', JSON.stringify({
+        input: {
+          identifier: webLoginInput.identifier,
+          password: '[REDACTED]'
+        }
+      }));
 
       // Execute GraphQL webLogin mutation
       const response = await apolloClient.mutate({
         mutation: WEB_LOGIN_MUTATION,
-        variables: { input: webLoginInput },
+        variables: mutationVariables,
         errorPolicy: 'all',
         fetchPolicy: 'no-cache', // Always fetch fresh data
       });
@@ -64,16 +101,13 @@ class CookieApiClient {
       console.log('🔍 [CookieApiClient] Full GraphQL response structure:', {
         data: response.data,
         errors: response.errors,
-        extensions: response.extensions,
-        loading: response.loading,
-        networkStatus: response.networkStatus,
-        called: response.called
+        extensions: response.extensions
       });
       console.log('🔍 [CookieApiClient] Raw response data:', response.data);
       console.log('🔍 [CookieApiClient] Response data keys:', response.data ? Object.keys(response.data) : 'No data');
       console.log('🔍 [CookieApiClient] Response data type:', typeof response.data);
       console.log('🔍 [CookieApiClient] Response data JSON:', JSON.stringify(response.data, null, 2));
-      
+
       if (response.errors && response.errors.length > 0) {
         console.log('🔍 [CookieApiClient] GraphQL errors found:', response.errors);
         response.errors.forEach((error, index) => {
@@ -85,7 +119,7 @@ class CookieApiClient {
           });
         });
       }
-      
+
       const { data } = response;
       console.log('🔍 [CookieApiClient] Checking data.webLogin existence:', {
         'data exists': !!data,
@@ -109,7 +143,7 @@ class CookieApiClient {
             },
             message: webLoginPayload.message,
             // No expiresAt in webLogin as it uses cookies
-            companies: webLoginPayload.companies || [],
+            companies: webLoginPayload.assignments?.companies || [],
             sessionId: webLoginPayload.sessionId,
           };
 
@@ -188,10 +222,10 @@ class CookieApiClient {
       };
     } catch (error: any) {
       console.warn('⚠️ [CookieApiClient] Logout error, but continuing:', error);
-      
+
       // Even if logout fails, clear local cache
       await apolloClient.clearStore();
-      
+
       return {
         success: true,
         message: 'Logout berhasil.',
@@ -269,9 +303,48 @@ class CookieApiClient {
    * Generic GET request for REST API compatibility
    */
   async get<T>(endpoint: string): Promise<ApiResponse<T>> {
+    if (
+      endpoint.startsWith('/admin/system-statistics') ||
+      endpoint.startsWith('/admin/multi-assignment-analytics')
+    ) {
+      try {
+        const apiEndpoint = `/api${endpoint}`;
+        const targetURL =
+          typeof window === 'undefined'
+            ? `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}${apiEndpoint}`
+            : apiEndpoint;
+
+        const response = await fetch(targetURL, {
+          method: 'GET',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json'
+          }
+        });
+
+        const body = await response.json().catch(() => null);
+        if (!response.ok) {
+          return {
+            success: false,
+            message: body?.message || `GET ${endpoint} failed`
+          };
+        }
+
+        return {
+          success: true,
+          message: 'Data loaded successfully',
+          data: body as T
+        };
+      } catch (error: any) {
+        return {
+          success: false,
+          message: error.message || `GET ${endpoint} failed`
+        };
+      }
+    }
     console.warn('⚠️ [CookieApiClient] GET request to', endpoint, 'using fallback implementation');
     console.warn('⚠️ This should be replaced with GraphQL queries when available');
-    
+
     try {
       // For users endpoints, return mock data
       if (endpoint.includes('/users')) {
@@ -285,7 +358,7 @@ class CookieApiClient {
             } as T,
           };
         }
-        
+
         // Handle users list endpoint
         return {
           success: true,
@@ -344,12 +417,12 @@ class CookieApiClient {
           } as T,
         };
       }
-      
+
       // For gate check endpoints, return mock data
       if (endpoint.includes('/gate-check/')) {
         return this.getMockGateCheckData(endpoint) as ApiResponse<T>;
       }
-      
+
       // For companies endpoint, return mock data
       if (endpoint.includes('/companies')) {
         return {
@@ -358,7 +431,7 @@ class CookieApiClient {
           data: [] as T,
         };
       }
-      
+
       // Default fallback
       return {
         success: false,
@@ -378,7 +451,7 @@ class CookieApiClient {
   async put<T>(endpoint: string, data: any): Promise<ApiResponse<T>> {
     console.warn('⚠️ [CookieApiClient] PUT request to', endpoint, 'using fallback implementation');
     console.warn('⚠️ This method should be replaced with specific GraphQL mutations');
-    
+
     try {
       // For profile updates, keep the existing behavior
       if (endpoint.includes('/auth/profile')) {
@@ -387,7 +460,7 @@ class CookieApiClient {
           message: 'Profile update belum diimplementasikan dalam GraphQL client.',
         };
       }
-      
+
       // For gate check endpoints, return mock success
       if (endpoint.includes('/gate-check/')) {
         return {
@@ -396,7 +469,7 @@ class CookieApiClient {
           data: data as T,
         };
       }
-      
+
       throw new Error(`PUT endpoint ${endpoint} not implemented`);
     } catch (error: any) {
       return {
@@ -412,7 +485,7 @@ class CookieApiClient {
   async post<T>(endpoint: string, data: any): Promise<ApiResponse<T>> {
     console.warn('⚠️ [CookieApiClient] POST request to', endpoint, 'using fallback implementation');
     console.warn('⚠️ This method should be replaced with specific GraphQL mutations');
-    
+
     try {
       // For password reset, keep the existing behavior
       if (endpoint.includes('/auth/forgot-password') || endpoint.includes('/auth/reset-password')) {
@@ -421,7 +494,7 @@ class CookieApiClient {
           message: 'Fitur ini belum diimplementasikan dalam GraphQL client.',
         };
       }
-      
+
       // For gate check endpoints, return mock success
       if (endpoint.includes('/gate-check/')) {
         return {
@@ -430,12 +503,63 @@ class CookieApiClient {
           data: { ...data, id: `mock_${Date.now()}` } as T,
         };
       }
-      
+
       throw new Error(`POST endpoint ${endpoint} not implemented`);
     } catch (error: any) {
       return {
         success: false,
         message: error.message || 'POST request failed.',
+      };
+    }
+  }
+
+  /**
+   * Generic PATCH request for REST API compatibility
+   */
+  async patch<T>(endpoint: string, data: any): Promise<ApiResponse<T>> {
+    console.warn('⚠️ [CookieApiClient] PATCH request to', endpoint, 'using fallback implementation');
+    console.warn('⚠️ This method should be replaced with specific GraphQL mutations');
+
+    try {
+      // For employee updates, return mock success with updated data
+      if (endpoint.includes('/employees/')) {
+        return {
+          success: true,
+          message: 'Employee updated successfully',
+          data: { ...data } as T,
+        };
+      }
+
+      throw new Error(`PATCH endpoint ${endpoint} not implemented`);
+    } catch (error: any) {
+      return {
+        success: false,
+        message: error.message || 'PATCH request failed.',
+      };
+    }
+  }
+
+  /**
+   * Generic DELETE request for REST API compatibility
+   */
+  async delete<T = void>(endpoint: string): Promise<ApiResponse<T>> {
+    console.warn('⚠️ [CookieApiClient] DELETE request to', endpoint, 'using fallback implementation');
+    console.warn('⚠️ This method should be replaced with specific GraphQL mutations');
+
+    try {
+      // For employee deletions, return mock success
+      if (endpoint.includes('/employees/')) {
+        return {
+          success: true,
+          message: 'Employee deleted successfully',
+        };
+      }
+
+      throw new Error(`DELETE endpoint ${endpoint} not implemented`);
+    } catch (error: any) {
+      return {
+        success: false,
+        message: error.message || 'DELETE request failed.',
       };
     }
   }
@@ -451,7 +575,7 @@ class CookieApiClient {
         data: [],
       };
     }
-    
+
     if (endpoint.includes('/stats')) {
       return {
         success: true,
@@ -466,7 +590,7 @@ class CookieApiClient {
         },
       };
     }
-    
+
     if (endpoint.includes('/entries') || endpoint.includes('/exits')) {
       return {
         success: true,
@@ -474,7 +598,7 @@ class CookieApiClient {
         data: [],
       };
     }
-    
+
     if (endpoint.includes('/vehicles/search')) {
       return {
         success: true,
@@ -482,7 +606,7 @@ class CookieApiClient {
         data: [],
       };
     }
-    
+
     if (endpoint.includes('/vehicles/') || endpoint.includes('/history')) {
       return {
         success: true,
@@ -490,7 +614,7 @@ class CookieApiClient {
         data: {},
       };
     }
-    
+
     return {
       success: false,
       message: 'Mock endpoint not implemented',
@@ -532,7 +656,7 @@ class CookieApiClient {
       'MANDOR': ['read:division', 'write:harvest', 'create:harvest'],
       'SATPAM': ['read:gatecheck', 'write:gatecheck', 'create:gatecheck'],
     };
-    
+
     return rolePermissions[role] || [];
   }
 }

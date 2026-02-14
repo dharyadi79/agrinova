@@ -36,8 +36,8 @@ export function MetricsCards({ metrics, isLoading = false }: MetricsCardsProps) 
       value: formatNumber(metrics.totalHarvestToday.count),
       subtitle: formatWeight(metrics.totalHarvestToday.weight),
       change: metrics.totalHarvestToday.percentage,
-      color: 'text-green-600',
-      bgColor: 'bg-green-50',
+      color: 'text-status-success',
+      bgColor: 'bg-status-success-background dark:bg-status-success/10',
     },
     {
       title: 'Panen Minggu Ini',
@@ -45,8 +45,8 @@ export function MetricsCards({ metrics, isLoading = false }: MetricsCardsProps) 
       value: formatNumber(metrics.totalHarvestWeek.count),
       subtitle: formatWeight(metrics.totalHarvestWeek.weight),
       change: metrics.totalHarvestWeek.percentage,
-      color: 'text-blue-600',
-      bgColor: 'bg-blue-50',
+      color: 'text-status-info',
+      bgColor: 'bg-status-info-background dark:bg-status-info/10',
     },
     {
       title: 'Panen Bulan Ini',
@@ -54,8 +54,8 @@ export function MetricsCards({ metrics, isLoading = false }: MetricsCardsProps) 
       value: formatNumber(metrics.totalHarvestMonth.count),
       subtitle: formatWeight(metrics.totalHarvestMonth.weight),
       change: metrics.totalHarvestMonth.percentage,
-      color: 'text-purple-600',
-      bgColor: 'bg-purple-50',
+      color: 'text-primary',
+      bgColor: 'bg-primary/10',
     },
     {
       title: 'Menunggu Approval',
@@ -63,8 +63,8 @@ export function MetricsCards({ metrics, isLoading = false }: MetricsCardsProps) 
       value: formatNumber(metrics.pendingApprovals.count),
       subtitle: 'entri pending',
       change: metrics.pendingApprovals.percentage,
-      color: 'text-yellow-600',
-      bgColor: 'bg-yellow-50',
+      color: 'text-status-warning',
+      bgColor: 'bg-status-warning-background dark:bg-status-warning/10',
     },
     {
       title: 'Mandor Aktif',
@@ -72,8 +72,8 @@ export function MetricsCards({ metrics, isLoading = false }: MetricsCardsProps) 
       value: `${metrics.activeMandor.count}/${metrics.activeMandor.total}`,
       subtitle: 'mandor bertugas',
       change: null,
-      color: 'text-indigo-600',
-      bgColor: 'bg-indigo-50',
+      color: 'text-primary',
+      bgColor: 'bg-primary/10',
     },
     {
       title: 'Kualitas TBS',
@@ -81,8 +81,8 @@ export function MetricsCards({ metrics, isLoading = false }: MetricsCardsProps) 
       value: `${metrics.tbsQuality.excellent + metrics.tbsQuality.good}%`,
       subtitle: 'excellent & good',
       change: null,
-      color: 'text-emerald-600',
-      bgColor: 'bg-emerald-50',
+      color: 'text-status-success',
+      bgColor: 'bg-status-success-background dark:bg-status-success/10',
     },
   ]
 
@@ -112,12 +112,12 @@ export function MetricsCards({ metrics, isLoading = false }: MetricsCardsProps) 
                 {card.change !== null && (
                   <div className="flex items-center space-x-1">
                     {card.change > 0 ? (
-                      <TrendingUp className="w-3 h-3 text-green-500" />
+                      <TrendingUp className="w-3 h-3 text-status-success" />
                     ) : (
-                      <TrendingDown className="w-3 h-3 text-red-500" />
+                      <TrendingDown className="w-3 h-3 text-status-error" />
                     )}
                     <span className={`text-xs font-medium ${
-                      card.change > 0 ? 'text-green-600' : 'text-red-600'
+                      card.change > 0 ? 'text-status-success' : 'text-status-error'
                     }`}>
                       {Math.abs(card.change)}%
                     </span>

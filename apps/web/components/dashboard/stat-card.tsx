@@ -63,20 +63,20 @@ export function StatCard({
 
   const priorityStyles = {
     normal: '',
-    high: 'ring-2 ring-yellow-200 border-yellow-300',
-    critical: 'ring-2 ring-red-200 border-red-300 bg-red-50',
+    high: 'ring-2 ring-status-warning/30 border-status-warning/50',
+    critical: 'ring-2 ring-status-error/30 border-status-error/50 bg-status-error-background',
   };
 
   const getTrendIcon = () => {
     if (!change) return null;
-    
+
     switch (change.type) {
       case 'increase':
-        return <TrendingUp className="h-4 w-4 text-green-600" />;
+        return <TrendingUp className="h-4 w-4 text-status-success" />;
       case 'decrease':
-        return <TrendingDown className="h-4 w-4 text-red-600" />;
+        return <TrendingDown className="h-4 w-4 text-status-error" />;
       case 'stable':
-        return <Minus className="h-4 w-4 text-gray-600" />;
+        return <Minus className="h-4 w-4 text-muted-foreground" />;
       default:
         return null;
     }
@@ -84,14 +84,14 @@ export function StatCard({
 
   const getChangeColor = () => {
     if (!change) return '';
-    
+
     switch (change.type) {
       case 'increase':
-        return 'text-green-600';
+        return 'text-status-success';
       case 'decrease':
-        return 'text-red-600';
+        return 'text-status-error';
       case 'stable':
-        return 'text-gray-600';
+        return 'text-muted-foreground';
       default:
         return '';
     }
@@ -117,8 +117,8 @@ export function StatCard({
           <div
             className={cn(
               'absolute top-0 left-0 w-full h-1',
-              priority === 'high' && 'bg-yellow-400',
-              priority === 'critical' && 'bg-red-500'
+              priority === 'high' && 'bg-status-warning',
+              priority === 'critical' && 'bg-status-error'
             )}
           />
         )}
@@ -171,7 +171,7 @@ export function StatCard({
                           key={index}
                           className={cn(
                             'flex-1 rounded-t-sm',
-                            trend.color || 'bg-green-200'
+                            trend.color || 'bg-primary/30'
                           )}
                           style={{ height: `${height}%` }}
                         />

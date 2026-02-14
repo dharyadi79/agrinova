@@ -1,4 +1,78 @@
-import { gql } from '@apollo/client';
+import { gql } from 'graphql-tag';
+
+export interface GraphQLEstate {
+  id: string;
+  code: string;
+  name: string;
+  description?: string;
+  location?: string;
+  area: number;
+  companyId: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GetEstatesResponse {
+  estates: {
+    data: GraphQLEstate[];
+    pagination: {
+      page: number;
+      limit: number;
+      total: number;
+      pages: number;
+    };
+  };
+}
+
+export interface GetEstatesByCompanyResponse {
+  estatesByCompany: GraphQLEstate[];
+}
+
+export interface GetEstateResponse {
+  estate: GraphQLEstate;
+}
+
+export interface CreateEstateInput {
+  code: string;
+  name: string;
+  description?: string;
+  location?: string;
+  area: number;
+  companyId: string;
+  isActive: boolean;
+}
+
+export interface CreateEstateResponse {
+  createEstate: GraphQLEstate;
+}
+
+export interface UpdateEstateInput {
+  code?: string;
+  name?: string;
+  description?: string;
+  location?: string;
+  area?: number;
+  isActive?: boolean;
+}
+
+export interface UpdateEstateResponse {
+  updateEstate: GraphQLEstate;
+}
+
+export interface DeleteEstateResponse {
+  deleteEstate: boolean;
+}
+
+export interface EstateStats {
+  divisionCount: number;
+  blockCount: number;
+  userCount: number;
+}
+
+export interface GetEstateStatsResponse {
+  estateStats: EstateStats;
+}
 
 // Get all estates with pagination
 export const GET_ESTATES = gql`
@@ -21,6 +95,7 @@ export const GET_ESTATES = gql`
         limit
         total
         pages
+        days
       }
     }
   }

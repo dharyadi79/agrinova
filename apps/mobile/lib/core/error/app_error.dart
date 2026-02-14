@@ -277,7 +277,7 @@ class SyncError extends AppError {
 
   factory SyncError.partialSync(int successCount, int failCount) {
     return SyncError(
-      message: 'Sinkronisasi sebagian berhasil. $successCount berhasil, $failCount gagal.',
+      message: 'Sync sebagian berhasil. $successCount berhasil, $failCount gagal.',
       code: 'SYNC_PARTIAL_SUCCESS',
       details: {'successCount': successCount, 'failCount': failCount},
     );
@@ -285,7 +285,7 @@ class SyncError extends AppError {
 
   factory SyncError.syncInProgress() {
     return const SyncError(
-      message: 'Sinkronisasi sedang berlangsung. Tunggu hingga selesai.',
+      message: 'Sync sedang berlangsung. Tunggu hingga selesai.',
       code: 'SYNC_IN_PROGRESS',
     );
   }

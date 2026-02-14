@@ -4,10 +4,11 @@ import (
 	"context"
 	"time"
 
-	"agrinovagraphql/server/internal/graphql/generated"
-	"agrinovagraphql/server/internal/websocket/models"
-	panenServices "agrinovagraphql/server/internal/panen/services"
+	"agrinovagraphql/server/internal/graphql/domain/asisten"
+	"agrinovagraphql/server/internal/graphql/domain/mandor"
 	panenModels "agrinovagraphql/server/internal/panen/models"
+	panenServices "agrinovagraphql/server/internal/panen/services"
+	"agrinovagraphql/server/internal/websocket/models"
 )
 
 // HarvestEventService wraps the panen service and adds event broadcasting
@@ -25,7 +26,7 @@ func NewHarvestEventService(panenService *panenServices.PanenService, eventBroad
 }
 
 // CreateHarvestRecord creates a harvest record and broadcasts the event
-func (s *HarvestEventService) CreateHarvestRecord(ctx context.Context, input generated.CreateHarvestRecordInput) (*panenModels.HarvestRecord, error) {
+func (s *HarvestEventService) CreateHarvestRecord(ctx context.Context, input mandor.CreateHarvestRecordInput) (*panenModels.HarvestRecord, error) {
 	// Create the harvest record using the original service
 	record, err := s.panenService.CreateHarvestRecord(ctx, input)
 	if err != nil {
@@ -34,7 +35,7 @@ func (s *HarvestEventService) CreateHarvestRecord(ctx context.Context, input gen
 
 	// Convert to GraphQL model for broadcasting
 	graphqlRecord := s.convertToGraphQLHarvestRecord(record)
-	
+
 	// Broadcast the event
 	s.eventBroadcaster.OnHarvestRecordCreated(graphqlRecord)
 
@@ -42,7 +43,7 @@ func (s *HarvestEventService) CreateHarvestRecord(ctx context.Context, input gen
 }
 
 // ApproveHarvestRecord approves a harvest record and broadcasts the event
-func (s *HarvestEventService) ApproveHarvestRecord(ctx context.Context, input generated.ApproveHarvestInput) (*panenModels.HarvestRecord, error) {
+func (s *HarvestEventService) ApproveHarvestRecord(ctx context.Context, input asisten.ApproveHarvestInput) (*panenModels.HarvestRecord, error) {
 	// Approve the harvest record using the original service
 	record, err := s.panenService.ApproveHarvestRecord(ctx, input)
 	if err != nil {
@@ -51,7 +52,7 @@ func (s *HarvestEventService) ApproveHarvestRecord(ctx context.Context, input ge
 
 	// Convert to GraphQL model for broadcasting
 	graphqlRecord := s.convertToGraphQLHarvestRecord(record)
-	
+
 	// Broadcast the event
 	s.eventBroadcaster.OnHarvestRecordApproved(graphqlRecord)
 
@@ -59,7 +60,7 @@ func (s *HarvestEventService) ApproveHarvestRecord(ctx context.Context, input ge
 }
 
 // RejectHarvestRecord rejects a harvest record and broadcasts the event
-func (s *HarvestEventService) RejectHarvestRecord(ctx context.Context, input generated.RejectHarvestInput) (*panenModels.HarvestRecord, error) {
+func (s *HarvestEventService) RejectHarvestRecord(ctx context.Context, input asisten.RejectHarvestInput) (*panenModels.HarvestRecord, error) {
 	// Reject the harvest record using the original service
 	record, err := s.panenService.RejectHarvestRecord(ctx, input)
 	if err != nil {
@@ -68,7 +69,7 @@ func (s *HarvestEventService) RejectHarvestRecord(ctx context.Context, input gen
 
 	// Convert to GraphQL model for broadcasting
 	graphqlRecord := s.convertToGraphQLHarvestRecord(record)
-	
+
 	// Broadcast the event
 	s.eventBroadcaster.OnHarvestRecordRejected(graphqlRecord)
 
@@ -76,7 +77,7 @@ func (s *HarvestEventService) RejectHarvestRecord(ctx context.Context, input gen
 }
 
 // UpdateHarvestRecord updates a harvest record and broadcasts the event
-func (s *HarvestEventService) UpdateHarvestRecord(ctx context.Context, input generated.UpdateHarvestRecordInput) (*panenModels.HarvestRecord, error) {
+func (s *HarvestEventService) UpdateHarvestRecord(ctx context.Context, input mandor.UpdateHarvestRecordInput) (*panenModels.HarvestRecord, error) {
 	// Update the harvest record using the original service
 	record, err := s.panenService.UpdateHarvestRecord(ctx, input)
 	if err != nil {
@@ -85,7 +86,7 @@ func (s *HarvestEventService) UpdateHarvestRecord(ctx context.Context, input gen
 
 	// Convert to GraphQL model for broadcasting
 	graphqlRecord := s.convertToGraphQLHarvestRecord(record)
-	
+
 	// Broadcast a generic update event (could be more specific if needed)
 	s.eventBroadcaster.wsHandler.BroadcastToChannel(models.ChannelHarvest, "harvestRecordUpdated", graphqlRecord)
 
@@ -109,7 +110,7 @@ func (s *HarvestEventService) DeleteHarvestRecord(ctx context.Context, id string
 	if success {
 		// Convert to GraphQL model for broadcasting
 		graphqlRecord := s.convertToGraphQLHarvestRecord(record)
-		
+
 		// Broadcast deletion event
 		s.eventBroadcaster.wsHandler.BroadcastToChannel(models.ChannelHarvest, "harvestRecordDeleted", graphqlRecord)
 	}
@@ -130,22 +131,22 @@ func (s *HarvestEventService) GetHarvestRecord(ctx context.Context, id string) (
 }
 
 // GetHarvestRecordsByStatus delegates to the original service
-func (s *HarvestEventService) GetHarvestRecordsByStatus(ctx context.Context, status generated.HarvestStatus) ([]*panenModels.HarvestRecord, error) {
+func (s *HarvestEventService) GetHarvestRecordsByStatus(ctx context.Context, status mandor.HarvestStatus) ([]*panenModels.HarvestRecord, error) {
 	return s.panenService.GetHarvestRecordsByStatus(ctx, status)
 }
 
 // convertToGraphQLHarvestRecord converts internal model to GraphQL model
-func (s *HarvestEventService) convertToGraphQLHarvestRecord(record *panenModels.HarvestRecord) *generated.HarvestRecord {
+func (s *HarvestEventService) convertToGraphQLHarvestRecord(record *panenModels.HarvestRecord) *mandor.HarvestRecord {
 	// This is a simplified conversion - in practice, you would implement proper mapping
 	// based on your actual model structures
-	
+
 	// Convert timestamps
 	var approvedAt *time.Time
 	if record.ApprovedAt != nil {
 		approvedAt = record.ApprovedAt
 	}
-	
-	return &generated.HarvestRecord{
+
+	return &mandor.HarvestRecord{
 		ID:             record.ID,
 		Tanggal:        record.Tanggal,
 		MandorID:       record.MandorID,
@@ -153,7 +154,7 @@ func (s *HarvestEventService) convertToGraphQLHarvestRecord(record *panenModels.
 		Karyawan:       record.Karyawan,
 		BeratTbs:       record.BeratTbs,
 		JumlahJanjang:  record.JumlahJanjang,
-		Status:         generated.HarvestStatus(record.Status),
+		Status:         mandor.HarvestStatus(record.Status),
 		ApprovedBy:     record.ApprovedBy,
 		ApprovedAt:     approvedAt,
 		RejectedReason: record.RejectedReason,

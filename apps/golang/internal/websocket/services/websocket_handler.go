@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -10,14 +11,15 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 
-	"agrinovagraphql/server/internal/websocket/models"
+	mobileDomain "agrinovagraphql/server/internal/auth/features/mobile/domain"
 	authServices "agrinovagraphql/server/internal/auth/services"
+	"agrinovagraphql/server/internal/websocket/models"
 )
 
 // WebSocketHandler handles WebSocket connections and authentication
 type WebSocketHandler struct {
 	connectionManager *ConnectionManager
-	jwtService        *authServices.JWTService
+	tokenService      mobileDomain.TokenService
 	userService       *authServices.UserService
 	upgrader          websocket.Upgrader
 }
@@ -25,12 +27,12 @@ type WebSocketHandler struct {
 // NewWebSocketHandler creates a new WebSocket handler
 func NewWebSocketHandler(
 	connectionManager *ConnectionManager,
-	jwtService *authServices.JWTService,
+	tokenService mobileDomain.TokenService,
 	userService *authServices.UserService,
 ) *WebSocketHandler {
 	return &WebSocketHandler{
 		connectionManager: connectionManager,
-		jwtService:        jwtService,
+		tokenService:      tokenService,
 		userService:       userService,
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool {
@@ -43,98 +45,23 @@ func NewWebSocketHandler(
 	}
 }
 
-// HandleWebSocket handles WebSocket connection upgrade and management
+// HandleWebSocket handles WebSocket upgrade and connection
 func (h *WebSocketHandler) HandleWebSocket(c *gin.Context) {
-	// Upgrade HTTP connection to WebSocket
 	conn, err := h.upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		log.Printf("Failed to upgrade WebSocket connection: %v", err)
 		return
 	}
 
-	// Initially create an unauthenticated connection
-	client := h.connectionManager.AddClient("", "", "", "", conn)
+	// Create anonymous client initially
+	client := h.connectionManager.AddClient("", "anonymous", "anonymous", "", conn)
 
-	defer func() {
-		conn.Close()
-		h.connectionManager.RemoveClient(client.ID)
-	}()
-
-	// Set up client message handling
+	// Start handling messages
 	go h.handleClientMessages(client)
 	go h.handleClientSending(client)
-
-	// Wait for authentication
-	h.waitForAuthentication(client)
 }
 
-// HandleWebSocketHTTP handles WebSocket connection upgrade for http.HandlerFunc compatibility
-func (h *WebSocketHandler) HandleWebSocketHTTP(w http.ResponseWriter, r *http.Request) {
-	// Upgrade HTTP connection to WebSocket
-	conn, err := h.upgrader.Upgrade(w, r, nil)
-	if err != nil {
-		log.Printf("Failed to upgrade WebSocket connection: %v", err)
-		return
-	}
-
-	// Initially create an unauthenticated connection
-	client := h.connectionManager.AddClient("", "", "", "", conn)
-
-	defer func() {
-		conn.Close()
-		h.connectionManager.RemoveClient(client.ID)
-	}()
-
-	// Set up client message handling
-	go h.handleClientMessages(client)
-	go h.handleClientSending(client)
-
-	// Wait for authentication
-	h.waitForAuthentication(client)
-}
-
-// waitForAuthentication waits for the client to send authentication message
-func (h *WebSocketHandler) waitForAuthentication(client *models.Client) {
-	// Set authentication timeout
-	authTimeout := time.NewTimer(30 * time.Second)
-	defer authTimeout.Stop()
-
-	for {
-		select {
-		case <-authTimeout.C:
-			log.Printf("Client %s authentication timeout", client.ID)
-			h.sendError(client, "Authentication timeout")
-			return
-		default:
-			// Read message with timeout
-			client.Connection.SetReadDeadline(time.Now().Add(30 * time.Second))
-			_, messageBytes, err := client.Connection.ReadMessage()
-			if err != nil {
-				log.Printf("Failed to read message from client %s: %v", client.ID, err)
-				return
-			}
-
-			var message models.WebSocketMessage
-			if err := json.Unmarshal(messageBytes, &message); err != nil {
-				log.Printf("Failed to unmarshal message from client %s: %v", client.ID, err)
-				h.sendError(client, "Invalid message format")
-				continue
-			}
-
-			if message.Type == models.MessageTypeAuth {
-				if h.handleAuthentication(client, &message) {
-					h.sendAuthSuccess(client)
-					return
-				} else {
-					h.sendError(client, "Authentication failed")
-					return
-				}
-			} else {
-				h.sendError(client, "Authentication required")
-			}
-		}
-	}
-}
+// ... methods ...
 
 // handleAuthentication processes authentication message
 func (h *WebSocketHandler) handleAuthentication(client *models.Client, message *models.WebSocketMessage) bool {
@@ -154,7 +81,7 @@ func (h *WebSocketHandler) handleAuthentication(client *models.Client, message *
 	token = strings.TrimPrefix(token, "Bearer ")
 
 	// Validate JWT token
-	claims, err := h.jwtService.ValidateAccessToken(token)
+	claims, err := h.tokenService.ValidateAccessToken(context.Background(), token)
 	if err != nil {
 		log.Printf("Invalid JWT token from client %s: %v", client.ID, err)
 		return false
@@ -171,7 +98,14 @@ func (h *WebSocketHandler) handleAuthentication(client *models.Client, message *
 	client.UserID = user.ID
 	client.Username = user.Username
 	client.Role = string(user.Role)
-	client.CompanyID = user.CompanyID
+	client.Username = user.Username
+	client.Role = string(user.Role)
+
+	// Get company assignment
+	assignments, err := h.userService.GetUserCompanyAssignments(user.ID)
+	if err == nil && len(assignments) > 0 {
+		client.CompanyID = assignments[0].CompanyID
+	}
 	client.SetStatus(models.ConnectionConnected)
 
 	// Add platform information if provided
@@ -182,7 +116,7 @@ func (h *WebSocketHandler) handleAuthentication(client *models.Client, message *
 		client.Metadata["deviceId"] = deviceID
 	}
 
-	log.Printf("Client %s authenticated successfully (User: %s, Role: %s)", 
+	log.Printf("Client %s authenticated successfully (User: %s, Role: %s)",
 		client.ID, client.Username, client.Role)
 
 	return true

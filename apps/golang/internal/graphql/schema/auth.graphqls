@@ -38,8 +38,6 @@ type WebLoginPayload {
   success: Boolean!
   "Authenticated user information (null when authentication fails)"
   user: User
-  "Companies accessible to this user with full details (empty when authentication fails)"
-  companies: [Company!]!
   "User assignments for role-based access control (null when authentication fails or not needed)"
   assignments: UserAssignments
   "Session ID for tracking (null when authentication fails)"
@@ -60,6 +58,10 @@ input MobileLoginInput {
   password: String!
   "Client platform (ANDROID, IOS)"
   platform: PlatformType!
+  "Device ID for binding (optional, auto-generated if not provided)"
+  deviceId: String
+  "Device fingerprint for security validation (optional, auto-generated if not provided)"
+  deviceFingerprint: String
 }
 
 """
@@ -157,23 +159,34 @@ type User {
   "Unique username for authentication"
   username: String!
   "Display name of the user"
-  nama: String!
+  name: String!
   "Optional email address for notifications"
   email: String
   "Optional phone number"
-  noTelpon: String
+  phoneNumber: String
+  "Optional avatar image URL or data URI"
+  avatar: String
   "Role defining user permissions and access level"
   role: UserRole!
-  "Company identifier this user belongs to"
-  companyId: String!
-  "Company entity this user is associated with"
-  company: Company!
+  "Manager/Supervisor of this user"
+  managerId: String
+  "Manager entity"
+  manager: User
   "Whether the user account is active"
   isActive: Boolean!
   "Timestamp when user was created"
   createdAt: Time!
   "Timestamp when user was last updated"
   updatedAt: Time!
+  "Company identifier this user belongs to"
+  companyId: String
+  company: Company
+  "Companies this user is assigned to (multi-company support)"
+  companies: [Company!]
+  "Estates assigned to this user"
+  estates: [Estate!]
+  "Divisions assigned to this user"
+  divisions: [Division!]
 }
 
 """
@@ -230,15 +243,21 @@ input CreateUserInput {
   "Unique username for authentication"
   username: String!
   "Display name of the user"
-  nama: String!
+  name: String!
   "Optional email address for notifications"
   email: String
   "Optional phone number"
-  noTelpon: String
+  phoneNumber: String
   "Role defining user permissions and access level"
   role: UserRole!
-  "Company identifier this user belongs to"
-  companyId: String!
+  "Company identifiers this user belongs to (supports multi-company assignment, optional for SUPER_ADMIN)"
+  companyIds: [String!]
+  "Estate identifiers (optional, for field roles)"
+  estateIds: [String!]
+  "Division identifiers (optional, for field roles)"
+  divisionIds: [String!]
+  "Manager/Supervisor identifier"
+  managerId: String
   "Initial password for the user"
   password: String!
   "Whether the user account should be active immediately"
@@ -254,15 +273,23 @@ input UpdateUserInput {
   "New username (must be unique)"
   username: String
   "New display name"
-  nama: String
+  name: String
   "New email address"
   email: String
   "New phone number"
-  noTelpon: String
+  phoneNumber: String
+  "New avatar image URL or data URI (empty string removes avatar)"
+  avatar: String
   "New role (requires proper authorization)"
   role: UserRole
-  "New company assignment"
-  companyId: String
+  "New company assignments (replaces all existing assignments)"
+  companyIds: [String!]
+  "New estate assignments"
+  estateIds: [String!]
+  "New division assignments"
+  divisionIds: [String!]
+  "New manager/supervisor assignment"
+  managerId: String
   "Whether the user account should be active"
   isActive: Boolean
 }

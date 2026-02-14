@@ -11,7 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
-import { AlertCircle, Eye, EyeOff, Save, X } from 'lucide-react';
+import { CircleAlert, Eye, EyeOff, Save, X } from 'lucide-react';
 
 interface UserFormProps {
   user?: User;
@@ -70,7 +70,7 @@ export function UserForm({ user, onSubmit, onCancel, showMultiEstate = false }: 
     email: user?.email || '',
     username: user?.username || '',
     password: '',
-    role: user?.role || 'mandor',
+    role: user?.role || 'MANDOR',
     company: user?.company || 'PT Agrinova Sentosa',
     estate: user?.estate || 'Estate Sawit Jaya',
     divisi: user?.divisi || 'Divisi A',
@@ -186,7 +186,7 @@ export function UserForm({ user, onSubmit, onCancel, showMultiEstate = false }: 
             />
             {errors.name && (
               <p className="text-sm text-red-600 flex items-center">
-                <AlertCircle className="h-4 w-4 mr-1" />
+                <CircleAlert className="h-4 w-4 mr-1" />
                 {errors.name}
               </p>
             )}
@@ -204,7 +204,7 @@ export function UserForm({ user, onSubmit, onCancel, showMultiEstate = false }: 
             />
             {errors.email && (
               <p className="text-sm text-red-600 flex items-center">
-                <AlertCircle className="h-4 w-4 mr-1" />
+                <CircleAlert className="h-4 w-4 mr-1" />
                 {errors.email}
               </p>
             )}
@@ -221,7 +221,7 @@ export function UserForm({ user, onSubmit, onCancel, showMultiEstate = false }: 
             />
             {errors.username && (
               <p className="text-sm text-red-600 flex items-center">
-                <AlertCircle className="h-4 w-4 mr-1" />
+                <CircleAlert className="h-4 w-4 mr-1" />
                 {errors.username}
               </p>
             )}
@@ -254,7 +254,7 @@ export function UserForm({ user, onSubmit, onCancel, showMultiEstate = false }: 
             </div>
             {errors.password && (
               <p className="text-sm text-red-600 flex items-center">
-                <AlertCircle className="h-4 w-4 mr-1" />
+                <CircleAlert className="h-4 w-4 mr-1" />
                 {errors.password}
               </p>
             )}
@@ -271,7 +271,7 @@ export function UserForm({ user, onSubmit, onCancel, showMultiEstate = false }: 
             />
             {errors.employeeId && (
               <p className="text-sm text-red-600 flex items-center">
-                <AlertCircle className="h-4 w-4 mr-1" />
+                <CircleAlert className="h-4 w-4 mr-1" />
                 {errors.employeeId}
               </p>
             )}

@@ -2,11 +2,12 @@ package repositories
 
 import (
 	"context"
+	"time"
 
 	"gorm.io/gorm"
 
 	"agrinovagraphql/server/internal/gatecheck/models"
-	"agrinovagraphql/server/internal/graphql/generated"
+	"agrinovagraphql/server/internal/graphql/domain/auth"
 )
 
 type GateCheckRepository struct {
@@ -65,7 +66,7 @@ func (r *GateCheckRepository) GetGateCheckRecordsByStatus(ctx context.Context, s
 // UpdateGateCheck updates an existing gate check record
 func (r *GateCheckRepository) UpdateGateCheck(ctx context.Context, id string, updates map[string]interface{}) (*models.GateCheckRecord, error) {
 	var record models.GateCheckRecord
-	
+
 	// Start transaction
 	tx := r.db.WithContext(ctx).Begin()
 	defer func() {
@@ -86,7 +87,7 @@ func (r *GateCheckRepository) UpdateGateCheck(ctx context.Context, id string, up
 		Preload("Block").
 		Where("id = ?", id).
 		First(&record).Error
-	
+
 	if err != nil {
 		tx.Rollback()
 		return nil, err
@@ -100,7 +101,7 @@ func (r *GateCheckRepository) CompleteGateCheck(ctx context.Context, id string) 
 	updates := map[string]interface{}{
 		"status": models.GateCompleted,
 	}
-	
+
 	return r.UpdateGateCheck(ctx, id, updates)
 }
 
@@ -112,12 +113,43 @@ func (r *GateCheckRepository) DeleteGateCheck(ctx context.Context, id string) er
 // ValidateGateCheck validates business rules for gate check
 func (r *GateCheckRepository) ValidateGateCheck(ctx context.Context, record *models.GateCheckRecord) error {
 	// Check if satpam exists and has correct role
-	var satpam generated.User
-	err := r.db.WithContext(ctx).Where("id = ? AND role = ? AND is_active = true", 
-		record.SatpamID, generated.UserRoleSatpam).First(&satpam).Error
+	var satpam auth.User
+	err := r.db.WithContext(ctx).Where("id = ? AND role = ? AND is_active = true",
+		record.SatpamID, auth.UserRoleSatpam).First(&satpam).Error
 	if err != nil {
 		return err
 	}
 
 	return nil
+}
+
+// GetQRTokens retrieves QR tokens based on query filters
+func (r *GateCheckRepository) GetQRTokens(ctx context.Context, query models.QRTokenQuery) ([]*models.QRToken, error) {
+	var tokens []*models.QRToken
+	db := r.db.WithContext(ctx)
+
+	if query.DeviceID != nil {
+		db = db.Where("generated_device = ? OR scanned_device = ?", *query.DeviceID, *query.DeviceID)
+	}
+
+	if query.Status != nil {
+		db = db.Where("status = ?", *query.Status)
+	}
+
+	if query.Intent != nil {
+		db = db.Where("intent = ?", *query.Intent)
+	}
+
+	if !query.IncludeExpired {
+		db = db.Where("expires_at > ?", time.Now())
+	}
+
+	if query.Limit > 0 {
+		db = db.Limit(query.Limit)
+	} else {
+		db = db.Limit(50)
+	}
+
+	err := db.Order("created_at DESC").Find(&tokens).Error
+	return tokens, err
 }

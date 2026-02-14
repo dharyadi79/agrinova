@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Harvest Dashboard Login</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input[type="text"], input[type="password"] {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-right: 10px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        .status {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 5px;
+        }
+        .success {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .info {
+            background-color: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        .test-section {
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #eee;
+        }
+        pre {
+            background-color: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🌾 Agrinova Harvest Dashboard - Login Test</h1>
+        <p>This page helps test login and access to the harvest dashboard.</p>
+
+        <div class="form-group">
+            <label for="identifier">Username:</label>
+            <input type="text" id="identifier" value="mandor" placeholder="Enter username (e.g., mandor, asisten, manager)">
+        </div>
+
+        <div class="form-group">
+            <label for="password">Password:</label>
+            <input type="password" id="password" value="demo123" placeholder="Enter password">
+        </div>
+
+        <button onclick="testLogin()">🔐 Test Login</button>
+        <button onclick="testHarvestData()">🌾 Test Harvest Data</button>
+        <button onclick="goToHarvestDashboard()">📊 Go to Harvest Dashboard</button>
+        <button onclick="checkCurrentSession()">👤 Check Current Session</button>
+
+        <div id="status"></div>
+
+        <div class="test-section">
+            <h3>📝 Test Credentials:</h3>
+            <ul>
+                <li><strong>Mandor</strong>: username = <code>mandor</code>, password = <code>demo123</code></li>
+                <li><strong>Asisten</strong>: username = <code>asisten</code>, password = <code>demo123</code></li>
+                <li><strong>Manager</strong>: username = <code>manager</code>, password = <code>demo123</code></li>
+                <li><strong>Company Admin</strong>: username = <code>companyadmin</code>, password = <code>demo123</code></li>
+                <li><strong>Super Admin</strong>: username = <code>superadmin</code>, password = <code>demo123</code></li>
+            </ul>
+        </div>
+
+        <div class="test-section">
+            <h3>🔍 Debug Information:</h3>
+            <div id="debug-info">
+                <p>Click "Check Current Session" to see authentication status.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function showStatus(message, type = 'info') {
+            const statusDiv = document.getElementById('status');
+            statusDiv.className = `status ${type}`;
+            statusDiv.innerHTML = message;
+        }
+
+        function showDebugInfo(info) {
+            const debugDiv = document.getElementById('debug-info');
+            debugDiv.innerHTML = `<pre>${JSON.stringify(info, null, 2)}</pre>`;
+        }
+
+        async function testLogin() {
+            const identifier = document.getElementById('identifier').value;
+            const password = document.getElementById('password').value;
+
+            if (!identifier || !password) {
+                showStatus('❌ Please enter both username and password', 'error');
+                return;
+            }
+
+            showStatus('🔄 Attempting login...', 'info');
+
+            try {
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    credentials: 'include', // Important for cookies
+                    body: JSON.stringify({
+                        query: `
+                            mutation WebLogin($input: WebLoginInput!) {
+                                webLogin(input: $input) {
+                                    success
+                                    user {
+                                        id
+                                        username
+                                        nama
+                                        role
+                                        email
+                                    }
+                                    message
+                                    sessionId
+                                }
+                            }
+                        `,
+                        variables: {
+                            input: {
+                                identifier: identifier,
+                                password: password
+                            }
+                        }
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.data?.webLogin?.success) {
+                    const user = result.data.webLogin.user;
+                    showStatus(`
+                        ✅ Login successful!<br>
+                        📝 Welcome, <strong>${user.nama}</strong> (${user.role})<br>
+                        🆔 Session ID: ${result.data.webLogin.sessionId || 'N/A'}<br>
+                        🍪 Cookies should now be set for this session.
+                    `, 'success');
+                } else {
+                    showStatus(`
+                        ❌ Login failed: ${result.data?.webLogin?.message || 'Unknown error'}<br>
+                        Please check your credentials and try again.
+                    `, 'error');
+                }
+            } catch (error) {
+                showStatus(`
+                    ❌ Network error: ${error.message}<br>
+                    Please ensure the GraphQL server is running at http://localhost:8080
+                `, 'error');
+            }
+        }
+
+        async function testHarvestData() {
+            showStatus('🔄 Testing harvest data access...', 'info');
+
+            try {
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    credentials: 'include', // Important for cookies
+                    body: JSON.stringify({
+                        query: `
+                            query GetHarvestRecords {
+                                harvestRecords {
+                                    id
+                                    tanggal
+                                    mandor {
+                                        username
+                                        nama
+                                    }
+                                    block {
+                                        kodeBlok
+                                        nama
+                                        division {
+                                            nama
+                                            estate {
+                                                nama
+                                            }
+                                        }
+                                    }
+                                    karyawan
+                                    beratTbs
+                                    jumlahJanjang
+                                    status
+                                }
+                            }
+                        `
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.errors) {
+                    const authError = result.errors.some(err =>
+                        err.message?.includes('authentication required') ||
+                        err.message?.includes('unauthorized')
+                    );
+
+                    if (authError) {
+                        showStatus(`
+                            ❌ Authentication required for harvest data<br>
+                            Please login first using the "Test Login" button.
+                        `, 'error');
+                    } else {
+                        showStatus(`
+                            ❌ GraphQL Error: ${result.errors.map(e => e.message).join(', ')}<br>
+                            Check the server logs for more details.
+                        `, 'error');
+                    }
+                } else if (result.data?.harvestRecords) {
+                    const records = result.data.harvestRecords;
+                    showStatus(`
+                        ✅ Harvest data access successful!<br>
+                        📊 Found <strong>${records.length}</strong> harvest records<br>
+                        🌾 Latest records: ${records.slice(0, 3).map(r => `${r.block.kodeBlok} (${r.beratTbs}kg)`).join(', ')}
+                    `, 'success');
+                } else {
+                    showStatus('❌ No harvest data found', 'error');
+                }
+            } catch (error) {
+                showStatus(`
+                    ❌ Network error: ${error.message}<br>
+                    Please ensure the GraphQL server is running at http://localhost:8080
+                `, 'error');
+            }
+        }
+
+        async function checkCurrentSession() {
+            showStatus('🔄 Checking current session...', 'info');
+
+            try {
+                // Check current cookies
+                const cookies = document.cookie;
+                const sessionInfo = {
+                    cookies: cookies || 'No cookies found',
+                    cookieCount: cookies.split(';').filter(c => c.trim()).length,
+                    hasSessionToken: cookies.includes('session_token='),
+                    hasAuthSession: cookies.includes('auth-session='),
+                    hasUserInfo: cookies.includes('user_info=')
+                };
+
+                // Try to get current user from GraphQL
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        query: `
+                            query GetCurrentUser {
+                                me {
+                                    id
+                                    username
+                                    nama
+                                    role
+                                    email
+                                    companyId
+                                }
+                            }
+                        `
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.data?.me) {
+                    sessionInfo.currentUser = result.data.me;
+                    showStatus(`
+                        ✅ User is authenticated<br>
+                        👤 Current user: <strong>${sessionInfo.currentUser.nama}</strong> (${sessionInfo.currentUser.role})<br>
+                        🍪 Session cookies detected: ${sessionInfo.hasSessionToken || sessionInfo.hasAuthSession ? 'Yes' : 'No'}
+                    `, 'success');
+                } else {
+                    if (result.errors?.some(err => err.message?.includes('authentication required'))) {
+                        showStatus(`
+                            ❌ No active session found<br>
+                            🍪 Session cookies: ${sessionInfo.hasSessionToken || sessionInfo.hasAuthSession ? 'Present but invalid' : 'None'}<br>
+                            Please login to access the harvest dashboard.
+                        `, 'error');
+                    } else {
+                        showStatus('❌ Unable to determine session status', 'error');
+                    }
+                }
+
+                showDebugInfo(sessionInfo);
+            } catch (error) {
+                showStatus(`
+                    ❌ Error checking session: ${error.message}
+                `, 'error');
+            }
+        }
+
+        function goToHarvestDashboard() {
+            // Open harvest dashboard in new tab
+            window.open('http://localhost:3000/dashboard/harvest', '_blank');
+            showStatus('📊 Opening harvest dashboard in new tab...', 'info');
+        }
+
+        // Auto-check session on page load
+        window.addEventListener('load', () => {
+            setTimeout(checkCurrentSession, 1000);
+        });
+    </script>
+</body>
+</html>

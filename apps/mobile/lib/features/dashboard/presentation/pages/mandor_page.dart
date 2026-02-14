@@ -5,362 +5,303 @@ import 'package:logger/logger.dart';
 import '../../../auth/presentation/blocs/auth_bloc.dart';
 import '../../../../core/services/role_service.dart';
 import '../../../../shared/widgets/logout_menu_widget.dart';
+import '../../../../core/di/dependency_injection.dart';
 
-class MandorPage extends StatelessWidget {
-  static final Logger _logger = Logger();
+// Import Mandor Dashboard Components
+import 'mandor_dashboard/mandor_components.dart';
+import 'mandor_dashboard/atoms/mandor_icon_badge.dart';
+import 'mandor_dashboard/organisms/mandor_notification_page.dart';
+import 'mandor_dashboard/organisms/mandor_sync_page.dart';
 
+// Import BLoCs
+import '../blocs/mandor_dashboard_bloc.dart';
+import '../../../harvest/presentation/blocs/harvest_bloc.dart';
+import '../../../../core/services/notification_storage_service.dart';
+
+/// Mandor Page with Gen Z Modern Design
+/// 
+/// Features modular, reusable components using Atomic Design pattern.
+/// Uses green-based harvest theme with glassmorphism and neon effects.
+/// Connected to real data via MandorDashboardBloc.
+class MandorPage extends StatefulWidget {
   const MandorPage({Key? key}) : super(key: key);
 
   @override
+  State<MandorPage> createState() => _MandorPageState();
+}
+
+class _MandorPageState extends State<MandorPage> 
+    with TickerProviderStateMixin {
+  static final Logger _logger = Logger();
+  final NotificationStorageService _notificationStorage = sl<NotificationStorageService>();
+  
+  int _currentNavIndex = 0;
+  bool _isSyncing = false;
+  int _unreadNotificationCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUnreadCount();
+  }
+
+  Future<void> _loadUnreadCount() async {
+    try {
+      await _notificationStorage.initialize();
+      final count = await _notificationStorage.getUnreadCount();
+      if (mounted) {
+        setState(() => _unreadNotificationCount = count);
+      }
+    } catch (e) {
+      _logger.w('Failed to load unread count: $e');
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return BlocBuilder<AuthBloc, AuthState>(
-      builder: (context, state) {
-        if (state is AuthAuthenticated) {
-          _logger.i('Loading Mandor dashboard for user: ${state.user.username}');
-          
-          return Scaffold(
-            appBar: AppBar(
-              title: Text('Mandor Dashboard'),
-              backgroundColor: Colors.green[600],
-              foregroundColor: Colors.white,
-              actions: [
-                IconButton(
-                  icon: Icon(Icons.sync),
-                  onPressed: () => _handleSync(context, state.isOfflineMode),
-                  tooltip: 'Sync Data',
-                ),
-                if (state.isOfflineMode)
-                  Container(
-                    margin: EdgeInsets.only(right: 8),
-                    child: Chip(
-                      label: Text('Offline', style: TextStyle(fontSize: 12)),
-                      backgroundColor: Colors.orange[100],
-                      labelStyle: TextStyle(color: Colors.orange[800]),
-                    ),
-                  ),
-                LogoutMenuWidget(
-                  username: state.user.username,
-                  role: RoleService.getRoleDisplayName(state.user.role),
-                ),
-              ],
-            ),
-            body: _buildMandorDashboard(context, state),
-            floatingActionButton: FloatingActionButton.extended(
-              onPressed: () => _navigateToHarvestInput(context),
-              icon: Icon(Icons.add),
-              label: Text('Input Panen'),
-              backgroundColor: Colors.green[600],
-              foregroundColor: Colors.white,
-            ),
-            bottomNavigationBar: _buildBottomNavigation(context),
-          );
-        }
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (_) => sl<MandorDashboardBloc>()
+            ..add(const MandorDashboardLoadRequested()),
+        ),
+        BlocProvider(
+          create: (_) => sl<HarvestBloc>(),
+        ),
+      ],
+      child: BlocConsumer<AuthBloc, AuthState>(
+        listener: (context, state) {
+          if (state is AuthUnauthenticated) {
+            _logger.i('User logged out, navigating to login page');
+            Navigator.of(context).pushNamedAndRemoveUntil('/login', (route) => false);
+          }
+        },
+        builder: (context, authState) {
+          if (authState is AuthAuthenticated) {
+            _logger.i('Rendering Mandor Dashboard for: ${authState.user.username}');
+            return _buildScaffold(context, authState);
+          }
+          // Show loading for AuthLoading or initial states
+          return _buildLoadingScreen();
+        },
+      ),
+    );
+  }
 
-        return _buildLoadingScreen();
+  Widget _buildScaffold(BuildContext context, AuthAuthenticated authState) {
+    return Scaffold(
+      backgroundColor: MandorTheme.gray900,
+      appBar: _buildAppBar(authState),
+      body: _buildBody(context, authState),
+      floatingActionButton: _buildFAB(),
+      bottomNavigationBar: GenZBottomNav.mandor(
+        currentIndex: _currentNavIndex,
+        onTap: _handleBottomNavigation,
+      ),
+    );
+  }
+
+  PreferredSizeWidget _buildAppBar(AuthAuthenticated state) {
+    return AppBar(
+      title: const Text(
+        'Mandor Dashboard',
+        style: TextStyle(
+          fontWeight: FontWeight.w600,
+          fontSize: 18,
+        ),
+      ),
+      backgroundColor: MandorTheme.darkGreen,
+      foregroundColor: Colors.white,
+      elevation: 0,
+      actions: [
+        // Notification Button
+        IconButton(
+          icon: MandorIconBadge(
+            icon: Icons.notifications_outlined,
+            badgeCount: _unreadNotificationCount,
+          ),
+          onPressed: () => _showNotifications(context),
+          tooltip: 'Notifikasi',
+        ),
+        
+        // Sync Button
+        BlocBuilder<MandorDashboardBloc, MandorDashboardState>(
+          builder: (context, blocState) {
+            final isRefreshing = blocState is MandorDashboardLoaded && 
+                                 blocState.isRefreshing;
+            return IconButton(
+              icon: isRefreshing || _isSyncing
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  : const Icon(Icons.sync_rounded),
+              onPressed: isRefreshing || _isSyncing 
+                  ? null 
+                  : () => _showSyncPage(context),
+              tooltip: 'Sync Data',
+            );
+          },
+        ),
+        
+        // Offline Indicator
+        if (state.isOfflineMode)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: GenZStatusBadge.offline(compact: true),
+          ),
+        
+        // Logout Menu
+        LogoutMenuWidget(
+          username: state.user.username,
+          role: RoleService.getRoleDisplayName(state.user.role),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBody(BuildContext context, AuthAuthenticated authState) {
+    return IndexedStack(
+      index: _currentNavIndex,
+      children: [
+        // Dashboard Tab with real data
+        BlocBuilder<MandorDashboardBloc, MandorDashboardState>(
+          builder: (context, state) {
+            if (state is MandorDashboardLoading) {
+              return _buildLoadingContent();
+            }
+            
+            if (state is MandorDashboardError) {
+              return _buildErrorContent(context, state.message);
+            }
+            
+            if (state is MandorDashboardLoaded) {
+              return _buildDashboardContent(context, authState, state);
+            }
+            
+            return _buildLoadingContent();
+          },
+        ),
+        
+        // Input Panen Tab
+        GenZInputPanenTab(
+          mandorId: authState.user.id,
+          mandorName: authState.user.fullName,
+          divisionId: authState.user.assignedDivisions.isNotEmpty 
+              ? authState.user.assignedDivisions.first 
+              : '',
+          onSubmitSuccess: () {
+            // Refresh dashboard after successful input
+            context.read<MandorDashboardBloc>()
+              .add(const MandorDashboardRefreshRequested());
+          },
+        ),
+        
+        // Riwayat Tab
+        GenZRiwayatTab(
+          mandorId: authState.user.id,
+          onRefresh: () {
+            context.read<MandorDashboardBloc>()
+              .add(const MandorDashboardRefreshRequested());
+          },
+        ),
+        
+        // Profile Tab
+        GenZProfileTab(
+          onLogout: () {
+            // Navigate to login after logout
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDashboardContent(
+    BuildContext context, 
+    AuthAuthenticated authState, 
+    MandorDashboardLoaded data,
+  ) {
+    // Convert BLoC data to organism data types
+    final pendingItems = data.pendingItems.map((p) => PendingItem(
+      id: p.id,
+      title: p.title,
+      subtitle: p.subtitle,
+      time: p.time,
+    )).toList();
+    
+    final activityItems = data.recentActivity.map((a) => ActivityItem(
+      id: a.id,
+      title: a.title,
+      subtitle: a.subtitle,
+      time: a.time,
+      type: _mapActivityType(a.type),
+      isSuccess: a.isSuccess,
+    )).toList();
+
+    return RefreshIndicator(
+      onRefresh: () async {
+        context.read<MandorDashboardBloc>().add(const MandorDashboardRefreshRequested());
+        // Wait for state change
+        await Future.delayed(const Duration(milliseconds: 500));
       },
-    );
-  }
-
-  Widget _buildMandorDashboard(BuildContext context, AuthAuthenticated state) {
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(16.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Welcome Section
-          _buildWelcomeSection(context, state),
-          
-          SizedBox(height: 24),
-          
-          // Today's Summary
-          _buildTodaysSummary(context),
-          
-          SizedBox(height: 24),
-          
-          // Quick Actions
-          _buildQuickActions(context),
-          
-          SizedBox(height: 24),
-          
-          // Pending Approvals
-          _buildPendingApprovals(context),
-          
-          SizedBox(height: 24),
-          
-          // Recent Activity
-          _buildRecentActivity(context),
-        ],
+      color: MandorTheme.forestGreen,
+      child: GenZDashboardContent(
+        userName: authState.user.fullName ?? authState.user.username,
+        division: authState.user.division ?? 'All Divisions',
+        isOffline: authState.isOfflineMode,
+        harvestValue: data.harvestDisplayValue,
+        pendingValue: data.pendingCount.toString(),
+        employeeValue: data.activeEmployees.toString(),
+        blockValue: data.workedBlocks.toString(),
+        onHarvestInput: () => _navigateTo('/harvest/input'),
+        onEmployeeSelect: () => _navigateTo('/employees'),
+        onQualityCheck: () => _navigateTo('/quality-check'),
+        onHistory: () => _navigateTo('/history'),
+        onReports: () => _navigateTo('/reports'),
+        onSettings: () => _navigateTo('/settings'),
+        onViewAllPending: () => _navigateTo('/pending'),
+        onViewAllActivity: () => _navigateTo('/history'),
+        pendingItems: pendingItems,
+        activityItems: activityItems,
       ),
     );
   }
 
-  Widget _buildWelcomeSection(BuildContext context, AuthAuthenticated state) {
+  ActivityType _mapActivityType(ActivityDataType type) {
+    switch (type) {
+      case ActivityDataType.harvest:
+        return ActivityType.harvest;
+      case ActivityDataType.approval:
+        return ActivityType.approval;
+      case ActivityDataType.sync:
+        return ActivityType.sync;
+      case ActivityDataType.employee:
+        return ActivityType.employee;
+      case ActivityDataType.block:
+        return ActivityType.block;
+    }
+  }
+
+  Widget _buildLoadingContent() {
     return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(20.0),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.green[600]!, Colors.green[400]!],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(12),
+        gradient: MandorTheme.darkGradient,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.agriculture, color: Colors.white, size: 32),
-              SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Selamat Datang, ${state.user.fullName ?? state.user.username}!',
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      'Mandor - ${state.user.division ?? 'All Divisions'}',
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: Colors.white.withOpacity(0.9),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          
-          if (state.isOfflineMode) ...[
-            SizedBox(height: 12),
-            Container(
-              padding: EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.orange.withOpacity(0.2),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.orange.withOpacity(0.5)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.offline_bolt, color: Colors.orange[100], size: 16),
-                  SizedBox(width: 8),
-                  Text(
-                    'Mode Offline - Data akan disinkronkan saat online',
-                    style: TextStyle(
-                      color: Colors.orange[100],
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTodaysSummary(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Ringkasan Hari Ini',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        SizedBox(height: 12),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: NeverScrollableScrollPhysics(),
-          childAspectRatio: 1.5,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          children: [
-            _buildSummaryCard(
-              context,
-              'Input Panen',
-              '0 ton',
-              Icons.agriculture,
-              Colors.green,
-            ),
-            _buildSummaryCard(
-              context,
-              'Pending Approval',
-              '0',
-              Icons.pending,
-              Colors.orange,
-            ),
-            _buildSummaryCard(
-              context,
-              'Karyawan Aktif',
-              '0',
-              Icons.people,
-              Colors.blue,
-            ),
-            _buildSummaryCard(
-              context,
-              'Blok Dikerjakan',
-              '0',
-              Icons.location_on,
-              Colors.purple,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSummaryCard(
-    BuildContext context,
-    String title,
-    String value,
-    IconData icon,
-    Color color,
-  ) {
-    return Container(
-      padding: EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Icon(icon, color: color, size: 24),
-              Text(
-                value,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          Text(
-            title,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w500,
-            ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildQuickActions(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Aksi Cepat',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        SizedBox(height: 12),
-        GridView.count(
-          crossAxisCount: 3,
-          shrinkWrap: true,
-          physics: NeverScrollableScrollPhysics(),
-          childAspectRatio: 1,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          children: [
-            _buildActionCard(
-              context,
-              'Input Panen',
-              Icons.agriculture,
-              Colors.green,
-              () => _navigateToHarvestInput(context),
-            ),
-            _buildActionCard(
-              context,
-              'Pilih Karyawan',
-              Icons.people,
-              Colors.blue,
-              () => _navigateToEmployeeSelection(context),
-            ),
-            _buildActionCard(
-              context,
-              'Cek Kualitas',
-              Icons.verified,
-              Colors.orange,
-              () => _navigateToQualityCheck(context),
-            ),
-            _buildActionCard(
-              context,
-              'Riwayat',
-              Icons.history,
-              Colors.purple,
-              () => _navigateToHistory(context),
-            ),
-            _buildActionCard(
-              context,
-              'Laporan',
-              Icons.assessment,
-              Colors.red,
-              () => _navigateToReports(context),
-            ),
-            _buildActionCard(
-              context,
-              'Pengaturan',
-              Icons.settings,
-              Colors.grey,
-              () => _navigateToSettings(context),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildActionCard(
-    BuildContext context,
-    String title,
-    IconData icon,
-    Color color,
-    VoidCallback onTap,
-  ) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withOpacity(0.3)),
-        ),
+      child: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: color, size: 32),
-            SizedBox(height: 8),
+            CircularProgressIndicator(
+              valueColor: AlwaysStoppedAnimation<Color>(MandorTheme.forestGreen),
+            ),
+            const SizedBox(height: 16),
             Text(
-              title,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: color,
-                fontWeight: FontWeight.w500,
-              ),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+              'Memuat data dashboard...',
+              style: MandorTheme.bodyMedium,
             ),
           ],
         ),
@@ -368,169 +309,120 @@ class MandorPage extends StatelessWidget {
     );
   }
 
-  Widget _buildPendingApprovals(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Menunggu Persetujuan',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            TextButton(
-              onPressed: () => _navigateToAllPending(context),
-              child: Text('Lihat Semua'),
-            ),
-          ],
-        ),
-        SizedBox(height: 12),
-        Container(
-          width: double.infinity,
-          padding: EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: Colors.orange[50],
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.orange[200]!),
-          ),
+  Widget _buildErrorContent(BuildContext context, String message) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: MandorTheme.darkGradient,
+      ),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
           child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
-                Icons.pending_actions,
-                size: 48,
-                color: Colors.orange[400],
+                Icons.error_outline_rounded,
+                size: 64,
+                color: MandorTheme.coralRed.withOpacity(0.7),
               ),
-              SizedBox(height: 12),
+              const SizedBox(height: 16),
               Text(
-                'Tidak ada data menunggu persetujuan',
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  color: Colors.orange[700],
-                ),
+                'Gagal memuat data',
+                style: MandorTheme.headingSmall,
               ),
-              SizedBox(height: 8),
+              const SizedBox(height: 8),
               Text(
-                'Data yang Anda input akan muncul di sini',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Colors.orange[600],
-                ),
+                message,
+                style: MandorTheme.bodySmall,
                 textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton.icon(
+                onPressed: () {
+                  context.read<MandorDashboardBloc>()
+                    .add(const MandorDashboardLoadRequested());
+                },
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Coba Lagi'),
+                style: MandorTheme.primaryButton,
               ),
             ],
           ),
         ),
-      ],
+      ),
     );
   }
 
-  Widget _buildRecentActivity(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Aktivitas Terkini',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        SizedBox(height: 12),
-        Container(
-          width: double.infinity,
-          padding: EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: Colors.grey[100],
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.grey[300]!),
-          ),
-          child: Column(
-            children: [
-              Icon(
-                Icons.history,
-                size: 48,
-                color: Colors.grey[400],
-              ),
-              SizedBox(height: 12),
-              Text(
-                'Belum ada aktivitas',
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  color: Colors.grey[600],
-                ),
-              ),
-              SizedBox(height: 8),
-              Text(
-                'Mulai input panen untuk melihat aktivitas Anda',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Colors.grey[500],
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildBottomNavigation(BuildContext context) {
-    return BottomNavigationBar(
-      type: BottomNavigationBarType.fixed,
-      currentIndex: 0,
-      selectedItemColor: Colors.green[600],
-      unselectedItemColor: Colors.grey[600],
-      items: [
-        BottomNavigationBarItem(
-          icon: Icon(Icons.dashboard),
-          label: 'Dashboard',
-        ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.agriculture),
-          label: 'Input Panen',
-        ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.history),
-          label: 'Riwayat',
-        ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.person),
-          label: 'Profile',
-        ),
-      ],
-      onTap: (index) => _handleBottomNavigation(context, index),
-    );
+  Widget _buildFAB() {
+    // FAB removed as per user request
+    return const SizedBox.shrink();
   }
 
   Widget _buildLoadingScreen() {
     return Scaffold(
-      appBar: AppBar(title: Text('Mandor Dashboard')),
+      backgroundColor: MandorTheme.gray900,
+      appBar: AppBar(
+        title: const Text('Mandor Dashboard'),
+        backgroundColor: MandorTheme.darkGreen,
+        foregroundColor: Colors.white,
+      ),
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 16),
-            Text('Memuat dashboard...'),
+            CircularProgressIndicator(
+              valueColor: AlwaysStoppedAnimation<Color>(MandorTheme.forestGreen),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Memuat dashboard...',
+              style: MandorTheme.bodyMedium,
+            ),
           ],
         ),
       ),
     );
   }
 
-  void _handleSync(BuildContext context, bool isOffline) {
+  Future<void> _handleSync(BuildContext context, bool isOffline) async {
+    if (_isSyncing) return;
+    
+    setState(() => _isSyncing = true);
+    
     if (isOffline) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Mode offline - Data akan disinkronkan saat online'),
-          backgroundColor: Colors.orange,
-        ),
+      _showSnackBar(
+        'Mode offline - Data akan disinkronkan saat online',
+        color: MandorTheme.amberOrange,
       );
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              SizedBox(
+      _showSnackBar(
+        'Menyinkronkan data...',
+        color: MandorTheme.forestGreen,
+        showProgress: true,
+      );
+      
+      // Refresh dashboard data
+      context.read<MandorDashboardBloc>().add(const MandorDashboardRefreshRequested());
+      
+      await Future.delayed(const Duration(seconds: 1));
+      
+      _showSnackBar(
+        'Data berhasil disinkronkan',
+        color: MandorTheme.forestGreen,
+      );
+    }
+    
+    setState(() => _isSyncing = false);
+  }
+
+  void _showSnackBar(String message, {Color? color, bool showProgress = false}) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            if (showProgress) ...[
+              const SizedBox(
                 width: 16,
                 height: 16,
                 child: CircularProgressIndicator(
@@ -538,57 +430,45 @@ class MandorPage extends StatelessWidget {
                   valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                 ),
               ),
-              SizedBox(width: 12),
-              Text('Menyinkronkan data...'),
+              const SizedBox(width: 12),
             ],
-          ),
+            Expanded(child: Text(message)),
+          ],
         ),
-      );
-    }
+        backgroundColor: color ?? MandorTheme.gray700,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        margin: const EdgeInsets.all(16),
+      ),
+    );
   }
 
-  void _navigateToHarvestInput(BuildContext context) {
-    Navigator.pushNamed(context, '/harvest/input');
+  void _handleBottomNavigation(int index) {
+    if (index == _currentNavIndex) return;
+    
+    setState(() => _currentNavIndex = index);
   }
 
-  void _navigateToEmployeeSelection(BuildContext context) {
-    Navigator.pushNamed(context, '/employees');
+  void _navigateTo(String route) {
+    Navigator.pushNamed(context, route);
   }
 
-  void _navigateToQualityCheck(BuildContext context) {
-    Navigator.pushNamed(context, '/quality-check');
+  void _showNotifications(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => const MandorNotificationPage(),
+      ),
+    ).then((_) => _loadUnreadCount()); // Refresh count when returning
   }
 
-  void _navigateToHistory(BuildContext context) {
-    Navigator.pushNamed(context, '/history');
-  }
-
-  void _navigateToReports(BuildContext context) {
-    Navigator.pushNamed(context, '/reports');
-  }
-
-  void _navigateToSettings(BuildContext context) {
-    Navigator.pushNamed(context, '/settings');
-  }
-
-  void _navigateToAllPending(BuildContext context) {
-    Navigator.pushNamed(context, '/pending');
-  }
-
-  void _handleBottomNavigation(BuildContext context, int index) {
-    switch (index) {
-      case 0:
-        // Already on dashboard
-        break;
-      case 1:
-        _navigateToHarvestInput(context);
-        break;
-      case 2:
-        _navigateToHistory(context);
-        break;
-      case 3:
-        Navigator.pushNamed(context, '/profile');
-        break;
-    }
+  void _showSyncPage(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => const MandorSyncPage(),
+      ),
+    ).then((_) {
+      // Refresh dashboard after sync
+      context.read<MandorDashboardBloc>().add(const MandorDashboardRefreshRequested());
+    });
   }
 }

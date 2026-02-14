@@ -30,7 +30,7 @@ func TestDatabaseRelationships(t *testing.T) {
 
 	t.Run("CreateCompanyWithRelationships", func(t *testing.T) {
 		// Create company
-		company := &generated.CompanyWithGORM{
+		company := &generated.Company{
 			Nama:   "Test Company",
 			Alamat: stringPtr("Test Address"),
 			Status: generated.CompanyStatusActive,
@@ -41,7 +41,7 @@ func TestDatabaseRelationships(t *testing.T) {
 		assert.NotEmpty(t, company.ID)
 
 		// Create user with company relationship
-		user := &generated.UserWithGORM{
+		user := &generated.User{
 			Username:  "testuser",
 			Nama:      "Test User",
 			Email:     stringPtr("test@example.com"),
@@ -56,7 +56,7 @@ func TestDatabaseRelationships(t *testing.T) {
 		assert.NotEmpty(t, user.ID)
 
 		// Verify relationship
-		var retrievedUser generated.UserWithGORM
+		var retrievedUser generated.User
 		err = db.WithContext(ctx).Preload("Company").First(&retrievedUser, user.ID).Error
 		require.NoError(t, err)
 		assert.Equal(t, company.ID, retrievedUser.CompanyID)
@@ -66,7 +66,7 @@ func TestDatabaseRelationships(t *testing.T) {
 
 	t.Run("CreateEstateHierarchy", func(t *testing.T) {
 		// Create company first
-		company := &generated.CompanyWithGORM{
+		company := &generated.Company{
 			Nama:   "Estate Company",
 			Status: generated.CompanyStatusActive,
 		}
@@ -74,7 +74,7 @@ func TestDatabaseRelationships(t *testing.T) {
 		require.NoError(t, err)
 
 		// Create estate
-		estate := &generated.EstateWithGORM{
+		estate := &generated.Estate{
 			Nama:      "Test Estate",
 			Lokasi:    stringPtr("Test Location"),
 			LuasHa:    float64Ptr(100.5),
@@ -84,7 +84,7 @@ func TestDatabaseRelationships(t *testing.T) {
 		require.NoError(t, err)
 
 		// Create division
-		division := &generated.DivisionWithGORM{
+		division := &generated.Division{
 			Nama:     "Test Division",
 			Kode:     "DIV001",
 			EstateID: estate.ID,
@@ -93,7 +93,7 @@ func TestDatabaseRelationships(t *testing.T) {
 		require.NoError(t, err)
 
 		// Create block
-		block := &generated.BlockWithGORM{
+		block := &generated.Block{
 			KodeBlok:     "BLK001",
 			Nama:         "Test Block",
 			LuasHa:       float64Ptr(25.0),
@@ -105,7 +105,7 @@ func TestDatabaseRelationships(t *testing.T) {
 		require.NoError(t, err)
 
 		// Verify complete hierarchy
-		var retrievedBlock generated.BlockWithGORM
+		var retrievedBlock generated.Block
 		err = db.WithContext(ctx).
 			Preload("Division").
 			Preload("Division.Estate").
@@ -121,14 +121,14 @@ func TestDatabaseRelationships(t *testing.T) {
 
 	t.Run("CreateUserAssignments", func(t *testing.T) {
 		// Create company, user, and estate
-		company := &generated.CompanyWithGORM{
+		company := &generated.Company{
 			Nama:   "Assignment Company",
 			Status: generated.CompanyStatusActive,
 		}
 		err := db.WithContext(ctx).Create(company).Error
 		require.NoError(t, err)
 
-		user := &generated.UserWithGORM{
+		user := &generated.User{
 			Username:  "manager",
 			Nama:      "Test Manager",
 			Password:  "hashedpassword",
@@ -139,7 +139,7 @@ func TestDatabaseRelationships(t *testing.T) {
 		err = db.WithContext(ctx).Create(user).Error
 		require.NoError(t, err)
 
-		estate := &generated.EstateWithGORM{
+		estate := &generated.Estate{
 			Nama:      "Assigned Estate",
 			CompanyID: company.ID,
 		}
@@ -147,7 +147,7 @@ func TestDatabaseRelationships(t *testing.T) {
 		require.NoError(t, err)
 
 		// Create estate assignment
-		assignment := &generated.UserEstateAssignmentWithGORM{
+		assignment := &generated.UserEstateAssignment{
 			UserID:     user.ID,
 			EstateID:   estate.ID,
 			IsActive:   true,
@@ -158,7 +158,7 @@ func TestDatabaseRelationships(t *testing.T) {
 		require.NoError(t, err)
 
 		// Verify assignment with relationships
-		var retrievedAssignment generated.UserEstateAssignmentWithGORM
+		var retrievedAssignment generated.UserEstateAssignment
 		err = db.WithContext(ctx).
 			Preload("User").
 			Preload("Estate").
@@ -181,7 +181,7 @@ func TestDatabaseRelationships(t *testing.T) {
 		mandor := createTestUser(t, db, ctx, "mandor", "Test Mandor", generated.UserRoleMandor, company.ID)
 
 		// Create harvest record
-		harvest := &generated.HarvestRecordWithGORM{
+		harvest := &generated.HarvestRecord{
 			Tanggal:       time.Now(),
 			MandorID:      mandor.ID,
 			BlockID:       block.ID,
@@ -194,7 +194,7 @@ func TestDatabaseRelationships(t *testing.T) {
 		require.NoError(t, err)
 
 		// Verify harvest with relationships
-		var retrievedHarvest generated.HarvestRecordWithGORM
+		var retrievedHarvest generated.HarvestRecord
 		err = db.WithContext(ctx).
 			Preload("Mandor").
 			Preload("Block").
@@ -228,7 +228,7 @@ func TestDatabaseRelationships(t *testing.T) {
 	})
 
 	t.Run("TestUserBusinessMethods", func(t *testing.T) {
-		user := &generated.UserWithGORM{
+		user := &generated.User{
 			Role: generated.UserRoleAsisten,
 		}
 
@@ -236,7 +236,7 @@ func TestDatabaseRelationships(t *testing.T) {
 		assert.False(t, user.IsManager())
 		assert.True(t, user.CanApproveHarvest())
 
-		managerUser := &generated.UserWithGORM{
+		managerUser := &generated.User{
 			Role: generated.UserRoleManager,
 		}
 
@@ -244,7 +244,7 @@ func TestDatabaseRelationships(t *testing.T) {
 		assert.False(t, managerUser.IsAsisten())
 		assert.True(t, managerUser.CanApproveHarvest())
 
-		mandorUser := &generated.UserWithGORM{
+		mandorUser := &generated.User{
 			Role: generated.UserRoleMandor,
 		}
 
@@ -252,7 +252,7 @@ func TestDatabaseRelationships(t *testing.T) {
 	})
 
 	t.Run("TestHarvestBusinessMethods", func(t *testing.T) {
-		harvest := &generated.HarvestRecordWithGORM{
+		harvest := &generated.HarvestRecord{
 			Status: generated.HarvestStatusPending,
 		}
 
@@ -269,8 +269,8 @@ func TestDatabaseRelationships(t *testing.T) {
 
 // Helper functions for test setup
 
-func createTestCompany(t *testing.T, db *gorm.DB, ctx context.Context, name string) *generated.CompanyWithGORM {
-	company := &generated.CompanyWithGORM{
+func createTestCompany(t *testing.T, db *gorm.DB, ctx context.Context, name string) *generated.Company {
+	company := &generated.Company{
 		Nama:   name,
 		Status: generated.CompanyStatusActive,
 	}
@@ -279,8 +279,8 @@ func createTestCompany(t *testing.T, db *gorm.DB, ctx context.Context, name stri
 	return company
 }
 
-func createTestEstate(t *testing.T, db *gorm.DB, ctx context.Context, name, companyID string) *generated.EstateWithGORM {
-	estate := &generated.EstateWithGORM{
+func createTestEstate(t *testing.T, db *gorm.DB, ctx context.Context, name, companyID string) *generated.Estate {
+	estate := &generated.Estate{
 		Nama:      name,
 		CompanyID: companyID,
 	}
@@ -289,8 +289,8 @@ func createTestEstate(t *testing.T, db *gorm.DB, ctx context.Context, name, comp
 	return estate
 }
 
-func createTestDivision(t *testing.T, db *gorm.DB, ctx context.Context, name, estateID string) *generated.DivisionWithGORM {
-	division := &generated.DivisionWithGORM{
+func createTestDivision(t *testing.T, db *gorm.DB, ctx context.Context, name, estateID string) *generated.Division {
+	division := &generated.Division{
 		Nama:     name,
 		Kode:     "TEST",
 		EstateID: estateID,
@@ -300,8 +300,8 @@ func createTestDivision(t *testing.T, db *gorm.DB, ctx context.Context, name, es
 	return division
 }
 
-func createTestBlock(t *testing.T, db *gorm.DB, ctx context.Context, name, divisionID string) *generated.BlockWithGORM {
-	block := &generated.BlockWithGORM{
+func createTestBlock(t *testing.T, db *gorm.DB, ctx context.Context, name, divisionID string) *generated.Block {
+	block := &generated.Block{
 		KodeBlok:   "TEST",
 		Nama:       name,
 		DivisionID: divisionID,
@@ -311,8 +311,8 @@ func createTestBlock(t *testing.T, db *gorm.DB, ctx context.Context, name, divis
 	return block
 }
 
-func createTestUser(t *testing.T, db *gorm.DB, ctx context.Context, username, name string, role generated.UserRole, companyID string) *generated.UserWithGORM {
-	user := &generated.UserWithGORM{
+func createTestUser(t *testing.T, db *gorm.DB, ctx context.Context, username, name string, role generated.UserRole, companyID string) *generated.User {
+	user := &generated.User{
 		Username:  username,
 		Nama:      name,
 		Password:  "hashedpassword",

@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Company CRUD from Browser</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .container { max-width: 1000px; margin: 0 auto; }
+        .section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .success { color: green; }
+        .error { color: red; }
+        .info { color: blue; }
+        button { padding: 10px 15px; margin: 5px; background: #007bff; color: white; border: none; border-radius: 3px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        .log { height: 300px; overflow-y: auto; border: 1px solid #ccc; padding: 10px; background: #f9f9f9; font-family: monospace; font-size: 12px; }
+        pre { background: #f5f5f5; padding: 10px; border-radius: 3px; overflow-x: auto; font-size: 11px; }
+        input { padding: 8px; margin: 5px; border: 1px solid #ddd; border-radius: 3px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Browser Company CRUD Test</h1>
+        <p>Direct browser test untuk mengecek SUPER_ADMIN company operations menggunakan GraphQL.</p>
+
+        <div class="section">
+            <h3>1. Authentication</h3>
+            <button onclick="testLogin()">Login as SUPER_ADMIN</button>
+            <button onclick="checkAuthStatus()">Check Auth Status</button>
+            <div id="auth-status">Not logged in</div>
+        </div>
+
+        <div class="section">
+            <h3>2. Company Operations</h3>
+            <input type="text" id="companyName" placeholder="Company Name" value="Browser Test Company">
+            <input type="text" id="companyAddress" placeholder="Address" value="Browser Test Address">
+            <input type="text" id="companyPhone" placeholder="Phone" value="081234567890">
+            <br>
+            <button onclick="createCompany()">Create Company</button>
+            <button onclick="listCompanies()">List Companies</button>
+            <button onclick="updateLastCompany()">Update Last Company</button>
+            <button onclick="deleteLastCompany()">Delete Last Company</button>
+        </div>
+
+        <div class="section">
+            <h3>3. Permission Debug</h3>
+            <button onclick="debugPermissions()">Debug Permissions</button>
+            <button onclick="testPermissionChecks()">Test Permission Checks</button>
+        </div>
+
+        <div class="section">
+            <h3>4. Test Log</h3>
+            <div id="log" class="log"></div>
+            <button onclick="clearLog()">Clear Log</button>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:8080/graphql';
+        let authData = null;
+        let lastCompanyId = null;
+
+        function log(message, type = 'info') {
+            const logDiv = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            const className = type === 'error' ? 'error' : type === 'success' ? 'success' : 'info';
+            logDiv.innerHTML += `<div class="${className}">[${timestamp}] ${message}</div>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        function clearLog() {
+            document.getElementById('log').innerHTML = '';
+        }
+
+        function updateAuthStatus(user = null, success = false) {
+            const statusDiv = document.getElementById('auth-status');
+            if (user && success) {
+                statusDiv.innerHTML = `<span class="success">✅ ${user.username} (${user.role})</span>`;
+            } else {
+                statusDiv.innerHTML = '<span class="error">❌ Not authenticated</span>';
+            }
+        }
+
+        async function testLogin() {
+            log('🔑 Attempting login...');
+            
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        query: `
+                            mutation WebLogin($input: WebLoginInput!) {
+                                webLogin(input: $input) {
+                                    success
+                                    message
+                                    user { 
+                                        id
+                                        username 
+                                        role 
+                                        companyId
+                                        email
+                                    }
+                                }
+                            }
+                        `,
+                        variables: {
+                            input: {
+                                identifier: "superadmin",
+                                password: "demo123"
+                            }
+                        }
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.errors) {
+                    log(`❌ Login error: ${JSON.stringify(data.errors)}`, 'error');
+                    return;
+                }
+
+                if (data.data?.webLogin?.success) {
+                    authData = data.data.webLogin;
+                    log(`✅ Login successful: ${authData.user.username} (${authData.user.role})`, 'success');
+                    updateAuthStatus(authData.user, true);
+                } else {
+                    log(`❌ Login failed: ${data.data?.webLogin?.message || 'Unknown error'}`, 'error');
+                }
+            } catch (error) {
+                log(`❌ Login exception: ${error.message}`, 'error');
+            }
+        }
+
+        async function checkAuthStatus() {
+            log('🔍 Checking authentication status...');
+            
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        query: `
+                            query {
+                                companies {
+                                    id
+                                    nama
+                                }
+                            }
+                        `
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.errors) {
+                    log(`❌ Auth check failed: ${data.errors[0].message}`, 'error');
+                    updateAuthStatus();
+                } else {
+                    log(`✅ Authenticated - can access companies (found ${data.data.companies.length})`, 'success');
+                }
+            } catch (error) {
+                log(`❌ Auth check exception: ${error.message}`, 'error');
+            }
+        }
+
+        async function createCompany() {
+            if (!authData) {
+                log('❌ Must login first', 'error');
+                return;
+            }
+
+            const name = document.getElementById('companyName').value;
+            const address = document.getElementById('companyAddress').value;
+            const phone = document.getElementById('companyPhone').value;
+
+            log(`🏢 Creating company: ${name}...`);
+            
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        query: `
+                            mutation CreateCompany($input: CreateCompanyInput!) {
+                                createCompany(input: $input) {
+                                    id
+                                    nama
+                                    alamat
+                                    telepon
+                                    status
+                                }
+                            }
+                        `,
+                        variables: {
+                            input: {
+                                nama: name,
+                                alamat: address,
+                                telepon: phone,
+                                status: "ACTIVE"
+                            }
+                        }
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.errors) {
+                    log(`❌ Create failed: ${JSON.stringify(data.errors, null, 2)}`, 'error');
+                } else {
+                    lastCompanyId = data.data.createCompany.id;
+                    log(`✅ Company created: ${data.data.createCompany.nama} (ID: ${lastCompanyId})`, 'success');
+                }
+            } catch (error) {
+                log(`❌ Create exception: ${error.message}`, 'error');
+            }
+        }
+
+        async function updateLastCompany() {
+            if (!authData) {
+                log('❌ Must login first', 'error');
+                return;
+            }
+            
+            if (!lastCompanyId) {
+                log('❌ No company to update. Create one first.', 'error');
+                return;
+            }
+
+            log(`🔄 Updating company: ${lastCompanyId}...`);
+            
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        query: `
+                            mutation UpdateCompany($input: UpdateCompanyInput!) {
+                                updateCompany(input: $input) {
+                                    id
+                                    nama
+                                    alamat
+                                    telepon
+                                    status
+                                }
+                            }
+                        `,
+                        variables: {
+                            input: {
+                                id: lastCompanyId,
+                                nama: "Browser Test Company UPDATED",
+                                alamat: "Browser Test Address UPDATED",
+                                telepon: "081234567899",
+                                status: "ACTIVE"
+                            }
+                        }
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.errors) {
+                    log(`❌ Update failed: ${JSON.stringify(data.errors, null, 2)}`, 'error');
+                    data.errors.forEach(error => {
+                        log(`   Error: ${error.message}`, 'error');
+                        if (error.extensions) {
+                            log(`   Extensions: ${JSON.stringify(error.extensions)}`, 'error');
+                        }
+                    });
+                } else {
+                    log(`✅ Company updated: ${data.data.updateCompany.nama}`, 'success');
+                }
+            } catch (error) {
+                log(`❌ Update exception: ${error.message}`, 'error');
+            }
+        }
+
+        async function deleteLastCompany() {
+            if (!authData) {
+                log('❌ Must login first', 'error');
+                return;
+            }
+            
+            if (!lastCompanyId) {
+                log('❌ No company to delete. Create one first.', 'error');
+                return;
+            }
+
+            log(`🗑️ Deleting company: ${lastCompanyId}...`);
+            
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        query: `
+                            mutation DeleteCompany($id: ID!) {
+                                deleteCompany(id: $id)
+                            }
+                        `,
+                        variables: {
+                            id: lastCompanyId
+                        }
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.errors) {
+                    log(`❌ Delete failed: ${JSON.stringify(data.errors, null, 2)}`, 'error');
+                    data.errors.forEach(error => {
+                        log(`   Error: ${error.message}`, 'error');
+                        if (error.extensions) {
+                            log(`   Extensions: ${JSON.stringify(error.extensions)}`, 'error');
+                        }
+                    });
+                } else {
+                    log(`✅ Company deleted: ${data.data.deleteCompany}`, 'success');
+                    lastCompanyId = null;
+                }
+            } catch (error) {
+                log(`❌ Delete exception: ${error.message}`, 'error');
+            }
+        }
+
+        async function listCompanies() {
+            log('📋 Listing companies...');
+            
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        query: `
+                            query GetCompanies {
+                                companies {
+                                    id
+                                    nama
+                                    alamat
+                                    telepon
+                                    status
+                                    users {
+                                        id
+                                        username
+                                    }
+                                    estates {
+                                        id
+                                        nama
+                                    }
+                                }
+                            }
+                        `
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.errors) {
+                    log(`❌ List failed: ${JSON.stringify(data.errors, null, 2)}`, 'error');
+                } else {
+                    log(`✅ Found ${data.data.companies.length} companies:`, 'success');
+                    data.data.companies.forEach((company, index) => {
+                        log(`   ${index + 1}. ${company.nama} (${company.status}) - Users: ${company.users.length}, Estates: ${company.estates.length}`);
+                    });
+                }
+            } catch (error) {
+                log(`❌ List exception: ${error.message}`, 'error');
+            }
+        }
+
+        async function debugPermissions() {
+            if (!authData) {
+                log('❌ Must login first', 'error');
+                return;
+            }
+
+            log('🔍 Debugging permissions...');
+            log(`User: ${authData.user.username} (${authData.user.role})`);
+            log(`Company: ${authData.user.companyId}`);
+            
+            // This would ideally call a debug endpoint or check frontend permission logic
+            log('Frontend permission checks:');
+            log('- canCreate: checking...');
+            log('- canUpdate: checking...');
+            log('- canDelete: checking...');
+            
+            // Since we don't have direct access to PermissionManager here,
+            // we'll simulate what it might check
+            if (authData.user.role === 'SUPER_ADMIN') {
+                log('✅ SUPER_ADMIN should have ALL permissions', 'success');
+            } else {
+                log(`⚠️  Role ${authData.user.role} has limited permissions`, 'info');
+            }
+        }
+
+        async function testPermissionChecks() {
+            log('🧪 Testing different permission scenarios...');
+            
+            const testCases = [
+                { action: 'create_company', expected: true },
+                { action: 'update_company', expected: true },
+                { action: 'delete_company', expected: true },
+                { action: 'view_companies', expected: true }
+            ];
+            
+            testCases.forEach(testCase => {
+                log(`Testing ${testCase.action}: expected ${testCase.expected ? 'ALLOWED' : 'DENIED'}`);
+            });
+        }
+
+        // Initialize
+        log('🚀 Browser test ready');
+        log('ℹ️ Login first, then test company CRUD operations');
+        log('ℹ️ Check browser network tab for actual requests/responses');
+    </script>
+</body>
+</html>

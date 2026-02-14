@@ -8,7 +8,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"agrinovagraphql/server/internal/graphql/generated"
+	"agrinovagraphql/server/internal/graphql/domain/auth"
+	"agrinovagraphql/server/internal/graphql/domain/mandor"
+	"agrinovagraphql/server/internal/graphql/domain/master"
 	"agrinovagraphql/server/internal/panen/models"
 )
 
@@ -21,13 +23,13 @@ func NewPanenRepository(db *gorm.DB) *PanenRepository {
 }
 
 // CreateHarvestRecord creates a new harvest record
-func (r *PanenRepository) CreateHarvestRecord(ctx context.Context, record *generated.HarvestRecord) error {
+func (r *PanenRepository) CreateHarvestRecord(ctx context.Context, record *mandor.HarvestRecord) error {
 	return r.db.WithContext(ctx).Create(record).Error
 }
 
 // GetHarvestRecordByID retrieves a harvest record by ID with associations
-func (r *PanenRepository) GetHarvestRecordByID(ctx context.Context, id string) (*generated.HarvestRecord, error) {
-	var record generated.HarvestRecord
+func (r *PanenRepository) GetHarvestRecordByID(ctx context.Context, id string) (*mandor.HarvestRecord, error) {
+	var record mandor.HarvestRecord
 	err := r.db.WithContext(ctx).
 		Preload("Mandor").
 		Preload("Block").
@@ -43,8 +45,26 @@ func (r *PanenRepository) GetHarvestRecordByID(ctx context.Context, id string) (
 	return &record, nil
 }
 
+// GetByLocalID retrieves a harvest record by local ID and mandor ID
+func (r *PanenRepository) GetByLocalID(ctx context.Context, localID, mandorID string) (*models.HarvestRecord, error) {
+	var record models.HarvestRecord
+	err := r.db.WithContext(ctx).
+		Preload("Mandor").
+		Preload("Block").
+		Preload("Block.Division").
+		Preload("Block.Division.Estate").
+		Preload("Block.Division.Estate.Company").
+		Where("local_id = ? AND mandor_id = ?", localID, mandorID).
+		First(&record).Error
+
+	if err != nil {
+		return nil, err
+	}
+	return &record, nil
+}
+
 // GetHarvestRecords retrieves harvest records with optional filters
-func (r *PanenRepository) GetHarvestRecords(ctx context.Context, filters *models.HarvestFilters) ([]*generated.HarvestRecord, error) {
+func (r *PanenRepository) GetHarvestRecords(ctx context.Context, filters *models.HarvestFilters) ([]*mandor.HarvestRecord, error) {
 	query := r.db.WithContext(ctx).
 		Preload("Mandor").
 		Preload("Block").
@@ -55,14 +75,14 @@ func (r *PanenRepository) GetHarvestRecords(ctx context.Context, filters *models
 	// Apply filters
 	query = r.applyHarvestFilters(query, filters)
 
-	var records []*generated.HarvestRecord
+	var records []*mandor.HarvestRecord
 	err := query.Find(&records).Error
 	return records, err
 }
 
 // GetHarvestRecordsByStatus retrieves harvest records filtered by status
-func (r *PanenRepository) GetHarvestRecordsByStatus(ctx context.Context, status generated.HarvestStatus) ([]*generated.HarvestRecord, error) {
-	var records []*generated.HarvestRecord
+func (r *PanenRepository) GetHarvestRecordsByStatus(ctx context.Context, status mandor.HarvestStatus) ([]*mandor.HarvestRecord, error) {
+	var records []*mandor.HarvestRecord
 	err := r.db.WithContext(ctx).
 		Preload("Mandor").
 		Preload("Block").
@@ -79,7 +99,7 @@ func (r *PanenRepository) GetHarvestRecordsByStatus(ctx context.Context, status 
 // UpdateHarvestRecord updates an existing harvest record
 func (r *PanenRepository) UpdateHarvestRecord(ctx context.Context, id string, updates map[string]interface{}) (*models.HarvestRecord, error) {
 	var record models.HarvestRecord
-	
+
 	// Start transaction
 	tx := r.db.WithContext(ctx).Begin()
 	defer func() {
@@ -103,7 +123,7 @@ func (r *PanenRepository) UpdateHarvestRecord(ctx context.Context, id string, up
 		Preload("Block.Division.Estate.Company").
 		Where("id = ?", id).
 		First(&record).Error
-	
+
 	if err != nil {
 		tx.Rollback()
 		return nil, err
@@ -121,7 +141,7 @@ func (r *PanenRepository) ApproveHarvestRecord(ctx context.Context, id, approved
 		"approved_at": now,
 		"updated_at":  now,
 	}
-	
+
 	return r.UpdateHarvestRecord(ctx, id, updates)
 }
 
@@ -133,7 +153,7 @@ func (r *PanenRepository) RejectHarvestRecord(ctx context.Context, id, rejectedR
 		"rejected_reason": rejectedReason,
 		"updated_at":      now,
 	}
-	
+
 	return r.UpdateHarvestRecord(ctx, id, updates)
 }
 
@@ -173,7 +193,7 @@ func (r *PanenRepository) GetHarvestRecordsByBlock(ctx context.Context, blockID 
 // GetHarvestStatistics calculates harvest statistics
 func (r *PanenRepository) GetHarvestStatistics(ctx context.Context, filters *models.HarvestFilters) (*models.HarvestStatistics, error) {
 	query := r.db.WithContext(ctx).Model(&models.HarvestRecord{})
-	
+
 	// Apply filters (excluding pagination)
 	if filters != nil {
 		if filters.MandorID != nil {
@@ -204,11 +224,11 @@ func (r *PanenRepository) GetHarvestStatistics(ctx context.Context, filters *mod
 	r.db.WithContext(ctx).Model(&models.HarvestRecord{}).
 		Where("status = ?", models.HarvestPending).
 		Count(&stats.PendingRecords)
-	
+
 	r.db.WithContext(ctx).Model(&models.HarvestRecord{}).
 		Where("status = ?", models.HarvestApproved).
 		Count(&stats.ApprovedRecords)
-	
+
 	r.db.WithContext(ctx).Model(&models.HarvestRecord{}).
 		Where("status = ?", models.HarvestRejected).
 		Count(&stats.RejectedRecords)
@@ -218,13 +238,13 @@ func (r *PanenRepository) GetHarvestStatistics(ctx context.Context, filters *mod
 		TotalBeratTbs float64
 		TotalJanjang  int64
 	}
-	
+
 	query.Select("SUM(berat_tbs) as total_berat_tbs, SUM(jumlah_janjang) as total_janjang").
 		Scan(&totals)
-	
+
 	stats.TotalBeratTbs = totals.TotalBeratTbs
 	stats.TotalJanjang = totals.TotalJanjang
-	
+
 	// Calculate average
 	if stats.TotalRecords > 0 {
 		stats.AveragePerRecord = stats.TotalBeratTbs / float64(stats.TotalRecords)
@@ -234,17 +254,17 @@ func (r *PanenRepository) GetHarvestStatistics(ctx context.Context, filters *mod
 }
 
 // ValidateHarvestRecord validates business rules for harvest record
-func (r *PanenRepository) ValidateHarvestRecord(ctx context.Context, record *generated.HarvestRecord) error {
+func (r *PanenRepository) ValidateHarvestRecord(ctx context.Context, record *mandor.HarvestRecord) error {
 	// Check if mandor exists and has correct role
-	var mandor generated.User
-	err := r.db.WithContext(ctx).Where("id = ? AND role = ? AND is_active = true", 
-		record.MandorID, generated.UserRoleMandor).First(&mandor).Error
+	var mandor auth.User
+	err := r.db.WithContext(ctx).Where("id = ? AND role = ? AND is_active = true",
+		record.MandorID, auth.UserRoleMandor).First(&mandor).Error
 	if err != nil {
 		return models.NewHarvestError(models.ErrInvalidMandor, "Mandor tidak valid atau tidak aktif", "mandor_id")
 	}
 
 	// Check if block exists
-	var block generated.Block
+	var block master.Block
 	err = r.db.WithContext(ctx).Where("id = ?", record.BlockID).First(&block).Error
 	if err != nil {
 		return models.NewHarvestError(models.ErrInvalidBlock, "Block tidak ditemukan", "block_id")
@@ -266,6 +286,28 @@ func (r *PanenRepository) CanModifyHarvestRecord(ctx context.Context, id string)
 	}
 
 	return nil
+}
+
+// GetHarvestRecordsByMandorSince retrieves harvest records by mandor ID updated since a given time
+// This is used for mobile sync to pull approval status updates from the server
+func (r *PanenRepository) GetHarvestRecordsByMandorSince(ctx context.Context, mandorID string, since time.Time) ([]*mandor.HarvestRecord, error) {
+	var records []*mandor.HarvestRecord
+	err := r.db.WithContext(ctx).
+		Preload("Mandor").
+		Preload("Block").
+		Preload("Block.Division").
+		Preload("Block.Division.Estate").
+		Preload("Block.Division.Estate.Company").
+		Where("mandor_id = ? AND updated_at > ?", mandorID, since).
+		Order("updated_at DESC").
+		Find(&records).Error
+
+	return records, err
+}
+
+// SaveHarvestRecord saves an existing harvest record (for conflict resolution updates)
+func (r *PanenRepository) SaveHarvestRecord(ctx context.Context, record *models.HarvestRecord) error {
+	return r.db.WithContext(ctx).Save(record).Error
 }
 
 // applyHarvestFilters applies filtering, searching, sorting, and pagination to query
@@ -302,12 +344,12 @@ func (r *PanenRepository) applyHarvestFilters(query *gorm.DB, filters *models.Ha
 	if filters.OrderBy != nil && *filters.OrderBy != "" {
 		orderBy = *filters.OrderBy
 	}
-	
+
 	orderDir := models.DefaultOrderDir
 	if filters.OrderDir != nil && *filters.OrderDir != "" {
 		orderDir = strings.ToUpper(*filters.OrderDir)
 	}
-	
+
 	query = query.Order(fmt.Sprintf("%s %s", orderBy, orderDir))
 
 	// Apply pagination

@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'jwt_storage_service.dart';
 import 'device_service.dart';
+import 'unified_secure_storage_service.dart';
 
 // Re-export BiometricType from local_auth to avoid conflicts
 export 'package:local_auth/local_auth.dart' show BiometricType;
@@ -50,26 +51,23 @@ class BiometricCapabilities {
 
 class BiometricAuthService {
   static final Logger _logger = Logger();
-  
+
   final LocalAuthentication _localAuth;
   final JWTStorageService _jwtStorageService;
-  final DeviceService _deviceService;
-  
+
   static const String _biometricEnabledKey = 'biometric_enabled';
   static const String _biometricFailureCountKey = 'biometric_failure_count';
   static const String _lastBiometricAuthKey = 'last_biometric_auth';
   static const String _biometricTypePreferenceKey = 'biometric_type_preference';
-  
+
   static const int _maxFailureAttempts = 5;
   static const Duration _lockoutDuration = Duration(minutes: 15);
-  
+
   BiometricAuthService({
     required LocalAuthentication localAuth,
     required JWTStorageService jwtStorageService,
-    required DeviceService deviceService,
   }) : _localAuth = localAuth,
-       _jwtStorageService = jwtStorageService,
-       _deviceService = deviceService;
+       _jwtStorageService = jwtStorageService;
 
   /// Check comprehensive biometric capabilities of the device
   Future<BiometricCapabilities> getBiometricCapabilities() async {
@@ -112,6 +110,7 @@ class BiometricAuthService {
     String? reason,
     BiometricType? preferredType,
     bool allowFallback = true,
+    bool checkEnabled = true,
   }) async {
     try {
       _logger.d('Starting biometric authentication...');
@@ -123,7 +122,7 @@ class BiometricAuthService {
       }
       
       // Check if biometric is enabled
-      if (!await isBiometricEnabled()) {
+      if (checkEnabled && !await isBiometricEnabled()) {
         _logger.w('Biometric authentication is disabled');
         return BiometricAuthResult.biometricDisabled;
       }
@@ -185,11 +184,12 @@ class BiometricAuthService {
       final result = await authenticate(
         reason: reason ?? 'Aktifkan autentikasi biometrik',
         allowFallback: false,
+        checkEnabled: false,
       );
       
       if (result == BiometricAuthResult.success) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setBool(_biometricEnabledKey, true);
+        // Use UnifiedSecureStorageService for consistent storage
+        await UnifiedSecureStorageService.setBiometricEnabled(true);
         
         // Store device binding for security
         final deviceInfo = await DeviceService.getDeviceInfo();
@@ -212,8 +212,11 @@ class BiometricAuthService {
     try {
       _logger.d('Disabling biometric authentication...');
       
+      // Use UnifiedSecureStorageService for consistent storage
+      await UnifiedSecureStorageService.setBiometricEnabled(false);
+      
+      // Clear failure tracking from SharedPreferences
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_biometricEnabledKey, false);
       await prefs.remove(_biometricFailureCountKey);
       await prefs.remove(_lastBiometricAuthKey);
       await prefs.remove(_biometricTypePreferenceKey);
@@ -229,8 +232,8 @@ class BiometricAuthService {
   /// Check if biometric authentication is enabled
   Future<bool> isBiometricEnabled() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getBool(_biometricEnabledKey) ?? false;
+      // Use UnifiedSecureStorageService for consistent storage
+      return await UnifiedSecureStorageService.isBiometricEnabled();
     } catch (e) {
       _logger.e('Error checking biometric enabled status: $e');
       return false;
@@ -317,23 +320,26 @@ class BiometricAuthService {
   }
 
   /// Map platform biometric types to our enum
+  /// Note: On Android, the API often returns generic types like 'strong' or 'weak'
+  /// instead of specific types like 'fingerprint' or 'face'. We keep all types
+  /// to ensure the dropdown shows available options.
   List<BiometricType> _mapBiometricTypes(List<BiometricType> types) {
-    return types.map((type) {
-      switch (type) {
-        case BiometricType.face:
-          return BiometricType.face;
-        case BiometricType.fingerprint:
-          return BiometricType.fingerprint;
-        case BiometricType.iris:
-          return BiometricType.iris;
-        case BiometricType.weak:
-          return BiometricType.weak;
-        case BiometricType.strong:
-          return BiometricType.strong;
-        default:
-          return BiometricType.weak;
-      }
-    }).where((type) => type != BiometricType.weak).toList();
+    // If we have specific types (fingerprint, face, iris), prioritize them
+    final specificTypes = types.where((type) => 
+        type == BiometricType.fingerprint || 
+        type == BiometricType.face || 
+        type == BiometricType.iris
+    ).toList();
+    
+    // If we have specific types, return them
+    if (specificTypes.isNotEmpty) {
+      return specificTypes;
+    }
+    
+    // Otherwise, return all types including 'strong' and 'weak'
+    // Android often returns 'strong' biometric when fingerprint/face is enrolled
+    // but doesn't specify which type exactly
+    return types.toList();
   }
 
   /// Get strongest available biometric type
@@ -361,14 +367,14 @@ class BiometricAuthService {
       AndroidAuthMessages(
         biometricHint: 'Sentuh sensor sidik jari',
         biometricNotRecognized: 'Sidik jari tidak dikenali, coba lagi',
-        biometricRequiredTitle: 'Autentikasi Biometrik Diperlukan',
+        biometricRequiredTitle: 'Verifikasi Identitas',
         biometricSuccess: 'Autentikasi berhasil',
         cancelButton: 'Batal',
-        deviceCredentialsRequiredTitle: 'Kredensial Perangkat Diperlukan',
+        deviceCredentialsRequiredTitle: 'Gunakan PIN / Pola / Sandi',
         deviceCredentialsSetupDescription: 'Silakan atur kredensial perangkat',
         goToSettingsButton: 'Ke Pengaturan',
         goToSettingsDescription: 'Autentikasi biometrik tidak diatur. Pergi ke pengaturan.',
-        signInTitle: 'Masuk ke Agrinova',
+        signInTitle: 'Masuk menggunakan Biometrik atau PIN',
       ),
       // IOSAuthMessages temporarily removed until local_auth_ios is available
     ];
@@ -459,7 +465,11 @@ class BiometricAuthService {
       _logger.d('Clearing biometric data...');
       
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_biometricEnabledKey);
+      
+      // Clear from UnifiedSecureStorageService (main storage)
+      await UnifiedSecureStorageService.setBiometricEnabled(false);
+      
+      // Clear failure tracking from SharedPreferences
       await prefs.remove(_biometricFailureCountKey);
       await prefs.remove(_lastBiometricAuthKey);
       await prefs.remove(_biometricTypePreferenceKey);

@@ -71,6 +71,37 @@ class CookieAuthService {
     delete loginAttempts[email];
   }
 
+  // Check if valid session cookies exist
+  private hasValidSessionCookie(): boolean {
+    if (typeof document === 'undefined') return false;
+    const cookies = document.cookie;
+    // Check for known session cookie names used across legacy/new auth flows.
+    return cookies.includes('auth_token') ||
+           cookies.includes('session_id') ||
+           cookies.includes('sessionId') ||
+           cookies.includes('session_token') ||
+           cookies.includes('auth-session');
+  }
+
+  private async verifyServerSessionAfterLogin(maxAttempts = 3): Promise<boolean> {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const authenticated = await cookieApiClient.checkAuth();
+        if (authenticated) {
+          return true;
+        }
+      } catch (error) {
+        console.warn(`⚠️ [CookieAuthService] Post-login session check failed (attempt ${attempt}/${maxAttempts}):`, error);
+      }
+
+      if (attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, attempt * 200));
+      }
+    }
+
+    return false;
+  }
+
   // Cookie-based login
   async login(data: LoginFormData): Promise<LoginResponse> {
     try {
@@ -90,10 +121,23 @@ class CookieAuthService {
         };
       }
 
+      // Validate email/username parameter
+      if (!email || email.trim() === '') {
+        console.error('❌ [CookieAuthService] Missing or empty email/username parameter');
+        return {
+          success: false,
+          message: 'Username atau email harus diisi.',
+        };
+      }
+
       // Make API call to cookie-based login endpoint
-      console.log('🔍 [CookieAuthService] Calling API login endpoint');
+      console.log('🔍 [CookieAuthService] Calling API login endpoint with:', {
+        email: email,
+        emailType: typeof email,
+        emailLength: email.length
+      });
       const response = await cookieApiClient.login({
-        username: email,
+        username: email.trim(),
         password,
         rememberMe,
         platform: 'WEB',
@@ -103,6 +147,17 @@ class CookieAuthService {
 
       if (response.success && response.data) {
         console.log('✅ [CookieAuthService] Login successful (GraphQL or REST fallback)');
+
+        // Prevent false-positive login states when cookies/session are not yet active.
+        const serverSessionReady = await this.verifyServerSessionAfterLogin();
+        if (!serverSessionReady) {
+          console.error('❌ [CookieAuthService] Login response succeeded but server session validation failed');
+          return {
+            success: false,
+            message: 'Login berhasil, tetapi sesi belum aktif. Silakan coba lagi.',
+          };
+        }
+
         // Reset login attempts on successful login
         this.resetLoginAttempts(email);
 
@@ -130,17 +185,16 @@ class CookieAuthService {
         // Always ensure user has complete role-based permissions (merge with API permissions)
         console.log('🔍 [CookieAuthService] Ensuring complete permissions for role:', userData.role);
         const { ROLE_PERMISSIONS } = await import('@/types/auth');
-        // Handle case-insensitive role matching (GraphQL API returns uppercase, ROLE_PERMISSIONS expects lowercase)
-        const normalizedRole = userData.role.toLowerCase();
-        const roleBasedPermissions = ROLE_PERMISSIONS[normalizedRole] || [];
+        // Use role directly - roles are now consistent with backend format (uppercase)
+        const roleBasedPermissions = ROLE_PERMISSIONS[userData.role] || [];
         
         // Merge API permissions with role-based permissions to ensure completeness
         const existingPermissions = Array.isArray(userData.permissions) ? userData.permissions : [];
         const mergedPermissions = [...new Set([...existingPermissions, ...roleBasedPermissions])];
         
         userData.permissions = mergedPermissions;
-        console.log('🔍 [CookieAuthService] Complete permissions for normalized role:', {
-          normalizedRole,
+        console.log('🔍 [CookieAuthService] Complete permissions for role:', {
+          role: userData.role,
           existingPermissions,
           roleBasedPermissions: roleBasedPermissions.slice(0, 3) + (roleBasedPermissions.length > 3 ? '...' : ''),
           finalPermissions: mergedPermissions.slice(0, 5) + (mergedPermissions.length > 5 ? '...' : ''),
@@ -158,13 +212,16 @@ class CookieAuthService {
           sessionExpiry = loginData.expiresAt ? new Date(loginData.expiresAt) : new Date(Date.now() + 24 * 60 * 60 * 1000);
         }
 
+        const userDataAny = userData as any;
         const cookieSession: CookieAuthSession = {
           user: {
             ...userData,
             lastLogin: new Date(),
+            createdAt: userDataAny.createdAt || new Date(),
+            permissions: userDataAny.permissions || [],
             // Add companies data if available (GraphQL format)
             ...(hasGraphQLFields && { companies: loginData.companies || [] }),
-          },
+          } as any,
           expiresAt: sessionExpiry,
           isAuthenticated: true,
         };
@@ -180,11 +237,6 @@ class CookieAuthService {
 
         // Cache session for fast page reload recovery
         this.cacheSessionToStorage(cookieSession);
-
-        // CRITICAL FIX: Enhanced cookie validation with retry mechanism
-        if (typeof window !== 'undefined') {
-          await this.waitForCookiesWithRetry(3, 100); // Wait up to 300ms total
-        }
 
         // Start session monitoring
         this.startSessionMonitoring();
@@ -376,55 +428,7 @@ class CookieAuthService {
   }
 
 
-  // Enhanced cookie validation with retry mechanism
-  private async waitForCookiesWithRetry(maxRetries: number = 3, delayMs: number = 100): Promise<boolean> {
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      await new Promise(resolve => setTimeout(resolve, delayMs));
-      
-      const cookiesFound = this.hasValidSessionCookie();
-      
-      console.log(`🍪 [CookieAuthService] Cookie validation attempt ${attempt}/${maxRetries}:`, {
-        cookiesFound,
-        timestamp: new Date().toISOString()
-      });
-      
-      if (cookiesFound) {
-        console.log('✅ [CookieAuthService] Cookies detected successfully!');
-        return true;
-      }
-    }
-    
-    console.warn('⚠️ [CookieAuthService] WARNING: Session cookies not detected after login.');
-    console.warn('⚠️ This may indicate:');
-    console.warn('   1. Browser rejected cookies due to CORS/SameSite settings');
-    console.warn('   2. API server did not properly set cookies');
-    console.warn('   3. Domain/path mismatch in cookie configuration');
-    console.warn('   4. Network issues during cookie transmission');
-    
-    return false;
-  }
-
-  // Check for valid session cookies
-  private hasValidSessionCookie(): boolean {
-    if (typeof document === 'undefined') return false;
-    
-    const allCookies = document.cookie;
-    const hasSessionToken = allCookies.includes('session_token=');
-    const hasAuthSession = allCookies.includes('auth-session=');
-    const hasUserInfo = allCookies.includes('user_info=');
-    
-    console.log('🍪 [CookieAuthService] Enhanced cookie validation:', { 
-      hasSessionToken, 
-      hasAuthSession,
-      hasUserInfo,
-      cookieCount: allCookies.split(';').filter(c => c.trim()).length,
-      allCookies: allCookies.length > 200 ? allCookies.substring(0, 200) + '...' : allCookies
-    });
-    
-    // CRITICAL FIX: Session token is the primary authentication cookie
-    return hasSessionToken || hasAuthSession;
-  }
-
+  
 
   // Handle authentication failure with cleanup
   private async handleAuthenticationFailure(): Promise<void> {
@@ -467,9 +471,17 @@ class CookieAuthService {
           if (cacheAge < 15 * 60 * 1000 && expiresAt > new Date()) {
             console.log('📦 [CookieAuthService] Restored valid session from cache (age:', Math.round(cacheAge / 1000), 'seconds)');
             
+            // MIGRATION FIX: Convert any legacy lowercase roles to uppercase
+            // This handles cached sessions from before the fix
+            const legacyRole = sessionData.user?.role;
+            const normalizedUser = legacyRole ? {
+              ...sessionData.user,
+              role: legacyRole.toString().toUpperCase()
+            } : sessionData.user;
+
             // Set the current session for immediate access
             this.currentSession = {
-              user: sessionData.user,
+              user: normalizedUser,
               expiresAt: expiresAt,
               isAuthenticated: sessionData.isAuthenticated,
             };
@@ -551,26 +563,28 @@ class CookieAuthService {
         // Always ensure user has complete role-based permissions (merge with API permissions)  
         console.log('🔧 [CookieAuthService] Ensuring complete permissions for role:', userData.role);
         const { ROLE_PERMISSIONS } = await import('@/types/auth');
-        // Handle case-insensitive role matching (GraphQL API returns uppercase, ROLE_PERMISSIONS expects lowercase)
-        const normalizedRole = userData.role.toLowerCase();
-        const roleBasedPermissions = ROLE_PERMISSIONS[normalizedRole] || [];
+        // Use role directly - roles are now consistent with backend format (uppercase)
+        const roleBasedPermissions = ROLE_PERMISSIONS[userData.role] || [];
         
         // Merge API permissions with role-based permissions to ensure completeness
         const existingPermissions = Array.isArray(userData.permissions) ? userData.permissions : [];
         const mergedPermissions = [...new Set([...existingPermissions, ...roleBasedPermissions])];
         
         userData.permissions = mergedPermissions;
-        console.log('🔧 [CookieAuthService] Complete permissions for normalized role:', {
-          normalizedRole,
+        console.log('🔧 [CookieAuthService] Complete permissions for role:', {
+          role: userData.role,
           totalPermissions: mergedPermissions.length
         });
 
         // Create session with proper expiration
+        const userDataAny = userData as any;
         this.currentSession = {
           user: {
             ...userData,
-            lastLogin: new Date()
-          },
+            lastLogin: new Date(),
+            createdAt: userDataAny.createdAt || new Date(),
+            permissions: userDataAny.permissions || [],
+          } as any,
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours from now
           isAuthenticated: true,
         };
@@ -613,7 +627,9 @@ class CookieAuthService {
   // Get current user profile
   async getProfile(): Promise<ApiResponse<User>> {
     try {
-      return await cookieApiClient.getCurrentUser();
+      const response = await cookieApiClient.getCurrentUser();
+      // Cast to match expected User type with all required fields
+      return response as unknown as ApiResponse<User>;
     } catch (error: any) {
       throw error;
     }
@@ -701,4 +717,5 @@ class CookieAuthService {
 
 // Create and export singleton instance
 const cookieAuthService = new CookieAuthService();
+export { CookieAuthService };
 export default cookieAuthService;

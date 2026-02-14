@@ -70,7 +70,7 @@ export function AssignmentMatrix({
 
   // Filter users to show only Area Managers and Managers
   const relevantUsers = useMemo(() => 
-    users.filter(user => ['area_manager', 'manager'].includes(user.role))
+    users.filter(user => ['AREA_MANAGER', 'MANAGER'].includes(user.role))
   , [users]);
 
   // Create matrix data
@@ -79,8 +79,8 @@ export function AssignmentMatrix({
     
     relevantUsers.forEach(user => {
       companies.forEach(company => {
-        const isAreaManager = user.role === 'area_manager';
-        const isManager = user.role === 'manager';
+        const isAreaManager = user.role === 'AREA_MANAGER';
+        const isManager = user.role === 'MANAGER';
         
         let isAssigned = false;
         let assignedEstates: string[] = [];
@@ -101,7 +101,7 @@ export function AssignmentMatrix({
           
           // Check if manager can be assigned (Area Manager must have access to company)
           const areaManager = relevantUsers.find(u => 
-            u.role === 'area_manager' && u.id === user.reportingToAreaManagerId
+            u.role === 'AREA_MANAGER' && u.id === user.reportingToAreaManagerId
           );
           canAssign = areaManager?.assignedCompanies?.includes(company.id) || false;
           
@@ -140,14 +140,14 @@ export function AssignmentMatrix({
     
     if (!user || !cell || !cell.canAssign) return;
 
-    if (user.role === 'area_manager') {
+    if (user.role === 'AREA_MANAGER') {
       const currentAssignments = user.assignedCompanies || [];
       const newAssignments = cell.isAssigned
         ? currentAssignments.filter(id => id !== companyId)
         : [...currentAssignments, companyId];
       
       await onAssignmentChange(userId, 'companies', newAssignments);
-    } else if (user.role === 'manager') {
+    } else if (user.role === 'MANAGER') {
       // For managers, we need to handle estate assignments
       // This is a simplified toggle - in reality you'd want to show estate selection
       const companyEstates = estates.filter(estate => estate.companyId === companyId);
@@ -209,7 +209,7 @@ export function AssignmentMatrix({
                     'h-4 w-4',
                     cell.hasConflict ? 'text-red-600' : 'text-blue-600'
                   )} />
-                  {user.role === 'manager' && cell.assignedEstates.length > 0 && (
+                  {user.role === 'MANAGER' && cell.assignedEstates.length > 0 && (
                     <span className="text-xs font-medium">
                       {cell.assignedEstates.length}
                     </span>
@@ -230,12 +230,12 @@ export function AssignmentMatrix({
                 {user.name} - {companies.find(c => c.id === companyId)?.name}
               </p>
               <p className="text-sm text-muted-foreground">
-                Role: {user.role === 'area_manager' ? 'Area Manager' : 'Manager'}
+                Role: {user.role === 'AREA_MANAGER' ? 'Area Manager' : 'Manager'}
               </p>
               {cell.isAssigned && (
                 <p className="text-sm text-blue-600">
                   ✓ Assigned
-                  {user.role === 'manager' && ` (${cell.assignedEstates.length} estates)`}
+                  {user.role === 'MANAGER' && ` (${cell.assignedEstates.length} estates)`}
                 </p>
               )}
               {cell.hasConflict && (
@@ -380,8 +380,8 @@ export function AssignmentMatrix({
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <p className="font-medium truncate">{user.name}</p>
-                          <Badge variant={user.role === 'area_manager' ? 'default' : 'secondary'} className="text-xs">
-                            {user.role === 'area_manager' ? 'AM' : 'MGR'}
+                          <Badge variant={user.role === 'AREA_MANAGER' ? 'default' : 'secondary'} className="text-xs">
+                            {user.role === 'AREA_MANAGER' ? 'AM' : 'MGR'}
                           </Badge>
                         </div>
                         <p className="text-sm text-muted-foreground truncate">
@@ -453,7 +453,7 @@ export function AssignmentMatrix({
                             <p><strong>Employee ID:</strong> {user.employeeId}</p>
                             <p><strong>Position:</strong> {user.position}</p>
                             <p><strong>Phone:</strong> {user.phoneNumber}</p>
-                            {user.role === 'manager' && user.reportingToAreaManagerName && (
+                            {user.role === 'MANAGER' && user.reportingToAreaManagerName && (
                               <p><strong>Reports to:</strong> {user.reportingToAreaManagerName}</p>
                             )}
                           </div>
@@ -465,7 +465,7 @@ export function AssignmentMatrix({
                           
                           return (
                             <div key={company.id} className="p-2 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
-                              {cell?.isAssigned && user.role === 'manager' && showEstateDetails && (
+                              {cell?.isAssigned && user.role === 'MANAGER' && showEstateDetails && (
                                 <div className="space-y-1">
                                   <p className="text-xs font-medium">Assigned Estates:</p>
                                   {companyEstates

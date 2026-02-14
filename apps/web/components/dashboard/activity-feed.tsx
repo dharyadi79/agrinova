@@ -2,12 +2,12 @@
 
 import * as React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  LucideIcon, 
-  Clock, 
-  CheckCircle, 
-  XCircle, 
-  AlertCircle, 
+import {
+  LucideIcon,
+  Clock,
+  CheckCircle,
+  XCircle,
+  CircleAlert,
   Info,
   Eye,
   MoreHorizontal
@@ -74,7 +74,7 @@ export function ActivityFeed({
       case 'success':
         return CheckCircle;
       case 'warning':
-        return AlertCircle;
+        return CircleAlert;
       case 'error':
         return XCircle;
       case 'info':
@@ -87,28 +87,28 @@ export function ActivityFeed({
   const getActivityColor = (type: ActivityItem['type']) => {
     switch (type) {
       case 'success':
-        return 'text-green-600 bg-green-100';
+        return 'text-status-success bg-status-success-background';
       case 'warning':
-        return 'text-yellow-600 bg-yellow-100';
+        return 'text-status-warning bg-status-warning-background';
       case 'error':
-        return 'text-red-600 bg-red-100';
+        return 'text-status-error bg-status-error-background';
       case 'info':
-        return 'text-blue-600 bg-blue-100';
+        return 'text-status-info bg-status-info-background';
       default:
-        return 'text-gray-600 bg-gray-100';
+        return 'text-muted-foreground bg-muted';
     }
   };
 
   const getPriorityColor = (priority: ActivityItem['priority']) => {
     switch (priority) {
       case 'high':
-        return 'border-l-red-400';
+        return 'border-l-status-error';
       case 'medium':
-        return 'border-l-yellow-400';
+        return 'border-l-status-warning';
       case 'low':
-        return 'border-l-green-400';
+        return 'border-l-status-success';
       default:
-        return 'border-l-gray-400';
+        return 'border-l-border';
     }
   };
 
@@ -118,8 +118,8 @@ export function ActivityFeed({
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="space-y-2">
-              <div className="h-6 bg-gray-200 rounded w-32 animate-pulse" />
-              <div className="h-4 bg-gray-200 rounded w-48 animate-pulse" />
+              <div className="h-6 bg-muted rounded w-32 animate-pulse" />
+              <div className="h-4 bg-muted rounded w-48 animate-pulse" />
             </div>
           </div>
         </CardHeader>
@@ -127,11 +127,11 @@ export function ActivityFeed({
           <div className="space-y-4">
             {Array.from({ length: 3 }).map((_, index) => (
               <div key={index} className="flex items-start space-x-3 animate-pulse">
-                <div className="w-8 h-8 bg-gray-200 rounded-full" />
+                <div className="w-8 h-8 bg-muted rounded-full" />
                 <div className="flex-1 space-y-2">
-                  <div className="h-4 bg-gray-200 rounded w-3/4" />
-                  <div className="h-3 bg-gray-200 rounded w-1/2" />
-                  <div className="h-3 bg-gray-200 rounded w-1/4" />
+                  <div className="h-4 bg-muted rounded w-3/4" />
+                  <div className="h-3 bg-muted rounded w-1/2" />
+                  <div className="h-3 bg-muted rounded w-1/4" />
                 </div>
               </div>
             ))}
@@ -169,8 +169,8 @@ export function ActivityFeed({
         <div className="max-h-96 overflow-y-auto">
           <AnimatePresence>
             {displayActivities.length === 0 ? (
-              <div className="p-6 text-center text-gray-500">
-                <Clock className="h-8 w-8 mx-auto mb-2 text-gray-400" />
+              <div className="p-6 text-center text-muted-foreground">
+                <Clock className="h-8 w-8 mx-auto mb-2 text-muted-foreground/60" />
                 <p className="text-sm">Belum ada aktivitas</p>
               </div>
             ) : (
@@ -187,14 +187,14 @@ export function ActivityFeed({
                       exit={{ opacity: 0, y: -20 }}
                       transition={{ duration: 0.3, delay: index * 0.05 }}
                       className={cn(
-                        'relative p-4 border-l-4 hover:bg-gray-50 transition-colors',
+                        'relative p-4 border-l-4 hover:bg-muted/50 transition-colors',
                         getPriorityColor(activity.priority),
-                        !isLast && 'border-b border-gray-100'
+                        !isLast && 'border-b border-border'
                       )}
                     >
                       {/* Timeline connector */}
                       {!isLast && (
-                        <div className="absolute left-0 top-12 bottom-0 w-px bg-gray-200" />
+                        <div className="absolute left-0 top-12 bottom-0 w-px bg-border" />
                       )}
 
                       <div className="flex items-start space-x-3">
@@ -207,11 +207,11 @@ export function ActivityFeed({
                           {/* Activity content */}
                           <div className="flex items-start justify-between">
                             <div className="flex-1 min-w-0">
-                              <p className="text-sm font-medium text-gray-900">
+                              <p className="text-sm font-medium text-foreground">
                                 {activity.title}
                               </p>
                               {activity.description && (
-                                <p className="text-sm text-gray-600 mt-1">
+                                <p className="text-sm text-muted-foreground mt-1">
                                   {activity.description}
                                 </p>
                               )}
@@ -226,13 +226,13 @@ export function ActivityFeed({
                                       className="h-5 w-5 rounded-full"
                                     />
                                   ) : (
-                                    <div className="h-5 w-5 rounded-full bg-gray-300 flex items-center justify-center">
-                                      <span className="text-xs text-gray-600">
+                                    <div className="h-5 w-5 rounded-full bg-muted flex items-center justify-center">
+                                      <span className="text-xs text-muted-foreground">
                                         {activity.user.name.charAt(0).toUpperCase()}
                                       </span>
                                     </div>
                                   )}
-                                  <span className="text-xs text-gray-500">
+                                  <span className="text-xs text-muted-foreground">
                                     {activity.user.name}
                                     {activity.user.role && ` • ${activity.user.role}`}
                                   </span>
@@ -251,7 +251,7 @@ export function ActivityFeed({
                               )}
 
                               {/* Timestamp */}
-                              <p className="text-xs text-gray-400 mt-2">
+                              <p className="text-xs text-muted-foreground/80 mt-2">
                                 {formatRelativeTime(activity.timestamp)}
                                 {' • '}
                                 {formatDate(activity.timestamp, { 
@@ -309,7 +309,7 @@ export function ActivityFeed({
 
         {/* View All Button */}
         {showViewAll && activities.length > maxItems && (
-          <div className="p-4 border-t border-gray-100">
+          <div className="p-4 border-t border-border">
             <Button
               variant="outline"
               onClick={onViewAll}

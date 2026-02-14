@@ -255,24 +255,24 @@ export class RoleNotificationService {
 
     // Notify supervisors based on hierarchy
     switch (event.changedBy.role) {
-      case 'super_admin':
+      case 'SUPER_ADMIN':
         // Super admin changes notify other super admins and company admins
         targets.push(
           ...this.getSuperAdminTargets(),
           ...this.getCompanyAdminTargets(event.companyId)
         );
         break;
-        
-      case 'company_admin':
+
+      case 'COMPANY_ADMIN':
         // Company admin changes notify area managers and managers in company
         targets.push(
           ...this.getAreaManagerTargets(event.companyId),
           ...this.getManagerTargets(event.companyId, event.newScope?.estate)
         );
         break;
-        
-      case 'area_manager':
-      case 'manager':
+
+      case 'AREA_MANAGER':
+      case 'MANAGER':
         // Manager changes notify other managers and assistants in scope
         targets.push(
           ...this.getManagerTargets(event.companyId, event.newScope?.estate),

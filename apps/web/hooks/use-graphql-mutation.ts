@@ -1,4 +1,4 @@
-import { useMutation, MutationResult, MutationHookOptions } from '@apollo/client';
+import { useMutation, type MutationResult, type MutationHookOptions } from '@apollo/client/react';
 import { useState, useCallback } from 'react';
 import { handleGraphQLError } from '@/lib/apollo/error-handler';
 import type { DocumentNode } from 'graphql';
@@ -23,13 +23,13 @@ export interface UseGraphQLMutationReturn<TData, TVariables> {
  */
 export function useGraphQLMutation<TData = any, TVariables = any>(
   mutation: DocumentNode,
-  options?: MutationHookOptions<TData, TVariables> & {
-    context?: string;
+  options?: Omit<MutationHookOptions<TData, TVariables>, 'context'> & {
+    errorContext?: string;
     onSuccess?: (data: TData) => void;
     onError?: (error: string, validationErrors?: Record<string, string[]>) => void;
   }
 ): UseGraphQLMutationReturn<TData, TVariables> {
-  
+
   const [state, setState] = useState<GraphQLMutationState>({
     loading: false,
     error: null,
@@ -40,8 +40,11 @@ export function useGraphQLMutation<TData = any, TVariables = any>(
 
   const [lastVariables, setLastVariables] = useState<TVariables | null>(null);
 
+  // Destructure custom options to avoid passing them to Apollo and causing type conflicts
+  const { onError: customOnError, onSuccess: customOnSuccess, errorContext, ...apolloOptions } = options || {};
+
   const [mutateFunction] = useMutation<TData, TVariables>(mutation, {
-    ...options,
+    ...apolloOptions,
     onCompleted: undefined, // We'll handle this ourselves
     onError: undefined, // We'll handle this ourselves
   });
@@ -53,51 +56,51 @@ export function useGraphQLMutation<TData = any, TVariables = any>(
     try {
       const result = await mutateFunction({
         variables,
-        ...options,
+        ...apolloOptions,
       });
 
       const data = result.data;
-      
+
       if (data) {
-        setState(prev => ({ 
-          ...prev, 
+        setState(prev => ({
+          ...prev,
           loading: false,
           error: null,
           validationErrors: null,
           shouldRetry: false,
           shouldRedirectToLogin: false,
         }));
-        
+
         // Call success handler if provided
-        if (options?.onSuccess) {
-          options.onSuccess(data);
+        if (customOnSuccess) {
+          customOnSuccess(data);
         }
-        
-        // Call original onCompleted if provided
-        if (options?.onCompleted) {
-          options.onCompleted(data);
+
+        // Call original onCompleted if provided (from apolloOptions)
+        if (apolloOptions?.onCompleted) {
+          apolloOptions.onCompleted(data);
         }
 
         return data;
       }
 
       // No data returned
-      setState(prev => ({ 
-        ...prev, 
+      setState(prev => ({
+        ...prev,
         loading: false,
         error: 'No data returned from mutation',
         shouldRetry: false,
         shouldRedirectToLogin: false,
       }));
 
-      if (options?.onError) {
-        options.onError('No data returned from mutation');
+      if (customOnError) {
+        customOnError('No data returned from mutation');
       }
 
       return null;
     } catch (apolloError: any) {
-      const errorInfo = handleGraphQLError(apolloError, options?.context);
-      
+      const errorInfo = handleGraphQLError(apolloError, errorContext);
+
       setState(prev => ({
         ...prev,
         loading: false,
@@ -108,13 +111,8 @@ export function useGraphQLMutation<TData = any, TVariables = any>(
       }));
 
       // Call error handler if provided
-      if (options?.onError) {
-        options.onError(errorInfo.message, errorInfo.validationErrors);
-      }
-
-      // Call original onError if provided
-      if (options?.onError) {
-        options.onError(apolloError);
+      if (customOnError) {
+        customOnError(errorInfo.message, errorInfo.validationErrors);
       }
 
       // Redirect to login if needed
@@ -126,7 +124,7 @@ export function useGraphQLMutation<TData = any, TVariables = any>(
 
       return null;
     }
-  }, [mutateFunction, options]);
+  }, [mutateFunction, apolloOptions, customOnSuccess, customOnError, errorContext]);
 
   const reset = useCallback(() => {
     setState({

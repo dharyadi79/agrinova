@@ -85,11 +85,11 @@ void main() {
         );
         
         const validPlates = [
-          'B 1234 ABC',
-          'D 5678 EFG',
-          'F 999 HIJ',
-          'AA 123 BB',
-          'L 1 A',
+          'KB123A',    // 6 chars - valid
+          'B1234AB',   // 7 chars - valid
+          'KB1234XL',  // 8 chars - valid (max)
+          'D5678E',    // 6 chars - valid
+          'AA123B',    // 6 chars - valid
         ];
         
         for (final plate in validPlates) {
@@ -114,10 +114,10 @@ void main() {
         
         const invalidPlates = [
           '', // Empty
-          'B1', // Too short
-          'B 1234 ABCDEFGHIJ', // Too long
-          'B@1234#ABC', // Invalid characters
-          'B 1234 abc', // Should be uppercase (handled by formatter)
+          'KB12', // Too short (4 chars, min is 5)
+          'KB1234XYZ', // Too long (9 chars, max is 8)
+          'B@1234', // Invalid characters
+          'KB 123', // Contains space (not allowed)
         ];
         
         for (final plate in invalidPlates) {
@@ -134,62 +134,16 @@ void main() {
     });
 
     group('Load Volume Validation', () {
-      testWidgets('should accept valid load volumes', (WidgetTester tester) async {
+      testWidgets('should have volume dropdown with valid options', (WidgetTester tester) async {
         await tester.pumpWidget(testWidget);
-        
-        final loadVolumeField = find.byWidgetPredicate(
-          (widget) => widget is TextFormField && 
-                     (widget.decoration?.labelText?.contains('Volume Muatan') ?? false)
-        );
-        
-        const validVolumes = [
-          '0.1',
-          '1',
-          '100',
-          '1000.5',
-          '25000',
-          '50000', // Maximum allowed
-        ];
-        
-        for (final volume in validVolumes) {
-          await tester.enterText(loadVolumeField, volume);
-          await tester.pump();
-          
-          // Trigger validation
-          final form = tester.widget<Form>(find.byType(Form));
-          final formState = form.key as GlobalKey<FormState>;
-          expect(formState.currentState?.validate(), true,
-              reason: 'Valid volume "$volume" should pass validation');
-        }
-      });
 
-      testWidgets('should reject invalid load volumes', (WidgetTester tester) async {
-        await tester.pumpWidget(testWidget);
-        
-        final loadVolumeField = find.byWidgetPredicate(
-          (widget) => widget is TextFormField && 
-                     (widget.decoration?.labelText?.contains('Volume Muatan') ?? false)
+        // Volume is now a dropdown with options: Seperempat, Setengah, Penuh
+        final volumeDropdown = find.byWidgetPredicate(
+          (widget) => widget is DropdownButtonFormField<String> &&
+                     (widget.decoration.labelText?.contains('Volume Muatan') ?? false)
         );
-        
-        const invalidVolumes = [
-          '', // Empty
-          '0', // Zero
-          '-5', // Negative
-          'abc', // Non-numeric
-          '50001', // Above maximum
-          '1.2.3', // Invalid decimal
-        ];
-        
-        for (final volume in invalidVolumes) {
-          await tester.enterText(loadVolumeField, volume);
-          await tester.pump();
-          
-          // Trigger validation
-          final form = tester.widget<Form>(find.byType(Form));
-          final formState = form.key as GlobalKey<FormState>;
-          expect(formState.currentState?.validate(), false,
-              reason: 'Invalid volume "$volume" should fail validation');
-        }
+
+        expect(volumeDropdown, findsOneWidget);
       });
     });
 
@@ -253,7 +207,7 @@ void main() {
           (widget) => widget is TextFormField && 
                      (widget.decoration?.labelText?.contains('Plat Kendaraan') ?? false)
         );
-        await tester.enterText(vehiclePlateFields.first, 'B 1234 ABC');
+        await tester.enterText(vehiclePlateFields.first, 'KB1234XL');
         await tester.pump();
         
         // Select vehicle type dropdown
@@ -299,14 +253,14 @@ void main() {
       final formData = GateCheckFormData(
         posNumber: 'POS001',
         driverName: 'John Doe',
-        vehiclePlate: 'B 1234 ABC',
+        vehiclePlate: 'KB1234XL',
         vehicleType: 'Truk',
         destination: 'Pabrik Kelapa Sawit',
         loadType: 'Kelapa Sawit',
-        loadVolume: 1000.0,
+        loadVolume: 'Penuh',
         loadOwner: 'PT. Sawit Indonesia',
       );
-      
+
       expect(formData.isValid, true);
     });
 
@@ -314,14 +268,14 @@ void main() {
       final formData = GateCheckFormData(
         posNumber: '', // Missing
         driverName: 'John Doe',
-        vehiclePlate: 'B 1234 ABC',
+        vehiclePlate: 'KB1234XL',
         vehicleType: 'Truk',
         destination: 'Pabrik Kelapa Sawit',
         loadType: 'Kelapa Sawit',
-        loadVolume: 0.0, // Invalid
+        loadVolume: '', // Invalid - empty
         loadOwner: 'PT. Sawit Indonesia',
       );
-      
+
       expect(formData.isValid, false);
     });
 
@@ -329,46 +283,46 @@ void main() {
       final formData = GateCheckFormData(
         posNumber: 'POS001',
         driverName: 'John Doe',
-        vehiclePlate: 'B 1234 ABC',
+        vehiclePlate: 'KB1234XL',
         vehicleType: 'Truk',
         destination: 'Pabrik Kelapa Sawit',
         loadType: 'Kelapa Sawit',
-        loadVolume: 1000.0,
+        loadVolume: 'Setengah',
         loadOwner: 'PT. Sawit Indonesia',
       );
-      
+
       final map = formData.toMap();
-      
+
       expect(map['pos_number'], equals('POS001'));
       expect(map['driver_name'], equals('John Doe'));
-      expect(map['vehicle_plate'], equals('B 1234 ABC'));
-      expect(map['load_volume'], equals(1000.0));
+      expect(map['vehicle_plate'], equals('KB1234XL'));
+      expect(map['load_volume'], equals('Setengah'));
     });
 
     test('should clear form data correctly', () {
       final formData = GateCheckFormData(
         posNumber: 'POS001',
         driverName: 'John Doe',
-        vehiclePlate: 'B 1234 ABC',
+        vehiclePlate: 'KB1234XL',
         vehicleType: 'Truk',
         destination: 'Pabrik Kelapa Sawit',
         loadType: 'Kelapa Sawit',
-        loadVolume: 1000.0,
+        loadVolume: 'Penuh',
         loadOwner: 'PT. Sawit Indonesia',
       );
-      
+
       formData.clear();
-      
+
       // POS number should be preserved
       expect(formData.posNumber, equals('POS001'));
-      
+
       // Other fields should be cleared
       expect(formData.driverName, isEmpty);
       expect(formData.vehiclePlate, isEmpty);
       expect(formData.vehicleType, isEmpty);
       expect(formData.destination, isEmpty);
       expect(formData.loadType, isEmpty);
-      expect(formData.loadVolume, equals(0.0));
+      expect(formData.loadVolume, isEmpty);
       expect(formData.loadOwner, isEmpty);
     });
   });

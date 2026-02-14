@@ -1,0 +1,10 @@
+{
+  "operationName": "WebLogin",
+  "variables": {
+    "input": {
+      "identifier": "satpam",
+      "password": "demo123"
+    }
+  },
+  "query": "mutation WebLogin($input: WebLoginInput!) { webLogin(input: $input) { success user { id username nama email role companyId company { id nama status } } companies { id nama status } sessionId message } }"
+}

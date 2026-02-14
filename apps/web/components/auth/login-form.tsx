@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Loader2, AlertCircle, QrCode, Eye, EyeOff, WifiOff, Smartphone, Download, ExternalLink } from 'lucide-react';
+import { Loader2, CircleAlert, QrCode, Eye, EyeOff, WifiOff, Smartphone, Download, ExternalLink } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
 
@@ -146,7 +146,7 @@ export function LoginForm({
           animate={{ opacity: 1, scale: 1 }}
           className="flex items-start gap-3 p-4 text-sm bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl"
         >
-          <AlertCircle className="h-5 w-5 text-red-600 dark:text-red-400 mt-0.5 flex-shrink-0" />
+          <CircleAlert className="h-5 w-5 text-red-600 dark:text-red-400 mt-0.5 flex-shrink-0" />
           <span className="text-red-800 dark:text-red-200">{error}</span>
         </motion.div>
       )}
@@ -193,7 +193,7 @@ export function LoginForm({
               />
               {errors.email && (
                 <p className="text-xs sm:text-sm text-red-600 dark:text-red-400 flex items-center gap-1">
-                  <AlertCircle className="h-3 w-3 sm:h-4 sm:w-4" />
+                  <CircleAlert className="h-3 w-3 sm:h-4 sm:w-4" />
                   {errors.email.message}
                 </p>
               )}
@@ -215,7 +215,7 @@ export function LoginForm({
               />
               {errors.password && (
                 <p className="text-xs sm:text-sm text-red-600 dark:text-red-400 flex items-center gap-1">
-                  <AlertCircle className="h-3 w-3 sm:h-4 sm:w-4" />
+                  <CircleAlert className="h-3 w-3 sm:h-4 sm:w-4" />
                   {errors.password.message}
                 </p>
               )}
@@ -267,7 +267,7 @@ export function LoginForm({
                 </>
               ) : apiHealthStatus && !apiHealthStatus.endpoints.auth ? (
                 <>
-                  <AlertCircle className="mr-2 h-4 w-4 sm:h-5 sm:w-5" />
+                  <CircleAlert className="mr-2 h-4 w-4 sm:h-5 sm:w-5" />
                   <span className="hidden sm:inline">Login Mungkin Bermasalah</span>
                   <span className="sm:hidden">Login Issue</span>
                 </>
@@ -282,7 +282,7 @@ export function LoginForm({
             {/* Service Status Warning */}
             {isApiOnline && apiHealthStatus && !apiHealthStatus.endpoints.auth && (
               <div className="flex items-start gap-2 p-3 text-xs bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
-                <AlertCircle className="h-4 w-4 text-yellow-600 dark:text-yellow-400 mt-0.5 flex-shrink-0" />
+                <CircleAlert className="h-4 w-4 text-yellow-600 dark:text-yellow-400 mt-0.5 flex-shrink-0" />
                 <div className="text-yellow-800 dark:text-yellow-200">
                   <div className="font-medium">Peringatan Layanan Autentikasi</div>
                   <div className="mt-1">

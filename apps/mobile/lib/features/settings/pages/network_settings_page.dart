@@ -240,6 +240,29 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> {
     }
   }
 
+  Future<void> _useADBReverseConfig() async {
+    try {
+      // Set IP to localhost (127.0.0.1)
+      await ConfigService.setManualIP('127.0.0.1', enabled: true);
+      
+      // Set Port to 8080
+      await ConfigService.setAPIPort(8080);
+      
+      // Force refresh configuration
+      await _refreshAPIClientConfiguration();
+      await _loadConfiguration();
+      
+      if (kDebugMode) {
+        _logger.i('✅ [DEBUG] Configured for ADB Reverse (127.0.0.1:8080)');
+      }
+      
+      _showSnackBar('Configured for ADB Reverse (localhost:8080) ✅', Colors.green);
+    } catch (e) {
+      _logger.e('Failed to configure for ADB Reverse: $e');
+      _showSnackBar('Failed to configure: $e', Colors.red);
+    }
+  }
+
   Future<void> _setEnvironment(Environment environment) async {
     try {
       await ConfigService.setEnvironment(environment);

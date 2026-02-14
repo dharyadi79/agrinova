@@ -16,8 +16,6 @@ import {
   RefreshCw,
   BarChart3,
   Clock,
-  Wifi,
-  WifiOff
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 // Import our components with optimized lazy loading
@@ -41,10 +39,12 @@ import {
 } from '@/lib/api/super-admin-api';
 import { AuthDebugger } from '@/lib/debug/auth-debug';
 
-// Import hooks for Pure WebSocket real-time updates
-import { usePureWebSocket } from '@/lib/socket/pure-websocket-provider';
 import { usePureWebSocketDashboard } from '@/hooks/use-pure-websocket-dashboard';
 import { withPerformanceMonitoring } from '@/lib/monitoring/dashboard-performance';
+
+// Apollo Client for direct GraphQL queries
+import { apolloClient } from '@/lib/apollo/client';
+import { GET_SYSTEM_ACTIVITY_LOGS } from '@/lib/apollo/queries/super-admin';
 
 // Memoized Statistics Cards Component for better performance
 const StatisticsCards = memo(({ systemStats }: { systemStats: SystemStatistics | null }) => {
@@ -54,10 +54,10 @@ const StatisticsCards = memo(({ systemStats }: { systemStats: SystemStatistics |
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-          System Overview
+          Ringkasan Sistem
         </h2>
         <Badge variant="secondary" className="px-3 py-1">
-          Last updated: {systemStats.lastUpdated.toLocaleTimeString()}
+          Terakhir diperbarui: {systemStats.lastUpdated.toLocaleTimeString()}
         </Badge>
       </div>
       
@@ -65,7 +65,7 @@ const StatisticsCards = memo(({ systemStats }: { systemStats: SystemStatistics |
         <Card className="relative overflow-hidden border-0 shadow-lg bg-gradient-to-br from-blue-500 to-blue-600 text-white">
           <div className="absolute inset-0 bg-black/10"></div>
           <CardHeader className="relative flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-blue-50">Total Users</CardTitle>
+            <CardTitle className="text-sm font-medium text-blue-50">Total Pengguna</CardTitle>
             <Users className="h-5 w-5 text-blue-100" />
           </CardHeader>
           <CardContent className="relative">
@@ -73,7 +73,7 @@ const StatisticsCards = memo(({ systemStats }: { systemStats: SystemStatistics |
             <p className="text-xs text-blue-100">
               <span className="inline-flex items-center">
                 <TrendingUp className="h-3 w-3 mr-1" />
-                +{systemStats.trends.users}% from last month
+                +{systemStats.trends.users}% dari bulan lalu
               </span>
             </p>
           </CardContent>
@@ -82,7 +82,7 @@ const StatisticsCards = memo(({ systemStats }: { systemStats: SystemStatistics |
         <Card className="relative overflow-hidden border-0 shadow-lg bg-gradient-to-br from-green-500 to-green-600 text-white">
           <div className="absolute inset-0 bg-black/10"></div>
           <CardHeader className="relative flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-green-50">Active Companies</CardTitle>
+            <CardTitle className="text-sm font-medium text-green-50">Perusahaan Aktif</CardTitle>
             <Building className="h-5 w-5 text-green-100" />
           </CardHeader>
           <CardContent className="relative">
@@ -90,7 +90,7 @@ const StatisticsCards = memo(({ systemStats }: { systemStats: SystemStatistics |
             <p className="text-xs text-green-100">
               <span className="inline-flex items-center">
                 <TrendingUp className="h-3 w-3 mr-1" />
-                +{systemStats.trends.companies}% from last month
+                +{systemStats.trends.companies}% dari bulan lalu
               </span>
             </p>
           </CardContent>
@@ -99,7 +99,7 @@ const StatisticsCards = memo(({ systemStats }: { systemStats: SystemStatistics |
         <Card className="relative overflow-hidden border-0 shadow-lg bg-gradient-to-br from-orange-500 to-orange-600 text-white">
           <div className="absolute inset-0 bg-black/10"></div>
           <CardHeader className="relative flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-orange-50">Multi-Assignments</CardTitle>
+            <CardTitle className="text-sm font-medium text-orange-50">Multi-Penugasan</CardTitle>
             <GitBranch className="h-5 w-5 text-orange-100" />
           </CardHeader>
           <CardContent className="relative">
@@ -109,7 +109,7 @@ const StatisticsCards = memo(({ systemStats }: { systemStats: SystemStatistics |
             <p className="text-xs text-orange-100">
               <span className="inline-flex items-center">
                 <TrendingUp className="h-3 w-3 mr-1" />
-                Multi-role assignments
+                Penugasan multi-peran
               </span>
             </p>
           </CardContent>
@@ -118,7 +118,7 @@ const StatisticsCards = memo(({ systemStats }: { systemStats: SystemStatistics |
         <Card className="relative overflow-hidden border-0 shadow-lg bg-gradient-to-br from-purple-500 to-purple-600 text-white">
           <div className="absolute inset-0 bg-black/10"></div>
           <CardHeader className="relative flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-purple-50">System Health</CardTitle>
+            <CardTitle className="text-sm font-medium text-purple-50">Kesehatan Sistem</CardTitle>
             {systemStats.systemHealth === 'healthy' ? (
               <CheckCircle className="h-5 w-5 text-green-200" />
             ) : (
@@ -146,10 +146,10 @@ const ActivitiesSection = memo(({ activities }: { activities: SystemActivity[] }
     const hours = Math.floor(diff / (1000 * 60 * 60));
     const days = Math.floor(diff / (1000 * 60 * 60 * 24));
 
-    if (days > 0) return `${days}d ago`;
-    if (hours > 0) return `${hours}h ago`;
-    if (minutes > 0) return `${minutes}m ago`;
-    return 'Just now';
+    if (days > 0) return `${days} hari lalu`;
+    if (hours > 0) return `${hours} jam lalu`;
+    if (minutes > 0) return `${minutes} menit lalu`;
+    return 'Baru saja';
   }, []);
 
   const getSeverityColor = useMemo(() => (severity: string) => {
@@ -168,10 +168,10 @@ const ActivitiesSection = memo(({ activities }: { activities: SystemActivity[] }
           <div className="p-2 bg-blue-500 rounded-lg">
             <Activity className="h-5 w-5 text-white" />
           </div>
-          Recent System Activities
+          Aktivitas Sistem Terkini
         </CardTitle>
         <CardDescription className="text-base">
-          Latest events and important system changes across the platform
+          Peristiwa terbaru dan perubahan penting di seluruh platform
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -194,7 +194,7 @@ const ActivitiesSection = memo(({ activities }: { activities: SystemActivity[] }
           <div className="flex items-center justify-center py-8 text-muted-foreground">
             <div className="text-center">
               <Clock className="h-8 w-8 mx-auto mb-2 opacity-50" />
-              <p>No recent activities</p>
+              <p>Belum ada aktivitas terbaru</p>
             </div>
           </div>
         )}
@@ -202,6 +202,57 @@ const ActivitiesSection = memo(({ activities }: { activities: SystemActivity[] }
     </Card>
   );
 });
+
+// Helper: fetch system activities via GraphQL and map to SystemActivity type
+async function fetchSystemActivityLogs(limit: number = 10): Promise<{ data: SystemActivity[] }> {
+  try {
+    const result = await apolloClient.query({
+      query: GET_SYSTEM_ACTIVITY_LOGS,
+      variables: { limit },
+      fetchPolicy: 'network-only',
+    });
+    const logs = result.data?.systemActivityLogs || [];
+    const mapped: SystemActivity[] = logs.map((log: any) => {
+      // Parse metadata for severity
+      let severity: SystemActivity['severity'] = 'info';
+      try {
+        const meta = log.metadata ? JSON.parse(log.metadata) : {};
+        if (meta.severity) severity = meta.severity;
+      } catch { /* ignore */ }
+
+      // Map GraphQL type to frontend type
+      const typeMap: Record<string, SystemActivity['type']> = {
+        COMPANY_CREATED: 'company_created',
+        COMPANY_UPDATED: 'assignment_updated',
+        COMPANY_SUSPENDED: 'system_alert',
+        COMPANY_ACTIVATED: 'company_created',
+        ADMIN_CREATED: 'user_created',
+        SYSTEM_SETTINGS_CHANGED: 'system_alert',
+        FEATURE_TOGGLED: 'system_alert',
+        SECURITY_EVENT: 'performance_alert',
+        DATABASE_MIGRATION: 'system_alert',
+        SYSTEM_RESTART: 'system_alert',
+        BACKUP_CREATED: 'system_alert',
+      };
+
+      return {
+        id: log.id,
+        type: typeMap[log.type] || 'system_alert',
+        title: log.description,
+        description: `oleh ${log.actor}`,
+        severity,
+        timestamp: new Date(log.timestamp),
+        companyId: log.companyId || undefined,
+        companyName: log.companyName || undefined,
+        metadata: log.metadata ? JSON.parse(log.metadata) : undefined,
+      } as SystemActivity;
+    });
+    return { data: mapped };
+  } catch (error) {
+    console.error('Failed to fetch system activity logs via GraphQL:', error);
+    return { data: [] };
+  }
+}
 
 export function SuperAdminDashboard() {
   // Data states
@@ -239,7 +290,7 @@ export function SuperAdminDashboard() {
         SuperAdminAPI.getAllUsers({ limit: 50 }), // Reduced limit for faster loading
         SuperAdminAPI.getSystemStatistics(),
         SuperAdminAPI.getMultiAssignmentAnalytics(),
-        SuperAdminAPI.getSystemActivities(1, 5) // Reduced activities for faster loading
+        fetchSystemActivityLogs(5) // Reduced activities for faster loading
       ]);
       
       // Batch state updates to prevent multiple re-renders
@@ -280,26 +331,13 @@ export function SuperAdminDashboard() {
     refreshing,
     error,
     lastUpdate,
-    connectionStatus,
-    isWebSocketConnected,
-    connectionQuality,
     activeChannels,
     messagesReceived,
     manualRefresh,
-    forceRefresh,
-    reconnect,
-    healthCheck,
-    getCachedData,
-    invalidateCache,
     onDataUpdate,
-    pushUpdate,
     getPerformanceMetrics,
     generatePerformanceReport,
-    withPerformanceTracking
   } = usePureWebSocketDashboard(loadDashboardData, websocketConfig);
-  
-  // WebSocket connection instance for direct control
-  const { socket } = usePureWebSocket();
 
   // Memoized real-time update handlers for performance
   const updateHandlers = useMemo(() => ({
@@ -332,7 +370,7 @@ export function SuperAdminDashboard() {
         .catch(console.error);
     },
     'data:system_activity_update': () => {
-      SuperAdminAPI.getSystemActivities(1, 5)
+      fetchSystemActivityLogs(5)
         .then(response => setActivities(response.data))
         .catch(console.error);
     }
@@ -420,12 +458,12 @@ export function SuperAdminDashboard() {
         <AlertTriangle className="h-12 w-12 text-red-500" />
         <div className="text-center">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">
-            Error Loading Dashboard
+            Gagal Memuat Dashboard
           </h3>
           <p className="text-muted-foreground mb-4">{error}</p>
           <Button onClick={manualRefresh} variant="outline">
             <RefreshCw className="h-4 w-4 mr-2" />
-            Try Again
+            Coba Lagi
           </Button>
         </div>
       </div>
@@ -438,43 +476,17 @@ export function SuperAdminDashboard() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
         <div>
           <h1 className="text-4xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
-            Super Admin Dashboard
+            Dashboard Super Admin
           </h1>
           <p className="text-muted-foreground mt-2 text-lg">
-            Complete oversight and control of the Agrinova ecosystem
+            Pengawasan dan kontrol penuh ekosistem Agrinova
           </p>
           <div className="flex items-center gap-4 mt-2">
-            {/* Pure WebSocket Connection Status */}
-            <Badge 
-              variant={isWebSocketConnected ? "default" : "secondary"}
-              className={`flex items-center gap-1 ${
-                connectionStatus === 'connected'
-                  ? 'bg-green-100 text-green-800 border-green-200' 
-                  : connectionStatus === 'reconnecting'
-                  ? 'bg-yellow-100 text-yellow-800 border-yellow-200'
-                  : 'bg-gray-100 text-gray-800 border-gray-200'
-              }`}
-            >
-              {connectionStatus === 'connected' ? (
-                <Wifi className="h-3 w-3" />
-              ) : connectionStatus === 'reconnecting' ? (
-                <Activity className="h-3 w-3 animate-pulse" />
-              ) : (
-                <WifiOff className="h-3 w-3" />
-              )}
-              {connectionStatus === 'connected' 
-                ? `Live WebSocket (${connectionQuality})` 
-                : connectionStatus === 'reconnecting'
-                ? 'Reconnecting...'
-                : 'WebSocket Offline'
-              }
-            </Badge>
-            
             {/* WebSocket Channels Status */}
             {activeChannels.length > 0 && (
               <Badge variant="outline" className="flex items-center gap-1">
                 <GitBranch className="h-3 w-3" />
-                {activeChannels.length} Channels Active
+                {activeChannels.length} Kanal Aktif
               </Badge>
             )}
             
@@ -482,14 +494,14 @@ export function SuperAdminDashboard() {
             {messagesReceived > 0 && (
               <Badge variant="outline" className="flex items-center gap-1">
                 <BarChart3 className="h-3 w-3" />
-                {messagesReceived} Messages
+                {messagesReceived} Pesan
               </Badge>
             )}
             
             {/* Last Update */}
             {lastUpdate && (
               <span className="text-xs text-muted-foreground">
-                Last: {lastUpdate.toLocaleTimeString()}
+                Terakhir: {lastUpdate.toLocaleTimeString()}
               </span>
             )}
             
@@ -518,27 +530,6 @@ export function SuperAdminDashboard() {
         </div>
         
         <div className="flex items-center gap-2">
-          {/* Pure WebSocket Controls */}
-          <Button
-            onClick={reconnect}
-            variant="ghost"
-            size="sm"
-            className="text-xs"
-          >
-            🔌 Reconnect
-          </Button>
-          
-          <Button
-            onClick={() => healthCheck().then(healthy => 
-              console.log('WebSocket Health Check:', healthy ? '✅ Healthy' : '❌ Unhealthy')
-            )}
-            variant="ghost"
-            size="sm"
-            className="text-xs"
-          >
-            🏥 Health Check
-          </Button>
-          
           {/* Manual Refresh */}
           <Button
             onClick={handleRefresh}
@@ -547,7 +538,7 @@ export function SuperAdminDashboard() {
             className="flex items-center gap-2 h-10 px-4 hover:bg-blue-50 dark:hover:bg-blue-950/20 border-blue-200 dark:border-blue-800"
           >
             <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh Data
+            Segarkan Data
           </Button>
         </div>
       </div>
@@ -557,10 +548,10 @@ export function SuperAdminDashboard() {
         <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/20 dark:to-indigo-950/20 p-6 rounded-xl border border-blue-100 dark:border-blue-800/50">
           <div className="mb-3">
             <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-1">
-              Global Search
+              Pencarian Global
             </h3>
             <p className="text-sm text-gray-600 dark:text-gray-400">
-              Search across all companies, users, estates, and divisions in the system
+              Cari di semua perusahaan, pengguna, estate, dan divisi dalam sistem
             </p>
           </div>
           <React.Suspense fallback={
@@ -569,7 +560,7 @@ export function SuperAdminDashboard() {
             <GlobalSearch
               onSearchResults={handleSearchResults}
               onEntitySelect={handleEntitySelect}
-              placeholder="Start typing to search..."
+              placeholder="Ketik untuk mencari..."
               className="w-full"
             />
           </React.Suspense>
@@ -589,7 +580,6 @@ export function SuperAdminDashboard() {
           <SuperAdminStatistics
             data={systemStats}
             loading={refreshing}
-            onRefresh={handleRefresh}
           />
         </motion.div>
       )}

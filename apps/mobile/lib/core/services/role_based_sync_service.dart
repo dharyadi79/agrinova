@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:logger/logger.dart';
 import '../database/enhanced_database_service.dart';
+import 'device_service.dart';
 import 'jwt_storage_service.dart';
 
 /// Role-Based Sync Service for Agrinova Mobile App
@@ -108,8 +109,8 @@ class RoleBasedSyncService {
         'data_usage_kb': dataUsageKb,
         'role_specific_metrics': roleSpecificMetrics != null ? jsonEncode(roleSpecificMetrics) : null,
       },
-      'log_id = ?',
-      [logId],
+      where: 'log_id = ?',
+      whereArgs: [logId],
     );
 
     _logger.d('Completed sync $logId: $recordsSuccessful/$recordsProcessed successful');
@@ -144,8 +145,8 @@ class RoleBasedSyncService {
         'error_message': errorMessage,
         'error_details': errorDetails,
       },
-      'log_id = ?',
-      [logId],
+      where: 'log_id = ?',
+      whereArgs: [logId],
     );
 
     _logger.e('Failed sync $logId: $errorMessage');
@@ -295,8 +296,7 @@ class RoleBasedSyncService {
   }
 
   Future<String> _getDeviceId() async {
-    // This would get the actual device ID
-    return 'device_${DateTime.now().millisecondsSinceEpoch}';
+    return DeviceService.getDeviceId();
   }
 
   Future<String> _getNetworkType() async {

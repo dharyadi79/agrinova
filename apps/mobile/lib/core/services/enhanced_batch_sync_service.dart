@@ -5,9 +5,11 @@ import 'dart:isolate';
 import 'dart:math';
 import 'package:logger/logger.dart';
 import 'package:uuid/uuid.dart';
+import 'package:sqflite/sqflite.dart';
 
 import '../database/enhanced_database_service.dart';
 import 'enhanced_conflict_resolution_service.dart';
+import 'graphql_sync_service.dart';
 
 /// Enhanced Batch Sync Service for Agrinova Mobile App
 /// 
@@ -62,7 +64,58 @@ class EnhancedBatchSyncService {
   }
   
   /// Stream of batch sync events
-  Stream<BatchSyncEvent>? get events => _eventController?.stream;
+  Stream<BatchSyncEvent> get eventStream => _eventController?.stream ?? Stream.empty();
+  
+  /// Get pending sync count
+  Future<int> getPendingSyncCount() async {
+    try {
+      final db = await _databaseService.database;
+      final result = await db.rawQuery('SELECT COUNT(*) as count FROM sync_queue WHERE status = ?', ['PENDING']);
+      return Sqflite.firstIntValue(result) ?? 0;
+    } catch (e) {
+      _logger.e('Error getting pending sync count', error: e);
+      return 0;
+    }
+  }
+  
+  /// Get current sync status
+  SyncServiceStatus getSyncStatus() {
+    return SyncServiceStatus(
+      isOnline: true,
+      isSyncing: _isSyncActive,
+      lastSuccessfulSync: null,
+    );
+  }
+
+  /// Force immediate synchronization
+  Future<BatchSyncResult> forceSyncNow() async {
+    // This is a simplified implementation that triggers a default batch sync
+    // In a real scenario, it might check all tables or specific high-priority ones
+    try {
+      final batchId = await queueBatchSync(
+        tableNames: ['gate_guest_logs', 'access_logs', 'gate_check_stats'],
+        priority: 10,
+        syncDirection: 'BIDIRECTIONAL',
+      );
+      
+      // Wait for the batch to complete (this is a simplification, normally queueBatchSync returns immediately)
+      // For now, we return a success result assuming the queue accepted it
+      return BatchSyncResult(
+        success: true,
+        message: 'Batch sync queued: $batchId',
+        batchId: batchId,
+        recordsProcessed: 0,
+      );
+    } catch (e) {
+      return BatchSyncResult(
+        success: false,
+        message: 'Failed to force sync: $e',
+        batchId: '',
+        recordsProcessed: 0,
+        errors: [e.toString()],
+      );
+    }
+  }
   
   /// Queue a batch sync operation
   Future<String> queueBatchSync({
@@ -322,7 +375,7 @@ class EnhancedBatchSyncService {
       final batchId = _uuid.v4();
       final sessionId = _uuid.v4();
       
-      final tablesToSync = tableNames ?? ['guest_logs', 'gate_check_records'];
+      final tablesToSync = tableNames ?? ['gate_guest_logs', 'gate_check_records'];
       
       _logger.i('Starting cross-device sync for devices: ${deviceIds.join(', ')}');
       
@@ -1015,6 +1068,8 @@ class BatchSyncResult {
   double get conflictRate => totalRecordsProcessed > 0
       ? totalConflictsDetected / totalRecordsProcessed
       : 0.0;
+
+  String get message => errorMessage ?? (success ? 'Batch sync completed successfully' : 'Batch sync failed');
 }
 
 class TableSyncResult {

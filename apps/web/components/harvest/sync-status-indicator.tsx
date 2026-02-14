@@ -7,7 +7,7 @@ import {
   CloudOff,
   RotateCcw,
   CheckCircle,
-  AlertCircle,
+  CircleAlert,
   WifiOff,
   RefreshCw,
   Clock
@@ -113,7 +113,7 @@ export function SyncStatusIndicator({
 
     if (syncStatus.syncError) {
       return {
-        icon: AlertCircle,
+        icon: CircleAlert,
         color: 'text-red-500',
         bgColor: 'bg-red-50',
         borderColor: 'border-red-200',

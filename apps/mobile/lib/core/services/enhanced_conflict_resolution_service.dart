@@ -23,11 +23,12 @@ class EnhancedConflictResolutionService {
   
   final Logger _logger = Logger();
   final Uuid _uuid = const Uuid();
-  late EnhancedDatabaseService _databaseService;
+  EnhancedDatabaseService? _databaseService;
+  bool _isInitialized = false;
   
   // Resolution strategy configuration
   static const Map<String, double> _autoResolutionConfidenceThresholds = {
-    'guest_logs': 0.8,           // High confidence for guest logs
+    'gate_guest_logs': 0.8,           // High confidence for guest logs
     'gate_check_records': 0.7,   // Medium-high for gate checks
     'harvest_records': 0.9,      // Very high for harvest data
     'notifications': 0.6,        // Lower threshold for notifications
@@ -47,9 +48,21 @@ class EnhancedConflictResolutionService {
     'metadata': 25,              // Metadata less critical
   };
   
+  /// Check if service is initialized
+  bool get isInitialized => _isInitialized;
+  
+  /// Ensure service is initialized before use
+  Future<void> _ensureInitialized() async {
+    if (!_isInitialized) {
+      await initialize();
+    }
+  }
+  
   /// Initialize the conflict resolution service
   Future<void> initialize() async {
+    if (_isInitialized) return;
     _databaseService = EnhancedDatabaseService();
+    _isInitialized = true;
     _logger.i('Enhanced Conflict Resolution Service initialized');
   }
   
@@ -148,8 +161,9 @@ class EnhancedConflictResolutionService {
     String? userId,
   }) async {
     try {
+      await _ensureInitialized();
       // Retrieve conflict from database
-      final db = await _databaseService.database;
+      final db = await _databaseService!.database;
       final conflictRows = await db.query(
         'sync_conflicts_enhanced',
         where: 'conflict_id = ?',
@@ -195,7 +209,7 @@ class EnhancedConflictResolutionService {
       }
       
       // Special handling for cross-device QR operations
-      if (conflictData['table_name'] == 'guest_logs') {
+      if (conflictData['table_name'] == 'gate_guest_logs') {
         final qrResolution = _resolveQRConflict(localData, serverData);
         if (qrResolution != null) {
           resolvedData.addAll(qrResolution);
@@ -252,8 +266,9 @@ class EnhancedConflictResolutionService {
     String? resolutionNotes,
   }) async {
     try {
+      await _ensureInitialized();
       // Retrieve conflict from database
-      final db = await _databaseService.database;
+      final db = await _databaseService!.database;
       final conflictRows = await db.query(
         'sync_conflicts_enhanced',
         where: 'conflict_id = ?',
@@ -373,7 +388,8 @@ class EnhancedConflictResolutionService {
     bool autoResolvableOnly = false,
   }) async {
     try {
-      final db = await _databaseService.database;
+      await _ensureInitialized();
+      final db = await _databaseService!.database;
       
       String whereClause = "status = 'PENDING'";
       List<dynamic> whereArgs = [];
@@ -528,7 +544,7 @@ class EnhancedConflictResolutionService {
     }
     
     // Check for cross-device specific conflicts (QR operations)
-    if (tableName == 'guest_logs' && 
+    if (tableName == 'gate_guest_logs' && 
         (conflictingFields.contains('qr_intent_type') || 
          conflictingFields.contains('status'))) {
       return 'CROSS_DEVICE_CONFLICT';
@@ -750,7 +766,8 @@ class EnhancedConflictResolutionService {
     required double confidence,
     String? transactionId,
   }) async {
-    final db = await _databaseService.database;
+    await _ensureInitialized();
+    final db = await _databaseService!.database;
     
     await db.insert('sync_conflicts_enhanced', {
       'conflict_id': conflictId,
@@ -815,7 +832,7 @@ class EnhancedConflictResolutionService {
       
       // Detect conflicts specifically for guest logs
       final detectionResult = await detectConflicts(
-        tableName: 'guest_logs',
+        tableName: 'gate_guest_logs',
         recordId: localData['guest_id'] ?? serverData['guest_id'] ?? conflictId,
         localData: localData,
         serverData: serverData,
@@ -834,7 +851,7 @@ class EnhancedConflictResolutionService {
       final resolvedData = _resolveGuestLogData(localData, serverData);
       
       // Store resolution
-      final db = await _databaseService.database;
+      final db = await _databaseService!.database;
       await db.update(
         'sync_conflicts_enhanced',
         {
@@ -939,9 +956,9 @@ class EnhancedConflictResolutionService {
       if (guestLogId == null) return;
       
       // Check if we have local data for this guest log
-      final db = await _databaseService.database;
+      final db = await _databaseService!.database;
       final localRecords = await db.query(
-        'guest_logs',
+        'gate_guest_logs',
         where: 'guest_id = ? OR server_record_id = ?',
         whereArgs: [guestLogId, guestLogId],
       );
@@ -964,7 +981,7 @@ class EnhancedConflictResolutionService {
       if (conflictResult.success && conflictResult.resolvedData != null) {
         // Update local record with resolved data
         await db.update(
-          'guest_logs',
+          'gate_guest_logs',
           {
             ...conflictResult.resolvedData!,
             'sync_status': 'SYNCED',
@@ -987,16 +1004,15 @@ class EnhancedConflictResolutionService {
   /// Insert server guest log data
   Future<void> _insertServerGuestLog(Map<String, dynamic> serverGuestLog) async {
     try {
-      final db = await _databaseService.database;
+      await _ensureInitialized();
+      final db = await _databaseService!.database;
       
       // Transform server data to local schema
       final localData = {
         'guest_id': serverGuestLog['id'] ?? _uuid.v4(),
-        'guest_name': serverGuestLog['guestName'] ?? serverGuestLog['guest_name'],
-        'guest_company': serverGuestLog['guestCompany'] ?? serverGuestLog['guest_company'],
-        'guest_purpose': serverGuestLog['purpose'] ?? serverGuestLog['guest_purpose'],
+        'driver_name': serverGuestLog['driverName'] ?? serverGuestLog['driver_name'] ?? serverGuestLog['guestName'],
+        'destination': serverGuestLog['destination'] ?? serverGuestLog['purpose'] ?? '',
         'vehicle_plate': serverGuestLog['vehiclePlate'] ?? serverGuestLog['vehicle_plate'],
-        'destination': serverGuestLog['destination'],
         'entry_time': serverGuestLog['entryAt'] != null 
           ? DateTime.parse(serverGuestLog['entryAt']).millisecondsSinceEpoch
           : DateTime.now().millisecondsSinceEpoch,
@@ -1014,7 +1030,7 @@ class EnhancedConflictResolutionService {
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       };
       
-      await db.insert('guest_logs', localData);
+      await db.insert('gate_guest_logs', localData);
       _logger.d('Inserted server guest log: ${serverGuestLog['id']}');
       
     } catch (e) {
@@ -1030,8 +1046,7 @@ class EnhancedConflictResolutionService {
     final resolved = Map<String, dynamic>.from(localData);
     
     // Merge core guest information (prefer server for consistency)
-    resolved['guest_name'] = serverData['guest_name'] ?? localData['guest_name'];
-    resolved['guest_company'] = serverData['guest_company'] ?? localData['guest_company'];
+    resolved['driver_name'] = serverData['driver_name'] ?? localData['driver_name'];
     resolved['vehicle_plate'] = serverData['vehicle_plate'] ?? localData['vehicle_plate'];
     
     // Handle entry and exit times (Intent-Based QR logic)
@@ -1054,12 +1069,7 @@ class EnhancedConflictResolutionService {
       resolved['exit_time'] = localExitTime ?? serverExitTime;
     }
     
-    // Resolve status based on exit time
-    if (resolved['exit_time'] != null) {
-      resolved['status'] = 'EXITED';
-    } else {
-      resolved['status'] = 'INSIDE';
-    }
+    // generation_intent is the source of truth, no need to set status
     
     // Merge QR token data (prefer the one with actual token)
     resolved['qr_code_data'] = serverData['qr_code_data'] ?? localData['qr_code_data'];
@@ -1120,14 +1130,16 @@ class EnhancedConflictResolutionService {
   String _mapServerStatusToLocal(String? serverStatus) {
     switch (serverStatus?.toUpperCase()) {
       case 'ENTERED':
-        return 'INSIDE';
+      case 'INSIDE':
+        return 'ENTRY';
       case 'EXITED':
-        return 'EXITED';
+      case 'EXIT':
+        return 'EXIT';
       case 'CANCELLED':
       case 'INVALID':
         return 'CANCELLED';
       default:
-        return 'INSIDE';
+        return 'ENTRY';
     }
   }
   
@@ -1135,7 +1147,7 @@ class EnhancedConflictResolutionService {
   Future<List<ConflictSummary>> getGateCheckConflicts({String? userId}) async {
     return getPendingConflicts(
       userId: userId,
-      tableName: 'guest_logs',
+      tableName: 'gate_guest_logs',
     );
   }
   

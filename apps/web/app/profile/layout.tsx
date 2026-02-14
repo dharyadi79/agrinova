@@ -24,7 +24,7 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
   const dashboardPath = DEFAULT_DASHBOARD_PATHS[user.role];
 
   return (
-    <ProtectedRoute allowedRoles={['super_admin', 'company_admin', 'area_manager', 'manager', 'asisten', 'mandor', 'satpam']}>
+    <ProtectedRoute allowedRoles={['SUPER_ADMIN', 'COMPANY_ADMIN', 'AREA_MANAGER', 'MANAGER', 'ASISTEN', 'MANDOR', 'SATPAM', 'TIMBANGAN', 'GRADING']}>
       <DashboardLayout
         title="Profil Saya"
         description="Kelola informasi profil dan preferensi akun Anda"

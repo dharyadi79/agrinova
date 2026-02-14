@@ -227,18 +227,18 @@ export function SystemHealthMonitor({
     switch (status) {
       case 'healthy':
       case 'connected':
-        return 'text-green-600 bg-green-100 border-green-200';
+        return 'text-status-success bg-status-success-background border-status-success/20';
       case 'warning':
       case 'degraded':
-        return 'text-yellow-600 bg-yellow-100 border-yellow-200';
+        return 'text-status-warning bg-status-warning-background border-status-warning/20';
       case 'critical':
       case 'down':
       case 'disconnected':
-        return 'text-red-600 bg-red-100 border-red-200';
+        return 'text-status-error bg-status-error-background border-status-error/20';
       case 'maintenance':
-        return 'text-blue-600 bg-blue-100 border-blue-200';
+        return 'text-status-info bg-status-info-background border-status-info/20';
       default:
-        return 'text-gray-600 bg-gray-100 border-gray-200';
+        return 'text-muted-foreground bg-muted border-border';
     }
   };
   
@@ -280,9 +280,9 @@ export function SystemHealthMonitor({
   };
   
   const getTrendColor = (value: number, threshold: { good: number; warning: number }) => {
-    if (value <= threshold.good) return 'text-green-600';
-    if (value <= threshold.warning) return 'text-yellow-600';
-    return 'text-red-600';
+    if (value <= threshold.good) return 'text-status-success';
+    if (value <= threshold.warning) return 'text-status-warning';
+    return 'text-status-error';
   };
 
   return (
@@ -290,14 +290,14 @@ export function SystemHealthMonitor({
       {/* Header */}
       <div className="flex justify-between items-center">
         <div>
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">System Health Monitor</h2>
+          <h2 className="text-2xl font-bold text-foreground">System Health Monitor</h2>
           <div className="flex items-center gap-4 mt-1">
-            <p className="text-gray-600 dark:text-gray-400">
+            <p className="text-muted-foreground">
               Last updated: {lastRefresh.toLocaleString('id-ID')}
             </p>
             {enableSmartPolling && autoRefresh && (
               <Badge variant="outline" className="flex items-center gap-1">
-                <Activity className="h-3 w-3 animate-pulse text-green-600" />
+                <Activity className="h-3 w-3 animate-pulse text-status-success" />
                 <span className="text-xs">Smart Polling Active</span>
               </Badge>
             )}
@@ -433,11 +433,11 @@ export function SystemHealthMonitor({
                   {formatBytes(data.redis.memory.used)} (Peak: {formatBytes(data.redis.memory.peak)})
                 </span>
               </div>
-              <div className="w-full bg-gray-200 rounded-full h-2">
-                <div 
-                  className="bg-green-600 h-2 rounded-full" 
-                  style={{ 
-                    width: `${(data.redis.memory.used / data.redis.memory.peak) * 100}%` 
+              <div className="w-full bg-muted rounded-full h-2">
+                <div
+                  className="bg-status-success h-2 rounded-full"
+                  style={{
+                    width: `${(data.redis.memory.used / data.redis.memory.peak) * 100}%`
                   }}
                 />
               </div>
@@ -445,19 +445,19 @@ export function SystemHealthMonitor({
             
             <div className="grid grid-cols-2 gap-4 text-sm">
               <div>
-                <span className="text-gray-600">Operations/sec</span>
+                <span className="text-muted-foreground">Operations/sec</span>
                 <div className="font-medium">{data.redis.operations.opsPerSecond.toLocaleString()}</div>
               </div>
               <div>
-                <span className="text-gray-600">Hit Rate</span>
+                <span className="text-muted-foreground">Hit Rate</span>
                 <div className="font-medium">{data.redis.operations.hitRate.toFixed(1)}%</div>
               </div>
               <div>
-                <span className="text-gray-600">Keyspace</span>
+                <span className="text-muted-foreground">Keyspace</span>
                 <div className="font-medium">{data.redis.operations.keyspace.toLocaleString()}</div>
               </div>
               <div>
-                <span className="text-gray-600">Fragmentation</span>
+                <span className="text-muted-foreground">Fragmentation</span>
                 <div className="font-medium">{data.redis.memory.fragmentation.toFixed(2)}</div>
               </div>
             </div>
@@ -482,21 +482,21 @@ export function SystemHealthMonitor({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-2">
-                  <Cpu className="h-4 w-4 text-gray-500" />
+                  <Cpu className="h-4 w-4 text-muted-foreground" />
                   <span className="text-sm font-medium">CPU Usage</span>
                 </div>
                 <span className="text-sm font-bold">{data.system.cpu.usage.toFixed(1)}%</span>
               </div>
-              <div className="w-full bg-gray-200 rounded-full h-3">
-                <div 
+              <div className="w-full bg-muted rounded-full h-3">
+                <div
                   className={`h-3 rounded-full transition-all duration-300 ${
-                    data.system.cpu.usage > 80 ? 'bg-red-500' :
-                    data.system.cpu.usage > 60 ? 'bg-yellow-500' : 'bg-green-500'
+                    data.system.cpu.usage > 80 ? 'bg-status-error' :
+                    data.system.cpu.usage > 60 ? 'bg-status-warning' : 'bg-status-success'
                   }`}
                   style={{ width: `${data.system.cpu.usage}%` }}
                 />
               </div>
-              <div className="text-xs text-gray-500">
+              <div className="text-xs text-muted-foreground">
                 {data.system.cpu.cores} cores • Load: {data.system.cpu.load.map(l => l.toFixed(2)).join(', ')}
               </div>
             </div>
@@ -505,23 +505,23 @@ export function SystemHealthMonitor({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-2">
-                  <MemoryStick className="h-4 w-4 text-gray-500" />
+                  <MemoryStick className="h-4 w-4 text-muted-foreground" />
                   <span className="text-sm font-medium">Memory</span>
                 </div>
                 <span className="text-sm font-bold">
                   {formatPercentage(data.system.memory.used, data.system.memory.total)}
                 </span>
               </div>
-              <div className="w-full bg-gray-200 rounded-full h-3">
-                <div 
+              <div className="w-full bg-muted rounded-full h-3">
+                <div
                   className={`h-3 rounded-full transition-all duration-300 ${
-                    (data.system.memory.used / data.system.memory.total) > 0.8 ? 'bg-red-500' :
-                    (data.system.memory.used / data.system.memory.total) > 0.6 ? 'bg-yellow-500' : 'bg-blue-500'
+                    (data.system.memory.used / data.system.memory.total) > 0.8 ? 'bg-status-error' :
+                    (data.system.memory.used / data.system.memory.total) > 0.6 ? 'bg-status-warning' : 'bg-status-info'
                   }`}
                   style={{ width: `${(data.system.memory.used / data.system.memory.total) * 100}%` }}
                 />
               </div>
-              <div className="text-xs text-gray-500">
+              <div className="text-xs text-muted-foreground">
                 {formatBytes(data.system.memory.used)} / {formatBytes(data.system.memory.total)}
               </div>
             </div>
@@ -530,23 +530,23 @@ export function SystemHealthMonitor({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-2">
-                  <HardDrive className="h-4 w-4 text-gray-500" />
+                  <HardDrive className="h-4 w-4 text-muted-foreground" />
                   <span className="text-sm font-medium">Disk Space</span>
                 </div>
                 <span className="text-sm font-bold">
                   {formatPercentage(data.system.disk.used, data.system.disk.total)}
                 </span>
               </div>
-              <div className="w-full bg-gray-200 rounded-full h-3">
-                <div 
+              <div className="w-full bg-muted rounded-full h-3">
+                <div
                   className={`h-3 rounded-full transition-all duration-300 ${
-                    (data.system.disk.used / data.system.disk.total) > 0.9 ? 'bg-red-500' :
-                    (data.system.disk.used / data.system.disk.total) > 0.8 ? 'bg-yellow-500' : 'bg-purple-500'
+                    (data.system.disk.used / data.system.disk.total) > 0.9 ? 'bg-status-error' :
+                    (data.system.disk.used / data.system.disk.total) > 0.8 ? 'bg-status-warning' : 'bg-primary'
                   }`}
                   style={{ width: `${(data.system.disk.used / data.system.disk.total) * 100}%` }}
                 />
               </div>
-              <div className="text-xs text-gray-500">
+              <div className="text-xs text-muted-foreground">
                 {formatBytes(data.system.disk.used)} / {formatBytes(data.system.disk.total)}
               </div>
             </div>
@@ -555,7 +555,7 @@ export function SystemHealthMonitor({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-2">
-                  <Globe className="h-4 w-4 text-gray-500" />
+                  <Globe className="h-4 w-4 text-muted-foreground" />
                   <span className="text-sm font-medium">Network</span>
                 </div>
                 <span className="text-sm font-bold">{data.system.network.connections}</span>
@@ -563,20 +563,20 @@ export function SystemHealthMonitor({
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
                   <div className="flex items-center space-x-1">
-                    <Download className="h-3 w-3 text-green-600" />
+                    <Download className="h-3 w-3 text-status-success" />
                     <span>In</span>
                   </div>
                   <span>{formatBytes(data.system.network.inbound)}/s</span>
                 </div>
                 <div className="flex items-center justify-between text-xs">
                   <div className="flex items-center space-x-1">
-                    <Upload className="h-3 w-3 text-blue-600" />
+                    <Upload className="h-3 w-3 text-status-info" />
                     <span>Out</span>
                   </div>
                   <span>{formatBytes(data.system.network.outbound)}/s</span>
                 </div>
               </div>
-              <div className="text-xs text-gray-500">
+              <div className="text-xs text-muted-foreground">
                 {data.system.network.connections} active connections
               </div>
             </div>
@@ -596,37 +596,37 @@ export function SystemHealthMonitor({
           <CardContent className="space-y-4">
             <div className="grid grid-cols-3 gap-4">
               <div className="text-center">
-                <div className="text-2xl font-bold text-red-600">
+                <div className="text-2xl font-bold text-status-error">
                   {data.monitoring.alerts.critical}
                 </div>
-                <div className="text-xs text-gray-600">Critical</div>
+                <div className="text-xs text-muted-foreground">Critical</div>
               </div>
               <div className="text-center">
-                <div className="text-2xl font-bold text-yellow-600">
+                <div className="text-2xl font-bold text-status-warning">
                   {data.monitoring.alerts.warning}
                 </div>
-                <div className="text-xs text-gray-600">Warning</div>
+                <div className="text-xs text-muted-foreground">Warning</div>
               </div>
               <div className="text-center">
-                <div className="text-2xl font-bold text-blue-600">
+                <div className="text-2xl font-bold text-status-info">
                   {data.monitoring.alerts.info}
                 </div>
-                <div className="text-xs text-gray-600">Info</div>
+                <div className="text-xs text-muted-foreground">Info</div>
               </div>
             </div>
             
-            <div className="pt-4 border-t">
+            <div className="pt-4 border-t border-border">
               <div className="flex justify-between items-center text-sm">
                 <span>Notifications Sent</span>
                 <span className="font-medium">{data.monitoring.notifications.sent}</span>
               </div>
               <div className="flex justify-between items-center text-sm">
                 <span>Failed Notifications</span>
-                <span className="font-medium text-red-600">{data.monitoring.notifications.failed}</span>
+                <span className="font-medium text-status-error">{data.monitoring.notifications.failed}</span>
               </div>
               <div className="flex justify-between items-center text-sm">
                 <span>Pending</span>
-                <span className="font-medium text-yellow-600">{data.monitoring.notifications.pending}</span>
+                <span className="font-medium text-status-warning">{data.monitoring.notifications.pending}</span>
               </div>
             </div>
           </CardContent>

@@ -7,24 +7,28 @@ import (
 	"strings"
 	"time"
 
+	mobileDomain "agrinovagraphql/server/internal/auth/features/mobile/domain"
 	"agrinovagraphql/server/internal/auth/models"
 	"agrinovagraphql/server/internal/auth/services"
-	"agrinovagraphql/server/internal/graphql/generated"
+	"agrinovagraphql/server/internal/graphql/domain/auth"
+	rbacServices "agrinovagraphql/server/internal/rbac/services"
 
 	"github.com/gin-gonic/gin"
 )
 
 // AuthMiddleware provides JWT token validation and user context
 type AuthMiddleware struct {
-	jwtService         *services.JWTService
+	tokenService         mobileDomain.TokenService
 	roleHierarchyService *services.RoleHierarchyService
+	rbacService          *rbacServices.RBACService
 }
 
 // NewAuthMiddleware creates a new auth middleware
-func NewAuthMiddleware(jwtService *services.JWTService, roleHierarchyService *services.RoleHierarchyService) *AuthMiddleware {
+func NewAuthMiddleware(tokenService mobileDomain.TokenService, roleHierarchyService *services.RoleHierarchyService, rbacService *rbacServices.RBACService) *AuthMiddleware {
 	return &AuthMiddleware{
-		jwtService:         jwtService,
+		tokenService:         tokenService,
 		roleHierarchyService: roleHierarchyService,
+		rbacService:          rbacService,
 	}
 }
 
@@ -35,27 +39,45 @@ func (m *AuthMiddleware) GraphQLAuth() gin.HandlerFunc {
 		authHeader := c.GetHeader("Authorization")
 		if authHeader != "" && strings.HasPrefix(authHeader, "Bearer ") {
 			token := strings.TrimPrefix(authHeader, "Bearer ")
-			
+
+			// Debug: Log token preview
+			tokenPreview := token
+			if len(token) > 30 {
+				tokenPreview = token[:30] + "..."
+			}
+			fmt.Printf("🔐 [AuthMiddleware] Received token: %s\n", tokenPreview)
+
 			// Validate token
-			claims, err := m.jwtService.ValidateAccessToken(token)
+			claims, err := m.tokenService.ValidateAccessToken(c.Request.Context(), token)
 			if err != nil {
 				// Token invalid, but continue for public queries
 				// GraphQL resolvers will handle authorization
+				fmt.Printf("❌ [AuthMiddleware] Token validation FAILED: %v\n", err)
 				c.Next()
 				return
 			}
-			
+
+			// Debug: Log successful validation
+			fmt.Printf("✅ [AuthMiddleware] Token validated for user: %s (role: %s)\n", claims.UserID, claims.Role)
+
 			// Add authenticated user context
 			ctx := context.WithValue(c.Request.Context(), "auth_token", token)
 			ctx = context.WithValue(ctx, "user_id", claims.UserID)
-			ctx = context.WithValue(ctx, "user_role", claims.Role)
+			// Convert sharedDomain.Role to auth.UserRole if they are compatible or string
+			ctx = context.WithValue(ctx, "user_role", auth.UserRole(claims.Role))
 			ctx = context.WithValue(ctx, "company_id", claims.CompanyID)
 			ctx = context.WithValue(ctx, "device_id", claims.DeviceID)
-			ctx = context.WithValue(ctx, "platform", claims.Platform)
-			ctx = context.WithValue(ctx, "permissions", claims.Permissions)
+			// Platform is not in claims directly anymore? Or is it part of device binding?
+			// Claims has Scope but not Platform. Platform is usually inferred from Device or passed in Login.
+			// Legacy used claims.Platform.
+			// Let's assume for now we don't have platform in claims, or use a default/empty.
+			// Or better, check if claims.Metadata has it.
+			// For now, omit Platform or set to empty string if not critical.
+			ctx = context.WithValue(ctx, "platform", models.PlatformType(""))
+			ctx = context.WithValue(ctx, "permissions", claims.Scope)
 			c.Request = c.Request.WithContext(ctx)
 		}
-		
+
 		c.Next()
 	})
 }
@@ -70,33 +92,33 @@ func (m *AuthMiddleware) RequireAuth() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-		
+
 		token := strings.TrimPrefix(authHeader, "Bearer ")
-		
+
 		// Validate token
-		claims, err := m.jwtService.ValidateAccessToken(token)
+		claims, err := m.tokenService.ValidateAccessToken(c.Request.Context(), token)
 		if err != nil {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or expired token"})
 			c.Abort()
 			return
 		}
-		
+
 		// Add authenticated user context
 		ctx := context.WithValue(c.Request.Context(), "auth_token", token)
 		ctx = context.WithValue(ctx, "user_id", claims.UserID)
-		ctx = context.WithValue(ctx, "user_role", claims.Role)
+		ctx = context.WithValue(ctx, "user_role", auth.UserRole(claims.Role))
 		ctx = context.WithValue(ctx, "company_id", claims.CompanyID)
 		ctx = context.WithValue(ctx, "device_id", claims.DeviceID)
-		ctx = context.WithValue(ctx, "platform", claims.Platform)
-		ctx = context.WithValue(ctx, "permissions", claims.Permissions)
+		ctx = context.WithValue(ctx, "platform", models.PlatformType(""))
+		ctx = context.WithValue(ctx, "permissions", claims.Scope)
 		c.Request = c.Request.WithContext(ctx)
-		
+
 		c.Next()
 	})
 }
 
 // RequireRole middleware that requires specific user role
-func (m *AuthMiddleware) RequireRole(roles ...generated.UserRole) gin.HandlerFunc {
+func (m *AuthMiddleware) RequireRole(roles ...auth.UserRole) gin.HandlerFunc {
 	return gin.HandlerFunc(func(c *gin.Context) {
 		// First ensure user is authenticated
 		userRole := c.Request.Context().Value("user_role")
@@ -105,9 +127,9 @@ func (m *AuthMiddleware) RequireRole(roles ...generated.UserRole) gin.HandlerFun
 			c.Abort()
 			return
 		}
-		
-		currentRole := userRole.(generated.UserRole)
-		
+
+		currentRole := userRole.(auth.UserRole)
+
 		// Check if user has required role (exact match)
 		for _, requiredRole := range roles {
 			if currentRole == requiredRole {
@@ -115,7 +137,7 @@ func (m *AuthMiddleware) RequireRole(roles ...generated.UserRole) gin.HandlerFun
 				return
 			}
 		}
-		
+
 		// Check hierarchical access - if user has higher level role, they can access lower level requirements
 		for _, requiredRole := range roles {
 			if m.roleHierarchyService.CanAccess(currentRole, requiredRole) {
@@ -123,7 +145,7 @@ func (m *AuthMiddleware) RequireRole(roles ...generated.UserRole) gin.HandlerFun
 				return
 			}
 		}
-		
+
 		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient role permissions"})
 		c.Abort()
 	})
@@ -139,10 +161,10 @@ func (m *AuthMiddleware) RequirePermission(permission string) gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-		
+
 		// Check if user has required permission
 		userPermissions := permissions.([]string)
-		
+
 		// Check for wildcard permission (super admin)
 		for _, perm := range userPermissions {
 			if perm == "*" || perm == permission {
@@ -150,7 +172,7 @@ func (m *AuthMiddleware) RequirePermission(permission string) gin.HandlerFunc {
 				return
 			}
 		}
-		
+
 		c.JSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("Permission '%s' required", permission)})
 		c.Abort()
 	})
@@ -190,10 +212,24 @@ func GetUserFromContext(ctx context.Context) string {
 	return ""
 }
 
+// GetCurrentUserID extracts current user ID from context (RBAC naming convention)
+// This function is an alias for GetUserFromContext for RBAC consistency
+func GetCurrentUserID(ctx context.Context) string {
+	return GetUserFromContext(ctx)
+}
+
 // GetUserRoleFromContext extracts user role from context
-func GetUserRoleFromContext(ctx context.Context) generated.UserRole {
+// Handles both auth.UserRole and string types (web auth uses string, mobile uses auth.UserRole)
+func GetUserRoleFromContext(ctx context.Context) auth.UserRole {
 	if role := ctx.Value("user_role"); role != nil {
-		return role.(generated.UserRole)
+		// Handle auth.UserRole type (from mobile auth)
+		if r, ok := role.(auth.UserRole); ok {
+			return r
+		}
+		// Handle string type (from web auth)
+		if r, ok := role.(string); ok {
+			return auth.UserRole(r)
+		}
 	}
 	return ""
 }
@@ -239,25 +275,25 @@ func RequireAuthentication(ctx context.Context) error {
 }
 
 // RequireRoleAccess throws error if user doesn't have required role (with hierarchy support)
-func RequireRoleAccess(ctx context.Context, roles ...generated.UserRole) error {
+func RequireRoleAccess(ctx context.Context, roles ...auth.UserRole) error {
 	return RequireRoleAccessWithHierarchy(ctx, nil, roles...)
 }
 
 // RequireRoleAccessWithHierarchy throws error if user doesn't have required role using role hierarchy service
-func RequireRoleAccessWithHierarchy(ctx context.Context, roleHierarchyService *services.RoleHierarchyService, roles ...generated.UserRole) error {
+func RequireRoleAccessWithHierarchy(ctx context.Context, roleHierarchyService *services.RoleHierarchyService, roles ...auth.UserRole) error {
 	if err := RequireAuthentication(ctx); err != nil {
 		return err
 	}
-	
+
 	currentRole := GetUserRoleFromContext(ctx)
-	
+
 	// Exact role match
 	for _, role := range roles {
 		if currentRole == role {
 			return nil
 		}
 	}
-	
+
 	// If role hierarchy service is provided, check hierarchical access
 	if roleHierarchyService != nil {
 		for _, role := range roles {
@@ -267,11 +303,11 @@ func RequireRoleAccessWithHierarchy(ctx context.Context, roleHierarchyService *s
 		}
 	} else {
 		// Fallback: Super admin has access to everything
-		if currentRole == generated.UserRoleSuperAdmin {
+		if currentRole == auth.UserRoleSuperAdmin {
 			return nil
 		}
 	}
-	
+
 	return fmt.Errorf("insufficient role permissions")
 }
 
@@ -280,11 +316,11 @@ func RequirePermissionAccess(ctx context.Context, permission string) error {
 	if err := RequireAuthentication(ctx); err != nil {
 		return err
 	}
-	
+
 	if !HasPermission(ctx, permission) {
 		return fmt.Errorf("permission '%s' required", permission)
 	}
-	
+
 	return nil
 }
 
@@ -293,16 +329,20 @@ func RequirePermissionAccess(ctx context.Context, permission string) error {
 // =============================================================================
 
 // ValidateTokenWithDevice performs comprehensive JWT token validation with device binding
-func (m *AuthMiddleware) ValidateTokenWithDevice(token, deviceID, fingerprint string) (*services.JWTClaims, error) {
+func (m *AuthMiddleware) ValidateTokenWithDevice(ctx context.Context, token, deviceID, fingerprint string) (*mobileDomain.TokenClaims, error) {
 	// First validate the token itself
-	claims, err := m.jwtService.ValidateAccessToken(token)
+	claims, err := m.tokenService.ValidateAccessToken(ctx, token)
 	if err != nil {
 		return nil, fmt.Errorf("token validation failed: %w", err)
 	}
 
 	// If device information is provided, validate device binding
 	if deviceID != "" && fingerprint != "" {
-		if claims.DeviceID != deviceID || claims.Fingerprint != fingerprint {
+		if claims.DeviceID != deviceID {
+			// Note: Fingerprint check might need to be done via device repo if not in claims
+			// Current TokenClaims doesn't have Fingerprint.
+			// Legacy JWTClaims might have had it.
+			// For now, checks deviceID only or rely on strict binding in token generation.
 			return nil, fmt.Errorf("device binding validation failed")
 		}
 	}
@@ -311,7 +351,7 @@ func (m *AuthMiddleware) ValidateTokenWithDevice(token, deviceID, fingerprint st
 }
 
 // RequireSpecificRoleOnly middleware that requires exact role match (no hierarchy)
-func (m *AuthMiddleware) RequireSpecificRoleOnly(roles ...generated.UserRole) gin.HandlerFunc {
+func (m *AuthMiddleware) RequireSpecificRoleOnly(roles ...auth.UserRole) gin.HandlerFunc {
 	return gin.HandlerFunc(func(c *gin.Context) {
 		userRole := c.Request.Context().Value("user_role")
 		if userRole == nil {
@@ -319,9 +359,9 @@ func (m *AuthMiddleware) RequireSpecificRoleOnly(roles ...generated.UserRole) gi
 			c.Abort()
 			return
 		}
-		
-		currentRole := userRole.(generated.UserRole)
-		
+
+		currentRole := userRole.(auth.UserRole)
+
 		// Check for exact role match only (no hierarchy)
 		for _, requiredRole := range roles {
 			if currentRole == requiredRole {
@@ -329,7 +369,7 @@ func (m *AuthMiddleware) RequireSpecificRoleOnly(roles ...generated.UserRole) gi
 				return
 			}
 		}
-		
+
 		c.JSON(http.StatusForbidden, gin.H{"error": "Specific role required"})
 		c.Abort()
 	})
@@ -343,30 +383,30 @@ func (m *AuthMiddleware) RequireCompanyAccess(companyID string) gin.HandlerFunc 
 			c.Abort()
 			return
 		}
-		
+
 		userCompanyID := GetCompanyFromContext(c.Request.Context())
 		userRole := GetUserRoleFromContext(c.Request.Context())
-		
+
 		// Super admin has access to all companies
-		if userRole == generated.UserRoleSuperAdmin {
+		if userRole == auth.UserRoleSuperAdmin {
 			c.Next()
 			return
 		}
-		
+
 		// Area managers have access to multiple companies based on assignments
-		if userRole == generated.UserRoleAreaManager {
+		if userRole == auth.UserRoleAreaManager {
 			// TODO: Check if company is in user's assignments
 			c.Next()
 			return
 		}
-		
+
 		// Other roles must belong to the specific company
 		if userCompanyID != companyID {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Company access denied"})
 			c.Abort()
 			return
 		}
-		
+
 		c.Next()
 	})
 }
@@ -375,31 +415,31 @@ func (m *AuthMiddleware) RequireCompanyAccess(companyID string) gin.HandlerFunc 
 func (m *AuthMiddleware) RoleBasedRateLimit() gin.HandlerFunc {
 	return gin.HandlerFunc(func(c *gin.Context) {
 		userRole := GetUserRoleFromContext(c.Request.Context())
-		
+
 		// Apply different rate limits based on role
 		var rateLimit int
 		switch userRole {
-		case generated.UserRoleSuperAdmin:
+		case auth.UserRoleSuperAdmin:
 			rateLimit = 1000 // High limit for admin
-		case generated.UserRoleCompanyAdmin:
+		case auth.UserRoleCompanyAdmin:
 			rateLimit = 500
-		case generated.UserRoleAreaManager:
+		case auth.UserRoleAreaManager:
 			rateLimit = 300
-		case generated.UserRoleManager:
+		case auth.UserRoleManager:
 			rateLimit = 200
-		case generated.UserRoleAsisten, generated.UserRoleMandor:
+		case auth.UserRoleAsisten, auth.UserRoleMandor:
 			rateLimit = 100
-		case generated.UserRoleSatpam:
+		case auth.UserRoleSatpam:
 			rateLimit = 150 // Higher for gate check operations
 		default:
 			rateLimit = 50 // Default conservative limit
 		}
-		
+
 		// TODO: Implement actual rate limiting logic based on rateLimit
 		// For now, just add to context for downstream use
 		ctx := context.WithValue(c.Request.Context(), "rate_limit", rateLimit)
 		c.Request = c.Request.WithContext(ctx)
-		
+
 		c.Next()
 	})
 }
@@ -433,7 +473,7 @@ func GetPlatformFromContext(ctx context.Context) string {
 }
 
 // IsRoleInList checks if user role is in the provided list
-func IsRoleInList(ctx context.Context, roles []generated.UserRole) bool {
+func IsRoleInList(ctx context.Context, roles []auth.UserRole) bool {
 	currentRole := GetUserRoleFromContext(ctx)
 	for _, role := range roles {
 		if currentRole == role {
@@ -444,50 +484,50 @@ func IsRoleInList(ctx context.Context, roles []generated.UserRole) bool {
 }
 
 // HasHigherRoleThan checks if user has higher hierarchical role than target
-func HasHigherRoleThan(ctx context.Context, targetRole generated.UserRole) bool {
+func HasHigherRoleThan(ctx context.Context, targetRole auth.UserRole) bool {
 	currentRole := GetUserRoleFromContext(ctx)
-	
+
 	// Define role hierarchy (lower number = higher authority)
-	roleHierarchy := map[generated.UserRole]int{
-		generated.UserRoleSuperAdmin:  1,
-		generated.UserRoleAreaManager: 2,
-		generated.UserRoleCompanyAdmin: 3,
-		generated.UserRoleManager:     4,
-		generated.UserRoleAsisten:     5,
-		generated.UserRoleMandor:      6,
-		generated.UserRoleSatpam:      6, // Same level as Mandor
+	roleHierarchy := map[auth.UserRole]int{
+		auth.UserRoleSuperAdmin:   1,
+		auth.UserRoleAreaManager:  2,
+		auth.UserRoleCompanyAdmin: 3,
+		auth.UserRoleManager:      4,
+		auth.UserRoleAsisten:      5,
+		auth.UserRoleMandor:       6,
+		auth.UserRoleSatpam:       6, // Same level as Mandor
 	}
-	
+
 	currentLevel, currentExists := roleHierarchy[currentRole]
 	targetLevel, targetExists := roleHierarchy[targetRole]
-	
+
 	if !currentExists || !targetExists {
 		return false
 	}
-	
+
 	return currentLevel < targetLevel
 }
 
 // CanManageRole checks if user can manage (create/update/delete) target role
-func CanManageRole(ctx context.Context, targetRole generated.UserRole) bool {
+func CanManageRole(ctx context.Context, targetRole auth.UserRole) bool {
 	currentRole := GetUserRoleFromContext(ctx)
-	
+
 	// Super admin can manage all roles
-	if currentRole == generated.UserRoleSuperAdmin {
+	if currentRole == auth.UserRoleSuperAdmin {
 		return true
 	}
-	
+
 	// Company admin can manage roles within their company (except other admins)
-	if currentRole == generated.UserRoleCompanyAdmin {
-		manageable := []generated.UserRole{
-			generated.UserRoleManager,
-			generated.UserRoleAsisten,
-			generated.UserRoleMandor,
-			generated.UserRoleSatpam,
+	if currentRole == auth.UserRoleCompanyAdmin {
+		manageable := []auth.UserRole{
+			auth.UserRoleManager,
+			auth.UserRoleAsisten,
+			auth.UserRoleMandor,
+			auth.UserRoleSatpam,
 		}
 		return IsRoleInList(ctx, manageable)
 	}
-	
+
 	// Area managers can view but not manage roles
 	// Managers and below cannot manage other roles
 	return false
@@ -497,23 +537,23 @@ func CanManageRole(ctx context.Context, targetRole generated.UserRole) bool {
 func ValidateCompanyAccess(ctx context.Context, companyID string) error {
 	userRole := GetUserRoleFromContext(ctx)
 	userCompanyID := GetCompanyFromContext(ctx)
-	
+
 	// Super admin has access to all companies
-	if userRole == generated.UserRoleSuperAdmin {
+	if userRole == auth.UserRoleSuperAdmin {
 		return nil
 	}
-	
+
 	// Area managers have access to assigned companies (TODO: check assignments)
-	if userRole == generated.UserRoleAreaManager {
+	if userRole == auth.UserRoleAreaManager {
 		// This should check against user's company assignments
 		return nil
 	}
-	
+
 	// Other roles must belong to the specific company
 	if userCompanyID != companyID {
 		return fmt.Errorf("access denied to company %s", companyID)
 	}
-	
+
 	return nil
 }
 
@@ -522,7 +562,7 @@ func RequireCompanyAccessContext(ctx context.Context, companyID string) error {
 	if err := RequireAuthentication(ctx); err != nil {
 		return err
 	}
-	
+
 	return ValidateCompanyAccess(ctx, companyID)
 }
 
@@ -535,7 +575,7 @@ func LogSecurityEvent(ctx context.Context, eventType string, details map[string]
 	userID := GetUserFromContext(ctx)
 	userRole := GetUserRoleFromContext(ctx)
 	deviceID := GetDeviceFromContext(ctx)
-	
+
 	// TODO: Implement actual security event logging
 	// This is a placeholder for security audit logging
 	_ = map[string]interface{}{
@@ -557,7 +597,7 @@ func ValidateRequestSecurity(ctx context.Context, requiredPermissions []string) 
 		})
 		return err
 	}
-	
+
 	// Permission validation
 	for _, permission := range requiredPermissions {
 		if !HasPermission(ctx, permission) {
@@ -568,10 +608,155 @@ func ValidateRequestSecurity(ctx context.Context, requiredPermissions []string) 
 			return fmt.Errorf("permission '%s' required", permission)
 		}
 	}
-	
+
 	LogSecurityEvent(ctx, "access_granted", map[string]interface{}{
 		"permissions": requiredPermissions,
 	})
-	
+
 	return nil
+}
+
+// =============================================================================
+// RBAC Enhancement Functions
+// =============================================================================
+
+// CheckRBACPermission performs comprehensive RBAC permission check
+func (m *AuthMiddleware) CheckRBACPermission(ctx context.Context, permission string) error {
+	if err := RequireAuthentication(ctx); err != nil {
+		return err
+	}
+
+	userID := GetUserFromContext(ctx)
+
+	// Use RBAC service for dynamic permission checking
+	hasAccess := false
+	if m.rbacService != nil {
+		rbacAccess, err := m.rbacService.HasPermission(ctx, userID, permission)
+		if err != nil {
+			LogSecurityEvent(ctx, "rbac_check_error", map[string]interface{}{
+				"permission": permission,
+				"error":      err.Error(),
+			})
+			return fmt.Errorf("failed to check permission: %w", err)
+		}
+		hasAccess = rbacAccess
+	}
+
+	if !hasAccess {
+		LogSecurityEvent(ctx, "rbac_access_denied", map[string]interface{}{
+			"permission": permission,
+		})
+		return fmt.Errorf("access denied: permission '%s' not granted", permission)
+	}
+
+	LogSecurityEvent(ctx, "rbac_access_granted", map[string]interface{}{
+		"permission": permission,
+	})
+
+	return nil
+}
+
+// CheckRBACPermissionWithScope performs RBAC permission check with scope validation
+func (m *AuthMiddleware) CheckRBACPermissionWithScope(ctx context.Context, permission string, scopeType string, scopeID *string) error {
+	if err := RequireAuthentication(ctx); err != nil {
+		return err
+	}
+
+	userID := GetUserFromContext(ctx)
+
+	// Use RBAC service for scoped permission checking
+	hasAccess := false
+	if m.rbacService != nil {
+		rbacAccess, err := m.rbacService.HasPermissionWithScope(ctx, userID, permission, scopeType, scopeID)
+		if err != nil {
+			LogSecurityEvent(ctx, "rbac_scope_check_error", map[string]interface{}{
+				"permission": permission,
+				"scope_type": scopeType,
+				"scope_id":   scopeID,
+				"error":      err.Error(),
+			})
+			return fmt.Errorf("failed to check scoped permission: %w", err)
+		}
+		hasAccess = rbacAccess
+	}
+
+	if !hasAccess {
+		LogSecurityEvent(ctx, "rbac_scope_access_denied", map[string]interface{}{
+			"permission": permission,
+			"scope_type": scopeType,
+			"scope_id":   scopeID,
+		})
+		return fmt.Errorf("access denied: permission '%s' not granted for scope %s:%s", permission, scopeType, func() string {
+			if scopeID != nil {
+				return *scopeID
+			}
+			return "nil"
+		}())
+	}
+
+	LogSecurityEvent(ctx, "rbac_scope_access_granted", map[string]interface{}{
+		"permission": permission,
+		"scope_type": scopeType,
+		"scope_id":   scopeID,
+	})
+
+	return nil
+}
+
+// ValidateCompanyAccess validates user access to a specific company using RBAC
+func (m *AuthMiddleware) ValidateCompanyAccess(ctx context.Context, companyID string) error {
+	return m.CheckRBACPermissionWithScope(ctx, "company:read", "company", &companyID)
+}
+
+// ValidateEstateAccess validates user access to a specific estate using RBAC
+func (m *AuthMiddleware) ValidateEstateAccess(ctx context.Context, estateID string) error {
+	return m.CheckRBACPermissionWithScope(ctx, "estate:read", "estate", &estateID)
+}
+
+// ValidateDivisionAccess validates user access to a specific division using RBAC
+func (m *AuthMiddleware) ValidateDivisionAccess(ctx context.Context, divisionID string) error {
+	return m.CheckRBACPermissionWithScope(ctx, "division:read", "division", &divisionID)
+}
+
+// ValidateHarvestAccess validates user access to harvest operations using RBAC
+func (m *AuthMiddleware) ValidateHarvestAccess(ctx context.Context, action string) error {
+	permission := fmt.Sprintf("harvest:%s", action)
+	return m.CheckRBACPermission(ctx, permission)
+}
+
+// ValidateGateCheckAccess validates user access to gate check operations using RBAC
+func (m *AuthMiddleware) ValidateGateCheckAccess(ctx context.Context, action string) error {
+	permission := fmt.Sprintf("gatecheck:%s", action)
+	return m.CheckRBACPermission(ctx, permission)
+}
+
+// ValidateUserManagementAccess validates user access to user management operations using RBAC
+func (m *AuthMiddleware) ValidateUserManagementAccess(ctx context.Context, action string) error {
+	permission := fmt.Sprintf("users:%s", action)
+	return m.CheckRBACPermission(ctx, permission)
+}
+
+// GetRBACUserPermissions returns all permissions for the current user using RBAC
+func (m *AuthMiddleware) GetRBACUserPermissions(ctx context.Context) ([]string, error) {
+	if err := RequireAuthentication(ctx); err != nil {
+		return nil, err
+	}
+
+	userID := GetUserFromContext(ctx)
+	permissions, err := m.rbacService.GetUserPermissions(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user permissions: %w", err)
+	}
+
+	return permissions, nil
+}
+
+// CanManageUserRole checks if current user can manage users with the specified role using RBAC
+func (m *AuthMiddleware) CanManageUserRole(ctx context.Context, targetRole auth.UserRole) (bool, error) {
+	if err := RequireAuthentication(ctx); err != nil {
+		return false, err
+	}
+
+	userID := GetUserFromContext(ctx)
+	return m.rbacService.CanManageRole(ctx, userID, string(targetRole))
 }

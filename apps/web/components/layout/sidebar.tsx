@@ -115,10 +115,10 @@ export function Sidebar({
             transition={{ delay: 0.1 }}
           >
             <div className="relative">
-              <div className="p-2.5 bg-gradient-to-br from-emerald-400 to-green-500 rounded-xl shadow-lg">
-                <Leaf className="h-6 w-6 text-white" />
+              <div className="p-2.5 bg-gradient-to-br from-primary to-primary/80 rounded-xl shadow-lg">
+                <Leaf className="h-6 w-6 text-primary-foreground" />
               </div>
-              <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-green-400 rounded-full border-2 border-slate-900 flex items-center justify-center">
+              <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-status-success rounded-full border-2 border-background flex items-center justify-center">
                 <div className="w-2 h-2 bg-white rounded-full animate-pulse" />
               </div>
             </div>
@@ -214,15 +214,15 @@ export function Sidebar({
                   className={cn(
                     "w-full flex items-center space-x-3 px-3 py-3 rounded-xl text-sm font-medium transition-all duration-200 relative overflow-hidden",
                     isActive
-                      ? "bg-gradient-to-r from-emerald-500/20 to-green-500/20 text-emerald-600 dark:text-emerald-300 shadow-lg border border-emerald-500/30"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-700/50 hover:shadow-md",
+                      ? "bg-primary/10 text-primary shadow-lg border border-primary/30"
+                      : "text-muted-foreground hover:text-foreground hover:bg-muted hover:shadow-md",
                     isCollapsed && "justify-center px-3"
                   )}
                 >
                   {/* Active indicator */}
                   {isActive && (
                     <motion.div
-                      className="absolute left-0 top-0 w-1 h-full bg-gradient-to-b from-emerald-400 to-green-500 rounded-r-full"
+                      className="absolute left-0 top-0 w-1 h-full bg-gradient-to-b from-primary to-primary/80 rounded-r-full"
                       layoutId="activeIndicator"
                       transition={{ type: "spring", stiffness: 500, damping: 30 }}
                     />
@@ -235,7 +235,7 @@ export function Sidebar({
                     <IconComponent className="h-5 w-5 flex-shrink-0" />
                     {isActive && (
                       <motion.div
-                        className="absolute inset-0 bg-emerald-400/30 rounded-full"
+                        className="absolute inset-0 bg-primary/30 rounded-full"
                         initial={{ scale: 0, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
                         transition={{ duration: 0.2 }}
@@ -248,8 +248,8 @@ export function Sidebar({
                   )}
                   
                   {!isCollapsed && isActive && (
-                    <motion.div 
-                      className="w-2 h-2 bg-emerald-400 rounded-full shadow-sm"
+                    <motion.div
+                      className="w-2 h-2 bg-primary rounded-full shadow-sm"
                       initial={{ scale: 0 }}
                       animate={{ scale: 1 }}
                       transition={{ delay: 0.1 }}
@@ -290,11 +290,11 @@ export function Sidebar({
             isCollapsed && "justify-center"
           )}>
             <div className="relative">
-              <div className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse" />
-              <div className="absolute inset-0 w-2 h-2 bg-emerald-400 rounded-full animate-ping opacity-30" />
+              <div className="w-2 h-2 bg-status-success rounded-full animate-pulse" />
+              <div className="absolute inset-0 w-2 h-2 bg-status-success rounded-full animate-ping opacity-30" />
             </div>
             {!isCollapsed && (
-              <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-300">Real-time Active</span>
+              <span className="text-xs font-semibold text-status-success">Real-time Active</span>
             )}
           </div>
           {!isCollapsed && (

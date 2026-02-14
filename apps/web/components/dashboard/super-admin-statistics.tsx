@@ -182,9 +182,9 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
       {/* Header with Refresh */}
       <div className="flex justify-between items-center">
         <div>
-          <h2 className="text-2xl font-bold text-gray-900">System Overview</h2>
+          <h2 className="text-2xl font-bold text-gray-900">Detail Sistem</h2>
           <p className="text-gray-600">
-            Last updated: {data.lastUpdated.toLocaleString('id-ID')}
+            Terakhir diperbarui: {data.lastUpdated.toLocaleString('id-ID')}
           </p>
         </div>
         <div className="flex items-center space-x-4">
@@ -193,18 +193,20 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
             {React.createElement(getSystemHealthIcon(data.systemHealth), {
               className: "h-4 w-4 mr-1"
             })}
-            {data.systemHealth === 'healthy' ? 'System Healthy' :
-             data.systemHealth === 'warning' ? 'System Warning' : 'System Critical'}
+            {data.systemHealth === 'healthy' ? 'Sistem Sehat' :
+             data.systemHealth === 'warning' ? 'Sistem Peringatan' : 'Sistem Kritis'}
           </Badge>
           
-          <button
-            onClick={handleRefresh}
-            disabled={refreshing}
-            className="flex items-center space-x-1 px-3 py-1 text-sm border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
+          {onRefresh && (
+            <button
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="flex items-center space-x-1 px-3 py-1 text-sm border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>Segarkan</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -217,7 +219,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
         >
           <Card className="relative overflow-hidden">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Companies</CardTitle>
+              <CardTitle className="text-sm font-medium">Total Perusahaan</CardTitle>
               <Building className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
@@ -229,7 +231,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
-                {data.activeCompanies} active companies
+                {data.activeCompanies} perusahaan aktif
               </p>
             </CardContent>
           </Card>
@@ -242,7 +244,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
         >
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Users</CardTitle>
+              <CardTitle className="text-sm font-medium">Total Pengguna</CardTitle>
               <Users className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
@@ -254,7 +256,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
-                {data.activeUsers} active • {data.suspendedUsers} suspended
+                {data.activeUsers} aktif • {data.suspendedUsers} ditangguhkan
               </p>
             </CardContent>
           </Card>
@@ -267,13 +269,13 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
         >
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">System Resources</CardTitle>
+              <CardTitle className="text-sm font-medium">Sumber Daya Sistem</CardTitle>
               <Database className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">{data.totalEstates + data.totalDivisions + data.totalBlocks}</div>
               <p className="text-xs text-muted-foreground">
-                {data.totalEstates} estates • {data.totalDivisions} divisions • {data.totalBlocks} blocks
+                {data.totalEstates} estate • {data.totalDivisions} divisi • {data.totalBlocks} blok
               </p>
             </CardContent>
           </Card>
@@ -286,7 +288,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
         >
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">System Performance</CardTitle>
+              <CardTitle className="text-sm font-medium">Kinerja Sistem</CardTitle>
               <TrendingUp className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
@@ -298,7 +300,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
-                {data.errorRate.toFixed(2)}% error rate
+                {data.errorRate.toFixed(2)}% tingkat kesalahan
               </p>
             </CardContent>
           </Card>
@@ -311,7 +313,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
           <CardHeader>
             <CardTitle className="text-lg flex items-center space-x-2">
               <Activity className="h-5 w-5" />
-              <span>System Health</span>
+              <span>Kesehatan Sistem</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -338,26 +340,26 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
           <CardHeader>
             <CardTitle className="text-lg flex items-center space-x-2">
               <Clock className="h-5 w-5" />
-              <span>Activity Metrics</span>
+              <span>Metrik Aktivitas</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex justify-between">
-              <span className="text-sm text-gray-600">Daily Active Users</span>
+              <span className="text-sm text-gray-600">Pengguna Aktif Harian</span>
               <span className="font-semibold">{data.dailyActiveUsers}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-sm text-gray-600">Pending Approvals</span>
+              <span className="text-sm text-gray-600">Menunggu Persetujuan</span>
               <Badge variant={data.pendingApprovals > 10 ? "destructive" : "secondary"}>
                 {data.pendingApprovals}
               </Badge>
             </div>
             <div className="flex justify-between">
-              <span className="text-sm text-gray-600">Gate Checks Today</span>
+              <span className="text-sm text-gray-600">Gate Check Hari Ini</span>
               <span className="font-semibold">{data.gateChecksToday}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-sm text-gray-600">Harvest Records</span>
+              <span className="text-sm text-gray-600">Catatan Panen</span>
               <span className="font-semibold">{data.harvestRecordsToday}</span>
             </div>
           </CardContent>
@@ -367,24 +369,24 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
           <CardHeader>
             <CardTitle className="text-lg flex items-center space-x-2">
               <Shield className="h-5 w-5" />
-              <span>Multi-Assignment Stats</span>
+              <span>Statistik Multi-Penugasan</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex justify-between">
-              <span className="text-sm text-gray-600">Multi-Company Area Managers</span>
+              <span className="text-sm text-gray-600">Area Manager Multi-Perusahaan</span>
               <Badge className="bg-purple-100 text-purple-800">{data.multiCompanyAreaManagers}</Badge>
             </div>
             <div className="flex justify-between">
-              <span className="text-sm text-gray-600">Multi-Estate Managers</span>
+              <span className="text-sm text-gray-600">Manager Multi-Estate</span>
               <Badge className="bg-blue-100 text-blue-800">{data.multiEstateManagers}</Badge>
             </div>
             <div className="flex justify-between">
-              <span className="text-sm text-gray-600">Multi-Division Asistens</span>
+              <span className="text-sm text-gray-600">Asisten Multi-Divisi</span>
               <Badge className="bg-green-100 text-green-800">{data.multiDivisionAsistens}</Badge>
             </div>
             <div className="flex justify-between">
-              <span className="text-sm text-gray-600">Orphaned Users</span>
+              <span className="text-sm text-gray-600">Pengguna Tanpa Penugasan</span>
               <Badge variant={data.orphanedUsers > 0 ? "destructive" : "secondary"}>
                 {data.orphanedUsers}
               </Badge>
@@ -398,10 +400,10 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
         <CardHeader>
           <CardTitle className="text-lg flex items-center space-x-2">
             <UserCheck className="h-5 w-5" />
-            <span>Role Distribution</span>
+            <span>Distribusi Peran</span>
           </CardTitle>
           <CardDescription>
-            User distribution across all roles in the system
+            Distribusi pengguna berdasarkan peran dalam sistem
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -411,7 +413,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
                 <Crown className="h-6 w-6 text-purple-600" />
               </div>
               <div className="text-2xl font-bold">{data.superAdmins}</div>
-              <div className="text-xs text-gray-600">Super Admins</div>
+              <div className="text-xs text-gray-600">Super Admin</div>
             </motion.div>
 
             <motion.div className="text-center space-y-2" whileHover={{ scale: 1.05 }}>
@@ -419,7 +421,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
                 <Building className="h-6 w-6 text-blue-600" />
               </div>
               <div className="text-2xl font-bold">{data.companyAdmins}</div>
-              <div className="text-xs text-gray-600">Company Admins</div>
+              <div className="text-xs text-gray-600">Admin Perusahaan</div>
             </motion.div>
 
             <motion.div className="text-center space-y-2" whileHover={{ scale: 1.05 }}>
@@ -427,7 +429,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
                 <Globe className="h-6 w-6 text-indigo-600" />
               </div>
               <div className="text-2xl font-bold">{data.areaManagers}</div>
-              <div className="text-xs text-gray-600">Area Managers</div>
+              <div className="text-xs text-gray-600">Area Manager</div>
             </motion.div>
 
             <motion.div className="text-center space-y-2" whileHover={{ scale: 1.05 }}>
@@ -435,7 +437,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
                 <MapPin className="h-6 w-6 text-green-600" />
               </div>
               <div className="text-2xl font-bold">{data.managers}</div>
-              <div className="text-xs text-gray-600">Managers</div>
+              <div className="text-xs text-gray-600">Manager</div>
             </motion.div>
 
             <motion.div className="text-center space-y-2" whileHover={{ scale: 1.05 }}>
@@ -443,7 +445,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
                 <UserCheck className="h-6 w-6 text-yellow-600" />
               </div>
               <div className="text-2xl font-bold">{data.asistens}</div>
-              <div className="text-xs text-gray-600">Asistens</div>
+              <div className="text-xs text-gray-600">Asisten</div>
             </motion.div>
 
             <motion.div className="text-center space-y-2" whileHover={{ scale: 1.05 }}>
@@ -451,7 +453,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
                 <Users className="h-6 w-6 text-orange-600" />
               </div>
               <div className="text-2xl font-bold">{data.mandors}</div>
-              <div className="text-xs text-gray-600">Mandors</div>
+              <div className="text-xs text-gray-600">Mandor</div>
             </motion.div>
 
             <motion.div className="text-center space-y-2" whileHover={{ scale: 1.05 }}>
@@ -459,7 +461,7 @@ export const SuperAdminStatistics = React.memo(function SuperAdminStatistics({ d
                 <Shield className="h-6 w-6 text-red-600" />
               </div>
               <div className="text-2xl font-bold">{data.satpams}</div>
-              <div className="text-xs text-gray-600">Satpams</div>
+              <div className="text-xs text-gray-600">Satpam</div>
             </motion.div>
           </div>
         </CardContent>

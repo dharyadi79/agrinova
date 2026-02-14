@@ -12,6 +12,8 @@ import 'package:uuid/uuid.dart';
 import 'package:crypto/crypto.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
+import 'package:get_it/get_it.dart';
+
 import 'enhanced_database_service.dart';
 import 'graphql_sync_service.dart';
 import 'network_service.dart';
@@ -161,16 +163,19 @@ class GateCheckPhotoSyncService {
     try {
       _databaseService = EnhancedDatabaseService();
       _networkService = NetworkService();
-      _syncService = GraphQLSyncService();
+      _syncService = GetIt.instance<GraphQLSyncService>();
       
       // Setup storage directories
       await _setupStorageDirectories();
-      
-      // Start periodic batch upload
-      _startBatchUploadTimer();
-      
-      // Listen for network changes
-      _networkService.connectivityStream.listen(_onNetworkChanged);
+
+      // NOTE: Batch upload timer is DISABLED because _performUpload() is a stub
+      // that marks photos as SYNCED without actually uploading them.
+      // Photo sync is handled by GraphQLSyncService._syncPhotos() which uses
+      // the syncSatpamPhotos GraphQL mutation for actual base64 photo upload.
+      // _startBatchUploadTimer();
+
+      // NOTE: Network change listener also disabled to prevent stub uploads
+      // _networkService.connectivityStream.listen(_onNetworkChanged);
       
       _logger.i('Gate Check Photo Sync Service initialized');
     } catch (e) {

@@ -81,10 +81,17 @@ export class UserManagementAPI {
     try {
       const result = await apolloClient.query({
         query: GET_USERS,
-        variables: { filters },
+        variables: {
+          companyId: filters.companyId,
+          role: filters.role,
+          isActive: filters.isActive,
+          search: filters.search,
+          limit: filters.limit,
+          offset: filters.offset
+        },
         fetchPolicy: 'network-only'
       });
-      
+
       return result.data.users;
     } catch (error) {
       console.error('Error fetching users:', error);
@@ -130,21 +137,16 @@ export class UserManagementAPI {
    * Create new user
    */
   static async createUser(userData: CreateUserRequest): Promise<User> {
-    // Map the request data to match the GraphQL input
     const input: CreateUserInput = {
       username: userData.username,
+      name: userData.fullName,
       email: userData.email,
-      nama: userData.fullName,
+      phoneNumber: userData.phone,
       password: userData.password,
       role: userData.role,
-      companyId: userData.companyId,
-      phone: userData.phone,
-      employeeId: userData.employeeId,
-      assignedEstateIds: userData.assignedEstateIds,
-      assignedDivisionIds: userData.assignedDivisionIds,
-      assignedCompanyIds: userData.assignedCompanyIds,
-      mustChangePassword: userData.mustChangePassword,
-      emailVerified: userData.emailVerified,
+      companyIds: userData.companyId ? [userData.companyId] : userData.assignedCompanyIds,
+      estateIds: userData.estateId ? [userData.estateId] : userData.assignedEstateIds,
+      divisionIds: userData.divisionId ? [userData.divisionId] : userData.assignedDivisionIds,
       isActive: userData.isActive
     };
 
@@ -154,8 +156,12 @@ export class UserManagementAPI {
         variables: { input },
         refetchQueries: [{ query: GET_USERS }]
       });
-      
-      return result.data.createUser;
+
+      const response = result.data.createUser;
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to create user');
+      }
+      return response.user;
     } catch (error) {
       console.error('Error creating user:', error);
       throw error;
@@ -166,28 +172,31 @@ export class UserManagementAPI {
    * Update user
    */
   static async updateUser(id: string, userData: UpdateUserRequest): Promise<User> {
-    // Map the request data to match the GraphQL input
     const input: UpdateUserInput = {
+      id,
       username: userData.username,
+      name: userData.fullName,
       email: userData.email,
-      nama: userData.fullName,
+      phoneNumber: userData.phone,
       role: userData.role,
-      phone: userData.phone,
-      employeeId: userData.employeeId,
-      assignedEstateIds: userData.assignedEstateIds,
-      assignedDivisionIds: userData.assignedDivisionIds,
-      assignedCompanyIds: userData.assignedCompanyIds,
+      companyIds: userData.assignedCompanyIds,
+      estateIds: userData.assignedEstateIds,
+      divisionIds: userData.assignedDivisionIds,
       isActive: userData.isActive
     };
 
     try {
       const result = await apolloClient.mutate({
         mutation: UPDATE_USER,
-        variables: { id, input },
+        variables: { input },
         refetchQueries: [{ query: GET_USERS }]
       });
-      
-      return result.data.updateUser;
+
+      const response = result.data.updateUser;
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to update user');
+      }
+      return response.user;
     } catch (error) {
       console.error('Error updating user:', error);
       throw error;
@@ -281,30 +290,30 @@ export class UserManagementAPI {
       }
       
       // Return default roles for super admin if API call fails
-      return { 
+      return {
         roles: [
-          'super_admin', 
-          'company_admin', 
-          'area_manager', 
-          'manager', 
-          'asisten', 
-          'mandor', 
-          'satpam'
-        ] 
+          'SUPER_ADMIN',
+          'COMPANY_ADMIN',
+          'AREA_MANAGER',
+          'MANAGER',
+          'ASISTEN',
+          'MANDOR',
+          'SATPAM'
+        ] as UserRole[]
       };
     } catch (error) {
       console.error('Error fetching manageable roles:', error);
       // Return default roles for super admin
-      return { 
+      return {
         roles: [
-          'super_admin', 
-          'company_admin', 
-          'area_manager', 
-          'manager', 
-          'asisten', 
-          'mandor', 
-          'satpam'
-        ] 
+          'SUPER_ADMIN',
+          'COMPANY_ADMIN',
+          'AREA_MANAGER',
+          'MANAGER',
+          'ASISTEN',
+          'MANDOR',
+          'SATPAM'
+        ] as UserRole[]
       };
     }
   }

@@ -64,7 +64,17 @@ class GraphQLClientService {
       final authLink = AuthLink(
         getToken: () async {
           final token = await _jwtStorage.getAccessToken();
-          return token != null ? 'Bearer $token' : null;
+          if (token == null) {
+            _logger.w('⚠️ AuthLink: Access token is missing!');
+            return null;
+          }
+           // Log masked token for debugging
+          final maskedToken = token.length > 10 
+              ? '${token.substring(0, 5)}...${token.substring(token.length - 5)}' 
+              : 'short-token';
+          _logger.d('🔐 AuthLink using token: $maskedToken');
+          
+          return 'Bearer $token';
         },
       );
 

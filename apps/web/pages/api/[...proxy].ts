@@ -21,54 +21,66 @@ console.log(`🔄 API Proxy Configuration:`, {
   isDevelopment
 });
 
-// Create proxy middleware
+// Create proxy middleware with new API format
 const apiProxy = createProxyMiddleware({
   target: API_BASE_URL,
   changeOrigin: true,
   pathRewrite: {
-    '^/api/graphql': '/graphql', // Rewrite /api/graphql to /graphql for GraphQL server
-    '^/api': '', // Remove /api prefix for other endpoints
+    '^/api/graphql': '/graphql',
+    '^/api': '',
   },
-  // CRITICAL: Forward cookies and credentials
-  onProxyReq: (proxyReq, req: ExtendedIncomingMessage) => {
-    const rewrittenUrl = req.url?.replace(/^\/api\/graphql/, '/graphql') || req.url?.replace(/^\/api/, '') || req.url;
-    console.log(`🔄 Proxying ${req.method} ${req.url} → ${API_BASE_URL}${rewrittenUrl}`);
-    
-    // Forward all headers including cookies
-    if (req.headers.cookie) {
-      console.log(`🍪 Forwarding cookies: ${req.headers.cookie}`);
-    }
-    
-    // Ensure credentials are forwarded
-    proxyReq.setHeader('x-forwarded-for', req.connection.remoteAddress || '');
-    proxyReq.setHeader('x-forwarded-proto', req.connection.encrypted ? 'https' : 'http');
-    proxyReq.setHeader('x-forwarded-host', req.headers.host || '');
+  cookieDomainRewrite: {
+    "localhost:8080": "localhost",
   },
-  
-  onProxyRes: (proxyRes, req: ExtendedIncomingMessage, res) => {
-    console.log(`✅ Proxy response ${proxyRes.statusCode} for ${req.method} ${req.url}`);
-    
-    // Forward Set-Cookie headers from backend to frontend
-    if (proxyRes.headers['set-cookie']) {
-      console.log(`🍪 Forwarding Set-Cookie headers:`, proxyRes.headers['set-cookie']);
-    }
+  secure: false,
+  logger: isDevelopment ? console : undefined,
+  on: {
+    proxyReq: (proxyReq: any, req: ExtendedIncomingMessage) => {
+      const rewrittenUrl = req.url?.replace(/^\/api\/graphql/, '/graphql') || req.url?.replace(/^\/api/, '') || req.url;
+      console.log(`🔄 Proxying ${req.method} ${req.url} → ${API_BASE_URL}${rewrittenUrl}`);
+
+      if (req.url?.includes('/graphql') && req.method === 'POST') {
+        console.log('🔍 [GraphQL Proxy] Incoming GraphQL POST request detected');
+      }
+
+      if (req.headers.cookie) {
+        console.log(`🍪 Forwarding cookies: ${req.headers.cookie}`);
+      }
+
+      proxyReq.setHeader('x-forwarded-for', req.connection?.remoteAddress || '');
+      proxyReq.setHeader('x-forwarded-proto', (req.connection as any)?.encrypted ? 'https' : 'http');
+      proxyReq.setHeader('x-forwarded-host', req.headers.host || '');
+    },
+    proxyRes: (proxyRes: any, req: ExtendedIncomingMessage, res: any) => {
+      console.log(`✅ Proxy response ${proxyRes.statusCode} for ${req.method} ${req.url}`);
+
+      if (proxyRes.headers['set-cookie']) {
+        const rewrittenCookies = proxyRes.headers['set-cookie'].map((cookie: string) => {
+          let rewrittenCookie = cookie
+            .replace(/domain=localhost:8080;/gi, 'domain=localhost;')
+            .replace(/domain=127.0.0.1:8080;/gi, 'domain=127.0.0.1;');
+
+          if (process.env.NODE_ENV === 'development') {
+            rewrittenCookie = rewrittenCookie
+              .replace(/domain=localhost;/gi, '')
+              .replace(/domain=127.0.0.1;/gi, '');
+          }
+          return rewrittenCookie;
+        });
+        res.setHeader('set-cookie', rewrittenCookies);
+      }
+    },
+    error: (err: any, req: ExtendedIncomingMessage, res: any) => {
+      console.error(`❌ Proxy error for ${req.method} ${req.url}:`, err.message);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        success: false,
+        message: 'API Gateway Error',
+        error: err.message,
+        details: 'The backend API server may be down or unreachable'
+      }));
+    },
   },
-  
-  onError: (err, req: ExtendedIncomingMessage, res) => {
-    console.error(`❌ Proxy error for ${req.method} ${req.url}:`, err.message);
-    res.writeHead(500, {
-      'Content-Type': 'application/json',
-    });
-    res.end(JSON.stringify({
-      success: false,
-      message: 'API Gateway Error',
-      error: err.message,
-      details: 'The backend API server may be down or unreachable'
-    }));
-  },
-  
-  // Enable logging for development
-  logLevel: isDevelopment ? 'debug' : 'warn',
 });
 
 export default function handler(req: ExtendedNextApiRequest, res: NextApiResponse) {

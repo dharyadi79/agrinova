@@ -1,9 +1,10 @@
 'use client';
 
 import * as React from 'react';
+import { useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { 
+import {
   BarChart3,
   Plus,
   Users,
@@ -29,6 +30,7 @@ import {
   Shield,
   Activity,
   LogOut,
+  Loader2,
   User as UserIcon,
   Circle,
 } from 'lucide-react';
@@ -94,10 +96,11 @@ export function AgrInovaSidebar({ user }: AgrInovaSidebarProps) {
   const pathname = usePathname();
   const { logout } = useAuth();
   const { state } = useSidebar();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   // Get navigation items for user role
   const roleNav = ROLE_NAVIGATION[user.role] || [];
-  
+
   // Filter navigation items based on permissions
   const filteredNavigation = roleNav.filter(item => {
     if (item.permissions && item.permissions.length > 0) {
@@ -110,9 +113,19 @@ export function AgrInovaSidebar({ user }: AgrInovaSidebarProps) {
     router.push(href);
   };
 
-  const handleLogout = () => {
-    logout();
-    router.push('/login');
+  const handleLogout = async () => {
+    if (isLoggingOut) return; // Prevent double-click
+
+    try {
+      setIsLoggingOut(true);
+      await logout();
+    } catch (error) {
+      console.error('Logout error:', error);
+    } finally {
+      setIsLoggingOut(false);
+      // Use hard redirect to avoid locale prefix
+      window.location.href = '/login';
+    }
   };
 
   // Get user role color with theme support
@@ -157,12 +170,12 @@ export function AgrInovaSidebar({ user }: AgrInovaSidebarProps) {
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
               <div className="flex items-center">
-                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-emerald-600 text-white dark:from-emerald-600 dark:to-emerald-700">
+                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary/80 text-primary-foreground">
                   <Leaf className="size-4" />
                 </div>
                 <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-semibold text-emerald-600 dark:text-emerald-400">AgrInova</span>
-                  <span className="truncate text-xs text-emerald-500 dark:text-emerald-500">Palm Oil Management</span>
+                  <span className="truncate font-semibold text-primary">AgrInova</span>
+                  <span className="truncate text-xs text-primary/70">Palm Oil Management</span>
                 </div>
               </div>
             </SidebarMenuButton>
@@ -208,7 +221,7 @@ export function AgrInovaSidebar({ user }: AgrInovaSidebarProps) {
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton tooltip="Settings" asChild>
-                  <button onClick={() => handleNavigation('/dashboard/settings')} className="w-full">
+                  <button onClick={() => handleNavigation('/settings')} className="w-full">
                     <Settings />
                     <span>Settings</span>
                   </button>
@@ -226,7 +239,7 @@ export function AgrInovaSidebar({ user }: AgrInovaSidebarProps) {
               <div className="flex items-center">
                 <Avatar className="h-8 w-8">
                   <AvatarImage src={user.avatar} alt={user.name} />
-                  <AvatarFallback className="bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-300">
+                  <AvatarFallback className="bg-primary/10 text-primary">
                     {user.name?.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || 'U'}
                   </AvatarFallback>
                 </Avatar>
@@ -250,10 +263,18 @@ export function AgrInovaSidebar({ user }: AgrInovaSidebarProps) {
               <SidebarMenuButton asChild>
                 <button
                   onClick={handleLogout}
-                  className="w-full text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950/30"
+                  disabled={isLoggingOut}
+                  className={cn(
+                    "w-full text-status-error hover:text-status-error/80 hover:bg-status-error-background",
+                    isLoggingOut && "opacity-50 cursor-not-allowed"
+                  )}
                 >
-                  <LogOut />
-                  <span>Logout</span>
+                  {isLoggingOut ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <LogOut />
+                  )}
+                  <span>{isLoggingOut ? 'Keluar...' : 'Logout'}</span>
                 </button>
               </SidebarMenuButton>
             </SidebarMenuItem>

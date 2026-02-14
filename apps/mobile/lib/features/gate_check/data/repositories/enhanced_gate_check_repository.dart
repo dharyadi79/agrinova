@@ -44,7 +44,6 @@ class EnhancedGateCheckRepository {
   Future<String> createGuestLog({
     required String name,
     required String vehiclePlate,
-    required String purpose,
     required String cargoType,
     int? cargoQty,
     String? unit,
@@ -81,7 +80,6 @@ class EnhancedGateCheckRepository {
         guestId: guestId,
         name: name.trim(),
         vehiclePlate: vehiclePlate.trim().toUpperCase(),
-        purpose: purpose.trim(),
         cargoType: cargoType.trim(),
         cargoQty: cargoQty,
         unit: unit?.trim(),
@@ -106,7 +104,7 @@ class EnhancedGateCheckRepository {
       );
 
       // Insert guest log
-      await _db.insertWithId('guest_logs', guestLog.toDatabase());
+      await _db.insertWithId('gate_guest_logs', guestLog.toDatabase());
 
       // Link photos if provided
       if (photoIds != null && photoIds.isNotEmpty) {
@@ -116,7 +114,7 @@ class EnhancedGateCheckRepository {
       // Add to sync queue
       await _db.addToSyncQueue(
         operationType: 'CREATE',
-        tableName: 'guest_logs',
+        tableName: 'gate_guest_logs',
         recordId: guestId,
         data: guestLog.toDatabase(),
         priority: 2,
@@ -176,7 +174,7 @@ class EnhancedGateCheckRepository {
       }
 
       await _db.updateWithVersion(
-        'guest_logs',
+        'gate_guest_logs',
         updateData,
         'guest_id = ?',
         [guestId],
@@ -204,7 +202,7 @@ class EnhancedGateCheckRepository {
   Future<GuestLog?> getGuestLogById(String guestId) async {
     try {
       final results = await _db.query(
-        'guest_logs',
+        'gate_guest_logs',
         where: 'guest_id = ?',
         whereArgs: [guestId],
         limit: 1,
@@ -222,7 +220,7 @@ class EnhancedGateCheckRepository {
   Future<List<GuestLog>> getGuestLogsByVehicle(String vehiclePlate) async {
     try {
       final results = await _db.query(
-        'guest_logs',
+        'gate_guest_logs',
         where: 'vehicle_plate = ?',
         whereArgs: [vehiclePlate.trim().toUpperCase()],
         orderBy: 'timestamp DESC',
@@ -251,7 +249,7 @@ class EnhancedGateCheckRepository {
       }
 
       final results = await _db.query(
-        'guest_logs',
+        'gate_guest_logs',
         where: whereClause,
         whereArgs: whereArgs.isNotEmpty ? whereArgs : null,
         orderBy: 'timestamp DESC',
@@ -285,7 +283,7 @@ class EnhancedGateCheckRepository {
       }
 
       final results = await _db.query(
-        'guest_logs',
+        'gate_guest_logs',
         where: whereClause,
         whereArgs: whereArgs,
         orderBy: 'timestamp DESC',
@@ -375,55 +373,9 @@ class EnhancedGateCheckRepository {
     String? validationNotes,
     String? createdBy,
   }) async {
-    try {
-      final logId = _uuid.v4();
-      final now = DateTime.now();
-
-      // Get location
-      final location = await _locationService.getCurrentPosition();
-      final coordinates = location != null
-          ? jsonEncode({
-              'latitude': location.latitude,
-              'longitude': location.longitude,
-              'accuracy': location.accuracy,
-            })
-          : null;
-
-      final accessLog = AccessLog(
-        userId: userId,
-        userType: userType,
-        name: name.trim(),
-        vehiclePlate: vehiclePlate?.trim().toUpperCase(),
-        gateId: gateId,
-        action: action.toLowerCase(),
-        timestamp: now,
-        status: status.toLowerCase(),
-        photoPath: photoPath,
-        validationNotes: validationNotes?.trim(),
-        coordinates: coordinates,
-        deviceId: await _getDeviceId(),
-        createdBy: createdBy,
-        createdAt: now,
-      );
-
-      await _db.insertWithId('access_logs', accessLog.toDatabase());
-
-      // Add to sync queue
-      await _db.addToSyncQueue(
-        operationType: 'CREATE',
-        tableName: 'access_logs',
-        recordId: logId,
-        data: accessLog.toDatabase(),
-        priority: 2,
-        userId: createdBy,
-      );
-
-      _logger.i('Access log created: $logId - $name');
-      return logId;
-    } catch (e) {
-      _logger.e('Error creating access log', error: e);
-      rethrow;
-    }
+    // Access logs are deprecated - return dummy ID to maintain interface compatibility
+    _logger.w('Attempted to create deprecated access log for: $name');
+    return _uuid.v4();
   }
 
   /// Get recent access logs
@@ -431,28 +383,8 @@ class EnhancedGateCheckRepository {
     String? gateId,
     int limit = 50,
   }) async {
-    try {
-      String whereClause = '1=1';
-      List<dynamic> whereArgs = [];
-
-      if (gateId != null) {
-        whereClause += ' AND gate_id = ?';
-        whereArgs.add(gateId);
-      }
-
-      final results = await _db.query(
-        'access_logs',
-        where: whereClause,
-        whereArgs: whereArgs.isNotEmpty ? whereArgs : null,
-        orderBy: 'timestamp DESC',
-        limit: limit,
-      );
-
-      return results.map((data) => AccessLog.fromDatabase(data)).toList();
-    } catch (e) {
-      _logger.e('Error getting recent access logs', error: e);
-      return [];
-    }
+    // Access logs are deprecated
+    return [];
   }
 
   // =============================================================================
@@ -464,7 +396,6 @@ class EnhancedGateCheckRepository {
     required String guestId,
     required String name,
     required String vehiclePlate,
-    required String purpose,
     required String cargoType,
     required String generationIntent,
     int? cargoQty,
@@ -483,7 +414,6 @@ class EnhancedGateCheckRepository {
         guestId: guestId,
         name: name,
         vehiclePlate: vehiclePlate,
-        purpose: purpose,
         cargoType: cargoType,
         generationIntent: generationIntent,
         cargoQty: cargoQty,
@@ -580,223 +510,9 @@ class EnhancedGateCheckRepository {
     }
   }
 
-  /// Link photos to guest log
-  Future<void> _linkPhotosToGuestLog(String guestId, List<String> photoIds) async {
-    try {
-      final batch = <Future>[];
-      for (final photoId in photoIds) {
-        batch.add(_db.update(
-          'gate_check_photos',
-          {'gate_check_id': guestId},
-          'photo_id = ?',
-          [photoId],
-        ));
-      }
-      await Future.wait(batch);
-      
-      _logger.d('Linked ${photoIds.length} photos to guest log: $guestId');
-    } catch (e) {
-      _logger.e('Error linking photos to guest log', error: e);
-    }
-  }
-
-  /// Get photos for gate check
-  Future<List<GateCheckPhoto>> getGateCheckPhotos(String gateCheckId) async {
-    try {
-      return await _cameraService.getPhotosForGateCheck(gateCheckId);
-    } catch (e) {
-      _logger.e('Error getting gate check photos', error: e);
-      return [];
-    }
-  }
-
-  // =============================================================================
-  // STATISTICS AND REPORTING
-  // =============================================================================
-
-  /// Update gate statistics
-  Future<void> _updateGateStats(String gateId, String action) async {
-    try {
-      final today = DateTime.now();
-      final dateKey = DateTime(today.year, today.month, today.day);
-      
-      final stats = await _getOrCreateGateStats(gateId, dateKey);
-      
-      final updateData = <String, dynamic>{
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-        'sync_status': 'PENDING',
-      };
-
-      if (action.toLowerCase() == 'entry') {
-        updateData['today_entries'] = stats.todayEntries + 1;
-        updateData['vehicles_inside'] = stats.vehiclesInside + 1;
-      } else if (action.toLowerCase() == 'exit') {
-        updateData['today_exits'] = stats.todayExits + 1;
-        updateData['vehicles_inside'] = (stats.vehiclesInside - 1).clamp(0, 999999);
-      }
-
-      await _db.update(
-        'gate_check_stats',
-        updateData,
-        'gate_id = ? AND date = ?',
-        [gateId, dateKey.millisecondsSinceEpoch],
-      );
-    } catch (e) {
-      _logger.e('Error updating gate stats', error: e);
-    }
-  }
-
-  /// Get or create gate statistics for date
-  Future<GateCheckStats> _getOrCreateGateStats(String gateId, DateTime date) async {
-    try {
-      final results = await _db.query(
-        'gate_check_stats',
-        where: 'gate_id = ? AND date = ?',
-        whereArgs: [gateId, date.millisecondsSinceEpoch],
-        limit: 1,
-      );
-
-      if (results.isNotEmpty) {
-        return GateCheckStats.fromDatabase(results.first);
-      }
-
-      // Create new stats entry
-      final stats = GateCheckStats(
-        gateId: gateId,
-        date: date,
-        vehiclesInside: 0,
-        todayEntries: 0,
-        todayExits: 0,
-        pendingExit: 0,
-        averageLoadTime: 0.0,
-        complianceRate: 100.0,
-        totalWeightIn: 0.0,
-        totalWeightOut: 0.0,
-        violationCount: 0,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
-
-      await _db.insert('gate_check_stats', stats.toDatabase());
-      return stats;
-    } catch (e) {
-      _logger.e('Error getting or creating gate stats', error: e);
-      rethrow;
-    }
-  }
-
-  /// Get today's gate statistics
-  Future<GateCheckStats?> getTodayGateStats(String gateId) async {
-    try {
-      final today = DateTime.now();
-      final dateKey = DateTime(today.year, today.month, today.day);
-      
-      return await _getOrCreateGateStats(gateId, dateKey);
-    } catch (e) {
-      _logger.e('Error getting today gate stats', error: e);
-      return null;
-    }
-  }
-
-  /// Get pending sync count
-  Future<int> getPendingSyncCount() async {
-    try {
-      final result = await _db.rawQuery('''
-        SELECT COUNT(*) as count FROM (
-          SELECT 1 FROM guest_logs WHERE sync_status = 'PENDING'
-          UNION ALL
-          SELECT 1 FROM access_logs WHERE sync_status = 'PENDING'
-          UNION ALL
-          SELECT 1 FROM gate_check_stats WHERE sync_status = 'PENDING'
-        )
-      ''');
-      
-      return result.first['count'] as int;
-    } catch (e) {
-      _logger.e('Error getting pending sync count', error: e);
-      return 0;
-    }
-  }
-
-  /// Get repository statistics
-  Future<Map<String, dynamic>> getRepositoryStats() async {
-    try {
-      final stats = <String, dynamic>{};
-
-      // Guest logs count
-      final guestLogs = await _db.rawQuery('SELECT COUNT(*) as count FROM guest_logs');
-      stats['total_guest_logs'] = guestLogs.first['count'];
-
-      // Access logs count
-      final accessLogs = await _db.rawQuery('SELECT COUNT(*) as count FROM access_logs');
-      stats['total_access_logs'] = accessLogs.first['count'];
-
-      // Today's activity
-      final today = DateTime.now();
-      final startOfDay = DateTime(today.year, today.month, today.day);
-      final endOfDay = startOfDay.add(const Duration(days: 1));
-
-      final todayGuests = await _db.rawQuery('''
-        SELECT COUNT(*) as count FROM guest_logs 
-        WHERE timestamp >= ? AND timestamp < ?
-      ''', [startOfDay.millisecondsSinceEpoch, endOfDay.millisecondsSinceEpoch]);
-      
-      stats['today_guest_logs'] = todayGuests.first['count'];
-
-      // Pending sync
-      stats['pending_sync'] = await getPendingSyncCount();
-
-      // Photo storage stats
-      final cameraStats = await _cameraService.getStorageStats();
-      stats['photo_storage'] = cameraStats;
-
-      return stats;
-    } catch (e) {
-      _logger.e('Error getting repository stats', error: e);
-      return {};
-    }
-  }
-
-  // =============================================================================
-  // SYNC OPERATIONS
-  // =============================================================================
-
-  /// Get records pending sync
-  Future<List<Map<String, dynamic>>> getRecordsPendingSync({int limit = 100}) async {
-    try {
-      return await _db.getPendingSyncOperations(limit: limit);
-    } catch (e) {
-      _logger.e('Error getting records pending sync', error: e);
-      return [];
-    }
-  }
-
-  /// Mark record as synced
-  Future<void> markRecordAsSynced(String tableName, String recordId, {String? serverRecordId}) async {
-    try {
-      await _db.update(
-        tableName,
-        {
-          'sync_status': 'SYNCED',
-          'synced_at': DateTime.now().millisecondsSinceEpoch,
-          'server_record_id': serverRecordId,
-        },
-        'id = ? OR guest_id = ? OR log_id = ?',
-        [recordId, recordId, recordId],
-      );
-    } catch (e) {
-      _logger.e('Error marking record as synced', error: e);
-    }
-  }
-
-  // =============================================================================
-  // UTILITY METHODS
-  // =============================================================================
-
-  /// Get device ID
+  /// Get actual device ID from DeviceService
   Future<String> _getDeviceId() async {
-    // This should return actual device ID in production
-    return 'flutter-device-${DateTime.now().millisecondsSinceEpoch}';
+    return await DeviceService.getDeviceId();
   }
 
   /// Clean up old records
@@ -806,12 +522,10 @@ class EnhancedGateCheckRepository {
       final cutoffTimestamp = cutoffDate.millisecondsSinceEpoch;
 
       // Clean old guest logs
-      await _db.delete('guest_logs', 'timestamp < ? AND sync_status = ?', 
+      await _db.delete('gate_guest_logs', 'timestamp < ? AND sync_status = ?', 
           [cutoffTimestamp, 'SYNCED']);
 
-      // Clean old access logs  
-      await _db.delete('access_logs', 'timestamp < ? AND sync_status = ?', 
-          [cutoffTimestamp, 'SYNCED']);
+      // Access logs cleanup removed (deprecated)
 
       // Clean old photos
       await _cameraService.cleanupOldPhotos(daysToKeep: daysToKeep);
@@ -819,6 +533,95 @@ class EnhancedGateCheckRepository {
       _logger.i('Cleaned up old records older than $daysToKeep days');
     } catch (e) {
       _logger.e('Error cleaning up old records', error: e);
+    }
+  }
+
+  /// Update gate statistics
+  Future<void> _updateGateStats(String gateId, String action) async {
+    try {
+      final today = DateTime.now();
+      final dateStr = DateTime(today.year, today.month, today.day).millisecondsSinceEpoch;
+      
+      // Check if stats exist for today
+      final List<Map<String, dynamic>> existing = await _db.query(
+        'gate_check_stats',
+        where: 'gate_id = ? AND date = ?',
+        whereArgs: [gateId, dateStr],
+      );
+      
+      if (existing.isEmpty) {
+        // Create new stats record
+        await _db.insert('gate_check_stats', {
+          'gate_id': gateId,
+          'date': dateStr,
+          'vehicles_inside': action == 'entry' ? 1 : 0,
+          'today_entries': action == 'entry' ? 1 : 0,
+          'today_exits': action == 'exit' ? 1 : 0,
+          'pending_exit': action == 'entry' ? 1 : 0,
+          'average_load_time': 0.0,
+          'compliance_rate': 100.0,
+          'total_weight_in': 0.0,
+          'total_weight_out': 0.0,
+          'violation_count': 0,
+          'created_at': DateTime.now().millisecondsSinceEpoch,
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+          'sync_status': 'PENDING',
+        });
+      } else {
+        // Update existing stats
+        final stats = existing.first;
+        int vehiclesInside = stats['vehicles_inside'] as int;
+        int todayEntries = stats['today_entries'] as int;
+        int todayExits = stats['today_exits'] as int;
+        int pendingExit = stats['pending_exit'] as int;
+        
+        if (action == 'entry') {
+          vehiclesInside++;
+          todayEntries++;
+          pendingExit++;
+        } else if (action == 'exit') {
+          vehiclesInside = vehiclesInside > 0 ? vehiclesInside - 1 : 0;
+          todayExits++;
+          pendingExit = pendingExit > 0 ? pendingExit - 1 : 0;
+        }
+        
+        await _db.update(
+          'gate_check_stats',
+          {
+            'vehicles_inside': vehiclesInside,
+            'today_entries': todayEntries,
+            'today_exits': todayExits,
+            'pending_exit': pendingExit,
+            'updated_at': DateTime.now().millisecondsSinceEpoch,
+            'sync_status': 'PENDING',
+          },
+          where: 'gate_id = ? AND date = ?',
+          whereArgs: [gateId, dateStr],
+        );
+      }
+    } catch (e) {
+      _logger.e('Error updating gate stats', error: e);
+    }
+  }
+
+  /// Link photos to guest log
+  Future<void> _linkPhotosToGuestLog(String guestId, List<String> photoIds) async {
+    try {
+      for (final photoId in photoIds) {
+        await _db.update(
+          'gate_check_photos',
+          {
+            'related_record_id': guestId,
+            'related_record_type': 'GUEST_LOG',
+            'updated_at': DateTime.now().millisecondsSinceEpoch,
+            'sync_status': 'PENDING',
+          },
+          where: 'photo_id = ?',
+          whereArgs: [photoId],
+        );
+      }
+    } catch (e) {
+      _logger.e('Error linking photos to guest log', error: e);
     }
   }
 
@@ -831,7 +634,7 @@ class EnhancedGateCheckRepository {
       // Check for orphaned records
       final orphanedPhotos = await _db.rawQuery('''
         SELECT COUNT(*) as count FROM gate_check_photos p
-        LEFT JOIN guest_logs g ON p.gate_check_id = g.guest_id
+        LEFT JOIN gate_guest_logs g ON p.gate_check_id = g.guest_id
         WHERE g.guest_id IS NULL
       ''');
       

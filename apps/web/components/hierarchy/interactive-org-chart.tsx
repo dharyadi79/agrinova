@@ -30,7 +30,7 @@ import {
   Users,
   TrendingUp,
   TrendingDown,
-  AlertCircle,
+  CircleAlert,
   CheckCircle,
   Eye,
   Edit,
@@ -183,7 +183,7 @@ function DraggableNode({
   const getHealthIndicator = (healthScore: number) => {
     if (healthScore >= 90) return { color: 'text-green-500', icon: CheckCircle };
     if (healthScore >= 70) return { color: 'text-yellow-500', icon: AlertTriangle };
-    return { color: 'text-red-500', icon: AlertCircle };
+    return { color: 'text-red-500', icon: CircleAlert };
   };
 
   const Icon = getTypeIcon(node.type);

@@ -161,14 +161,14 @@ class BiometricStatusLoaded extends BiometricAuthState {
 
   @override
   List<Object?> get props => [
-    isEnabled,
-    isSupported,
-    isEnrolled,
-    capabilities,
-    preferredType,
-    isLocked,
-    lockoutTimeRemaining,
-  ];
+        isEnabled,
+        isSupported,
+        isEnrolled,
+        capabilities,
+        preferredType,
+        isLocked,
+        lockoutTimeRemaining,
+      ];
 }
 
 class BiometricStatsLoaded extends BiometricAuthState {
@@ -200,9 +200,8 @@ class BiometricAuthBloc extends Bloc<BiometricAuthEvent, BiometricAuthState> {
 
   BiometricAuthBloc({
     required BiometricAuthService biometricAuthService,
-  }) : _biometricAuthService = biometricAuthService,
-       super(const BiometricAuthInitial()) {
-    
+  })  : _biometricAuthService = biometricAuthService,
+        super(const BiometricAuthInitial()) {
     on<BiometricCapabilitiesRequested>(_onCapabilitiesRequested);
     on<BiometricAuthenticationRequested>(_onAuthenticationRequested);
     on<BiometricEnableRequested>(_onEnableRequested);
@@ -218,16 +217,20 @@ class BiometricAuthBloc extends Bloc<BiometricAuthEvent, BiometricAuthState> {
     Emitter<BiometricAuthState> emit,
   ) async {
     try {
-      emit(const BiometricAuthLoading(message: 'Memeriksa kemampuan biometrik...'));
-      
-      final capabilities = await _biometricAuthService.getBiometricCapabilities();
-      
+      emit(const BiometricAuthLoading(
+          message: 'Memeriksa kemampuan biometrik...'));
+
+      final capabilities =
+          await _biometricAuthService.getBiometricCapabilities();
+
       emit(BiometricCapabilitiesLoaded(capabilities));
-      
-      _logger.d('Biometric capabilities loaded: ${capabilities.availableBiometrics}');
+
+      _logger.d(
+          'Biometric capabilities loaded: ${capabilities.availableBiometrics}');
     } catch (e) {
       _logger.e('Error loading biometric capabilities: $e');
-      emit(BiometricAuthError(message: 'Gagal memeriksa kemampuan biometrik: $e'));
+      emit(BiometricAuthError(
+          message: 'Gagal memeriksa kemampuan biometrik: $e'));
     }
   }
 
@@ -236,69 +239,74 @@ class BiometricAuthBloc extends Bloc<BiometricAuthEvent, BiometricAuthState> {
     Emitter<BiometricAuthState> emit,
   ) async {
     try {
-      emit(const BiometricAuthLoading(message: 'Melakukan autentikasi biometrik...'));
-      
+      emit(const BiometricAuthLoading(
+          message: 'Melakukan autentikasi biometrik...'));
+
       final result = await _biometricAuthService.authenticate(
         reason: event.reason,
         preferredType: event.preferredType,
         allowFallback: event.allowFallback,
       );
-      
+
       switch (result) {
         case BiometricAuthResult.success:
           emit(BiometricAuthSuccess(timestamp: DateTime.now()));
           _logger.i('Biometric authentication successful');
           break;
-          
+
         case BiometricAuthResult.cancelled:
           emit(const BiometricAuthCancelled());
           _logger.d('Biometric authentication cancelled by user');
           break;
-          
+
         case BiometricAuthResult.failed:
           emit(BiometricAuthFailed(
             result: result,
             message: 'Autentikasi biometrik gagal. Silakan coba lagi.',
           ));
           break;
-          
+
         case BiometricAuthResult.temporarilyLocked:
-          final lockoutTime = await _biometricAuthService.getLockoutTimeRemaining();
+          final lockoutTime =
+              await _biometricAuthService.getLockoutTimeRemaining();
           emit(BiometricAuthFailed(
             result: result,
-            message: 'Autentikasi biometrik terkunci sementara karena terlalu banyak percobaan gagal.',
+            message:
+                'Autentikasi biometrik terkunci sementara karena terlalu banyak percobaan gagal.',
             lockoutTimeRemaining: lockoutTime,
           ));
           break;
-          
+
         case BiometricAuthResult.permanentlyLocked:
           emit(BiometricAuthFailed(
             result: result,
-            message: 'Autentikasi biometrik terkunci permanen. Gunakan PIN atau password.',
+            message:
+                'Autentikasi biometrik terkunci permanen. Gunakan PIN atau password.',
           ));
           break;
-          
+
         case BiometricAuthResult.notAvailable:
           emit(BiometricAuthFailed(
             result: result,
             message: 'Autentikasi biometrik tidak tersedia di perangkat ini.',
           ));
           break;
-          
+
         case BiometricAuthResult.notEnrolled:
           emit(BiometricAuthFailed(
             result: result,
-            message: 'Belum ada biometrik yang terdaftar. Silakan atur di pengaturan perangkat.',
+            message:
+                'Belum ada biometrik yang terdaftar. Silakan atur di pengaturan perangkat.',
           ));
           break;
-          
+
         case BiometricAuthResult.deviceNotSupported:
           emit(BiometricAuthFailed(
             result: result,
             message: 'Perangkat tidak mendukung autentikasi biometrik.',
           ));
           break;
-          
+
         case BiometricAuthResult.biometricDisabled:
           emit(BiometricAuthFailed(
             result: result,
@@ -308,7 +316,8 @@ class BiometricAuthBloc extends Bloc<BiometricAuthEvent, BiometricAuthState> {
       }
     } catch (e) {
       _logger.e('Error during biometric authentication: $e');
-      emit(BiometricAuthError(message: 'Terjadi kesalahan saat autentikasi biometrik: $e'));
+      emit(BiometricAuthError(
+          message: 'Terjadi kesalahan saat autentikasi biometrik: $e'));
     }
   }
 
@@ -317,30 +326,37 @@ class BiometricAuthBloc extends Bloc<BiometricAuthEvent, BiometricAuthState> {
     Emitter<BiometricAuthState> emit,
   ) async {
     try {
-      emit(const BiometricAuthLoading(message: 'Mengaktifkan autentikasi biometrik...'));
-      
+      emit(const BiometricAuthLoading(
+          message: 'Mengaktifkan autentikasi biometrik...'));
+
       final success = await _biometricAuthService.enableBiometricAuth(
         reason: event.reason,
       );
-      
+
       if (success) {
-        final capabilities = await _biometricAuthService.getBiometricCapabilities();
-        final preferredType = await _biometricAuthService.getPreferredBiometricType();
-        
+        final capabilities =
+            await _biometricAuthService.getBiometricCapabilities();
+        final preferredType =
+            await _biometricAuthService.getPreferredBiometricType();
+
         emit(BiometricEnabled(
           capabilities: capabilities,
           preferredType: preferredType,
         ));
-        
+        add(const BiometricStatusRequested());
+
         _logger.i('Biometric authentication enabled successfully');
       } else {
         emit(const BiometricAuthError(
-          message: 'Gagal mengaktifkan autentikasi biometrik. Silakan coba lagi.',
+          message:
+              'Gagal mengaktifkan autentikasi biometrik. Silakan coba lagi.',
         ));
       }
     } catch (e) {
       _logger.e('Error enabling biometric authentication: $e');
-      emit(BiometricAuthError(message: 'Terjadi kesalahan saat mengaktifkan autentikasi biometrik: $e'));
+      emit(BiometricAuthError(
+          message:
+              'Terjadi kesalahan saat mengaktifkan autentikasi biometrik: $e'));
     }
   }
 
@@ -349,16 +365,20 @@ class BiometricAuthBloc extends Bloc<BiometricAuthEvent, BiometricAuthState> {
     Emitter<BiometricAuthState> emit,
   ) async {
     try {
-      emit(const BiometricAuthLoading(message: 'Menonaktifkan autentikasi biometrik...'));
-      
+      emit(const BiometricAuthLoading(
+          message: 'Menonaktifkan autentikasi biometrik...'));
+
       await _biometricAuthService.disableBiometricAuth();
-      
+
       emit(const BiometricDisabled());
-      
+      add(const BiometricStatusRequested());
+
       _logger.i('Biometric authentication disabled successfully');
     } catch (e) {
       _logger.e('Error disabling biometric authentication: $e');
-      emit(BiometricAuthError(message: 'Terjadi kesalahan saat menonaktifkan autentikasi biometrik: $e'));
+      emit(BiometricAuthError(
+          message:
+              'Terjadi kesalahan saat menonaktifkan autentikasi biometrik: $e'));
     }
   }
 
@@ -368,12 +388,14 @@ class BiometricAuthBloc extends Bloc<BiometricAuthEvent, BiometricAuthState> {
   ) async {
     try {
       emit(const BiometricAuthLoading(message: 'Memuat status biometrik...'));
-      
+
       final isEnabled = await _biometricAuthService.isBiometricEnabled();
-      final capabilities = await _biometricAuthService.getBiometricCapabilities();
-      final preferredType = await _biometricAuthService.getPreferredBiometricType();
+      final capabilities =
+          await _biometricAuthService.getBiometricCapabilities();
+      final preferredType =
+          await _biometricAuthService.getPreferredBiometricType();
       final lockoutTime = await _biometricAuthService.getLockoutTimeRemaining();
-      
+
       emit(BiometricStatusLoaded(
         isEnabled: isEnabled,
         isSupported: capabilities.isDeviceSupported,
@@ -383,8 +405,9 @@ class BiometricAuthBloc extends Bloc<BiometricAuthEvent, BiometricAuthState> {
         isLocked: lockoutTime != null,
         lockoutTimeRemaining: lockoutTime,
       ));
-      
-      _logger.d('Biometric status loaded: enabled=$isEnabled, supported=${capabilities.isDeviceSupported}');
+
+      _logger.d(
+          'Biometric status loaded: enabled=$isEnabled, supported=${capabilities.isDeviceSupported}');
     } catch (e) {
       _logger.e('Error loading biometric status: $e');
       emit(BiometricAuthError(message: 'Gagal memuat status biometrik: $e'));
@@ -397,14 +420,15 @@ class BiometricAuthBloc extends Bloc<BiometricAuthEvent, BiometricAuthState> {
   ) async {
     try {
       await _biometricAuthService.setPreferredBiometricType(event.type);
-      
+
       // Reload status to reflect changes
       add(const BiometricStatusRequested());
-      
+
       _logger.d('Biometric type preference changed to: ${event.type}');
     } catch (e) {
       _logger.e('Error changing biometric type preference: $e');
-      emit(BiometricAuthError(message: 'Gagal mengubah preferensi tipe biometrik: $e'));
+      emit(BiometricAuthError(
+          message: 'Gagal mengubah preferensi tipe biometrik: $e'));
     }
   }
 
@@ -414,12 +438,12 @@ class BiometricAuthBloc extends Bloc<BiometricAuthEvent, BiometricAuthState> {
   ) async {
     try {
       emit(const BiometricAuthLoading(message: 'Mereset kunci biometrik...'));
-      
+
       await _biometricAuthService.resetBiometricLock();
-      
+
       // Reload status to reflect changes
       add(const BiometricStatusRequested());
-      
+
       _logger.i('Biometric lock reset successfully');
     } catch (e) {
       _logger.e('Error resetting biometric lock: $e');
@@ -432,12 +456,13 @@ class BiometricAuthBloc extends Bloc<BiometricAuthEvent, BiometricAuthState> {
     Emitter<BiometricAuthState> emit,
   ) async {
     try {
-      emit(const BiometricAuthLoading(message: 'Memuat statistik biometrik...'));
-      
+      emit(
+          const BiometricAuthLoading(message: 'Memuat statistik biometrik...'));
+
       final stats = await _biometricAuthService.getBiometricStats();
-      
+
       emit(BiometricStatsLoaded(stats));
-      
+
       _logger.d('Biometric stats loaded: $stats');
     } catch (e) {
       _logger.e('Error loading biometric stats: $e');

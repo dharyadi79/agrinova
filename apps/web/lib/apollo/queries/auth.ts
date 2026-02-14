@@ -1,6 +1,10 @@
-import { gql } from '@apollo/client';
+import { gql } from 'graphql-tag';
 
-// Web Login mutation - specifically for web browser authentication with cookies
+// =============================================================================
+// Web Authentication Mutations & Queries
+// =============================================================================
+
+// Web Login mutation - Cookie-based authentication for web browsers
 export const WEB_LOGIN_MUTATION = gql`
   mutation WebLogin($input: WebLoginInput!) {
     webLogin(input: $input) {
@@ -8,319 +12,50 @@ export const WEB_LOGIN_MUTATION = gql`
       user {
         id
         username
-        nama
+        name
         email
+        phoneNumber
+        avatar
         role
+        isActive
         companyId
         company {
           id
-          nama
-          status
+          name
+        }
+        companies {
+          id
+          name
+        }
+        managerId
+        manager {
+          id
+          name
         }
       }
-      companies {
-        id
-        nama
-        status
+      assignments {
+        companies {
+          id
+          name
+          status
+          address
+        }
+        estates {
+          id
+          name
+          companyId
+          location
+          luasHa
+        }
+        divisions {
+          id
+          name
+          code
+          estateId
+        }
       }
       sessionId
       message
-    }
-  }
-`;
-
-// Login mutation - using the GraphQL schema from the Go server
-export const LOGIN_MUTATION = gql`
-  mutation Login($input: LoginInput!) {
-    login(input: $input) {
-      accessToken
-      refreshToken
-      tokenType
-      expiresIn
-      expiresAt
-      refreshExpiresAt
-      user {
-        id
-        username
-        nama
-        email
-        role
-        companyId
-        company {
-          id
-          nama
-          status
-        }
-      }
-      assignments {
-        companies {
-          id
-          nama
-          status
-        }
-        estates {
-          id
-          nama
-          lokasi
-          luasHa
-        }
-        divisions {
-          id
-          nama
-          kode
-          estate {
-            id
-            nama
-          }
-        }
-      }
-    }
-  }
-`;
-
-// Refresh token mutation (now returns comprehensive profile data)
-export const REFRESH_TOKEN_MUTATION = gql`
-  mutation RefreshToken($input: RefreshTokenInput!) {
-    refreshToken(input: $input) {
-      accessToken
-      refreshToken
-      tokenType
-      expiresIn
-      expiresAt
-      refreshExpiresAt
-      user {
-        id
-        username
-        nama
-        email
-        role
-        companyId
-      }
-      assignments {
-        companies {
-          id
-          nama
-          status
-        }
-        estates {
-          id
-          nama
-          lokasi
-          luasHa
-        }
-        divisions {
-          id
-          nama
-          kode
-        }
-      }
-    }
-  }
-`;
-
-// Login mutation with comprehensive profile data (consolidated from enhancedLogin)
-export const ENHANCED_LOGIN_MUTATION = gql`
-  mutation Login($input: LoginInput!) {
-    login(input: $input) {
-      accessToken
-      refreshToken
-      tokenType
-      expiresIn
-      expiresAt
-      refreshExpiresAt
-      user {
-        id
-        username
-        nama
-        email
-        role
-        companyId
-        company {
-          id
-          nama
-          status
-        }
-      }
-      assignments {
-        companies {
-          id
-          nama
-          status
-        }
-        estates {
-          id
-          nama
-          lokasi
-          luasHa
-        }
-        divisions {
-          id
-          nama
-          kode
-          estate {
-            id
-            nama
-          }
-        }
-      }
-      profile {
-        ... on SuperAdminProfile {
-          totalCompanies
-          totalUsers
-          systemHealth {
-            status
-            uptime
-            version
-          }
-        }
-        ... on CompanyAdminProfile {
-          company {
-            id
-            nama
-            status
-          }
-          totalUsers
-          totalEstates
-          performanceMetrics {
-            monthlyHarvest
-            activeUsers
-            systemEfficiency
-          }
-        }
-        ... on AreaManagerProfile {
-          assignedCompanies {
-            id
-            nama
-            status
-          }
-          totalEstates
-          performanceMetrics {
-            crossCompanyHarvest
-            managedEstates
-            efficiencyScore
-          }
-        }
-        ... on ManagerProfile {
-          company {
-            id
-            nama
-          }
-          assignedEstates {
-            id
-            nama
-            lokasi
-            luasHa
-          }
-          performanceMetrics {
-            totalHarvest
-            estateEfficiency
-            teamPerformance
-          }
-        }
-        ... on AsistenProfile {
-          company {
-            id
-            nama
-          }
-          estate {
-            id
-            nama
-            lokasi
-          }
-          assignedDivisions {
-            id
-            nama
-            kode
-          }
-          performanceMetrics {
-            approvalsThisMonth
-            divisionEfficiency
-            responseTime
-          }
-        }
-        ... on MandorProfile {
-          company {
-            id
-            nama
-          }
-          estate {
-            id
-            nama
-          }
-          assignedDivisions {
-            id
-            nama
-            kode
-          }
-          performanceMetrics {
-            harvestInput
-            teamSize
-            productivity
-          }
-        }
-        ... on SatpamProfile {
-          company {
-            id
-            nama
-          }
-          performanceMetrics {
-            gateChecksToday
-            averageProcessingTime
-            securityAlerts
-          }
-        }
-      }
-    }
-  }
-`;
-
-// Refresh token mutation with comprehensive profile data (consolidated from enhancedRefreshToken)
-export const ENHANCED_REFRESH_TOKEN_MUTATION = gql`
-  mutation RefreshToken($refreshToken: String!) {
-    refreshToken(refreshToken: $refreshToken) {
-      accessToken
-      refreshToken
-      tokenType
-      expiresIn
-      expiresAt
-      refreshExpiresAt
-      user {
-        id
-        username
-        nama
-        email
-        role
-      }
-      profile {
-        ... on SuperAdminProfile {
-          totalCompanies
-          totalUsers
-          systemHealth {
-            status
-            uptime
-            version
-          }
-        }
-        ... on CompanyAdminProfile {
-          company {
-            id
-            nama
-            status
-          }
-          totalUsers
-          totalEstates
-        }
-        ... on ManagerProfile {
-          assignedEstates {
-            id
-            nama
-          }
-          performanceMetrics {
-            totalHarvest
-            estateEfficiency
-          }
-        }
-      }
     }
   }
 `;
@@ -332,42 +67,159 @@ export const LOGOUT_MUTATION = gql`
   }
 `;
 
+// Logout from all devices mutation
+export const LOGOUT_ALL_DEVICES_MUTATION = gql`
+  mutation LogoutAllDevices {
+    logoutAllDevices
+  }
+`;
+
+// =============================================================================
+// User Queries
+// =============================================================================
+
 // Get current user query
 export const ME_QUERY = gql`
   query Me {
     me {
       id
       username
-      nama
+      name
       email
+      phoneNumber
+      avatar
       role
+      isActive
       companyId
       company {
         id
-        nama
-        status
+        name
+      }
+      companies {
+        id
+        name
       }
     }
   }
 `;
 
+// Get current user with assignment context (preferred for cookie web auth)
+export const CURRENT_USER_QUERY = gql`
+  query CurrentUser {
+    currentUser {
+      success
+      user {
+        id
+        username
+        name
+        email
+        phoneNumber
+        avatar
+        role
+        isActive
+        companyId
+      }
+      assignments {
+        companies {
+          id
+          name
+          status
+          address
+        }
+        estates {
+          id
+          name
+          companyId
+          location
+          luasHa
+        }
+        divisions {
+          id
+          name
+          code
+          estateId
+        }
+      }
+      sessionId
+      message
+    }
+  }
+`;
+
+// Get user devices query (placeholder - backend implementation needed)
+export const USER_DEVICES_QUERY = gql`
+  query UserDevices {
+    me {
+      id
+    }
+  }
+`;
+
+// Manageable roles query
+export const MANAGEABLE_ROLES_QUERY = gql`
+  query ManageableRoles {
+    manageableRoles
+  }
+`;
+
+// User assignments query
+export const USER_ASSIGNMENTS_QUERY = gql`
+  query UserAssignments($userId: ID!) {
+    userAssignments(userId: $userId) {
+      companies {
+        id
+        name
+        status
+      }
+      estates {
+        id
+        name
+        companyId
+      }
+      divisions {
+        id
+        name
+        code
+        estateId
+      }
+    }
+  }
+`;
+
+// Minimal profile query for performance optimization
+export const MINIMAL_PROFILE_QUERY = gql`
+  query MinimalProfile {
+    me {
+      id
+      username
+      name
+      role
+    }
+  }
+`;
+
+// =============================================================================
+// User Management Mutations
+// =============================================================================
+
 // Update user profile mutation
 export const UPDATE_PROFILE_MUTATION = gql`
   mutation UpdateProfile($input: UpdateUserInput!) {
     updateUser(input: $input) {
-      id
-      username
-      nama
-      email
-      role
-      companyId
-      company {
+      success
+      message
+      user {
         id
-        nama
-        status
+        username
+        name
+        email
+        phoneNumber
+        avatar
+        role
+        isActive
+        createdAt
+        updatedAt
       }
-      createdAt
-      updatedAt
     }
   }
 `;
@@ -379,104 +231,83 @@ export const CHANGE_PASSWORD_MUTATION = gql`
   }
 `;
 
-// Get user devices query
-export const USER_DEVICES_QUERY = gql`
-  query UserDevices {
-    me {
-      id
-      # Note: Device information not available in current schema
-      # This would need to be added to the backend schema
-    }
-  }
-`;
+// =============================================================================
+// TypeScript Type Definitions
+// =============================================================================
 
-// Logout from all devices mutation
-export const LOGOUT_ALL_DEVICES_MUTATION = gql`
-  mutation LogoutAllDevices {
-    logoutAllDevices
-  }
-`;
-
-// Manageable roles query
-export const MANAGEABLE_ROLES_QUERY = gql`
-  query ManageableRoles {
-    manageableRoles
-  }
-`;
-
-// Type definitions for TypeScript
-export interface LoginInput {
-  identifier: string;
-  password: string;
-  platform: 'WEB' | 'ANDROID' | 'IOS';
-  deviceId?: string;
-  deviceFingerprint?: string;
-  rememberDevice?: boolean;
-}
-
-export interface AuthPayload {
-  accessToken: string;
-  refreshToken: string;
-  tokenType: string;
-  expiresIn: number;
-  expiresAt: string;
-  refreshExpiresAt: string;
-  user: User;
-  assignments: UserAssignments;
-  profile?: UserProfile;
-}
-
+// User type
 export interface User {
   id: string;
   username: string;
-  nama: string;
+  name: string;
   email?: string;
+  phoneNumber?: string;
+  avatar?: string;
   role: string;
-  companyId: string;
-  company: Company;
+  isActive?: boolean;
+  companyId?: string;
+  companyAdminFor?: string[];
+  company?: {
+    id: string;
+    name: string;
+  };
+  companies?: Array<{
+    id: string;
+    name: string;
+  }>;
+  assignedCompanies?: string[];
+  assignedCompanyNames?: string[];
+  managerId?: string;
+  manager?: {
+    id: string;
+    name: string;
+  };
+  permissions?: string[];
 }
 
+// Company type
 export interface Company {
   id: string;
-  nama: string;
-  status: string;
+  name: string;
+  status?: string;
+  address?: string;
 }
 
+// Estate type
 export interface Estate {
   id: string;
-  nama: string;
-  lokasi?: string;
+  name: string;
+  companyId?: string;
+  location?: string;
   luasHa?: number;
 }
 
+// Division type
 export interface Division {
   id: string;
-  nama: string;
-  kode: string;
-  estate?: Estate;
+  name: string;
+  code?: string;
+  estateId?: string;
 }
 
+// User assignments (companies, estates, divisions)
 export interface UserAssignments {
   companies: Company[];
   estates: Estate[];
   divisions: Division[];
 }
 
-export interface UserProfile {
-  __typename: string;
-  [key: string]: any;
-}
-
-// WebLogin specific types
+// WebLogin input
 export interface WebLoginInput {
   identifier: string;
   password: string;
 }
 
+// WebLogin response payload
 export interface WebLoginPayload {
   success: boolean;
   user: User;
-  companies: Company[];
+  assignments: UserAssignments;
   sessionId: string;
   message: string;
 }
@@ -484,8 +315,10 @@ export interface WebLoginPayload {
 // Update user profile input
 export interface UpdateUserProfileInput {
   id: string;
-  nama?: string;
+  name?: string;
   email?: string;
+  phoneNumber?: string;
+  avatar?: string;
 }
 
 // Change password input

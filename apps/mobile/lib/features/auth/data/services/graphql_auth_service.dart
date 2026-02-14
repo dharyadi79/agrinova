@@ -1,7 +1,7 @@
 import 'package:graphql_flutter/graphql_flutter.dart';
 import 'package:logger/logger.dart';
 
-import '../../../../core/network/graphql_client.dart';
+import '../../../../core/network/graphql_client_service.dart';
 import '../../../../core/graphql/auth_queries.dart';
 import '../../../../core/models/jwt_models.dart';
 import '../../../../core/services/jwt_storage_service.dart';
@@ -26,7 +26,7 @@ class GraphQLAuthService {
   })  : _graphqlClient = graphqlClient,
         _jwtStorage = jwtStorage;
 
-  /// Login with username and password
+  /// Login with username and password using mobileLogin mutation
   Future<JWTLoginResponse> login(JWTLoginRequest request) async {
     try {
       _logger.i('🔐 Attempting GraphQL login for user: ${request.username}');
@@ -46,24 +46,39 @@ class GraphQLAuthService {
       );
 
       if (result.hasException) {
-        _logger.e('❌ GraphQL login failed: ${result.exception}');
-        throw Exception('Login failed: ${result.exception?.toString()}');
+         if (result.exception?.graphqlErrors.isNotEmpty ?? false) {
+           for (final error in result.exception!.graphqlErrors) {
+             _logger.e('  GraphQL Error: ${error.message}');
+             _logger.e('  Locations: ${error.locations}');
+             _logger.e('  Path: ${error.path}');
+           }
+         }
+         if (result.exception?.linkException != null) {
+            _logger.e('  Link Exception: ${result.exception!.linkException}');
+         }
+         throw Exception('Login failed: ${result.exception.toString()}');
       }
 
-      final loginData = result.data?['login'];
-      if (loginData == null || !(loginData['success'] ?? false)) {
-        throw Exception('Login failed: Invalid response from server');
+      final data = result.data?['mobileLogin'];
+      if (data == null) {
+        throw Exception('Invalid response from server (data is null)');
       }
 
-      // Parse login response
-      final loginResponse = JWTLoginResponse.fromJson(loginData);
-      
-      _logger.i('✅ GraphQL login successful');
-      _logger.i('   User: ${loginResponse.user.username}');
-      _logger.i('   Role: ${loginResponse.user.role}');
-      _logger.i('   Device trusted: ${loginResponse.deviceTrusted}');
-      
-      return loginResponse;
+      _logger.d('Raw Login Data: $data');
+
+      try {
+        final loginResponse = JWTLoginResponse.fromJson(data);
+
+        _logger.i('✅ GraphQL login successful');
+        _logger.i('   User: ${loginResponse.user.username}');
+        _logger.i('   Role: ${loginResponse.user.role}');
+        _logger.i('   Device trusted: ${loginResponse.deviceTrusted}');
+        
+        return loginResponse;
+      } catch (parseError) {
+        _logger.e('JSON Parsing Error: $parseError');
+        rethrow;
+      }
       
     } catch (e) {
       _logger.e('❌ GraphQL login error: $e');
@@ -76,12 +91,15 @@ class GraphQLAuthService {
     try {
       _logger.d('🔄 Refreshing JWT token via GraphQL');
       
+      // Get device information if not provided
+      final deviceInfo = await DeviceService.getDeviceInfo();
+
       // Execute refresh token mutation
       final result = await _graphqlClient.mutate(
         AuthQueries.refreshTokenOptions(
           refreshToken: request.refreshToken,
-          deviceId: request.deviceId,
-          fingerprint: request.fingerprint,
+          deviceId: request.deviceId ?? deviceInfo.deviceId,
+          fingerprint: request.fingerprint ?? deviceInfo.fingerprint,
         ),
       );
 
@@ -91,7 +109,7 @@ class GraphQLAuthService {
       }
 
       final refreshData = result.data?['refreshToken'];
-      if (refreshData == null || !(refreshData['success'] ?? false)) {
+      if (refreshData == null) {
         throw Exception('Token refresh failed: Invalid response from server');
       }
 
@@ -137,12 +155,15 @@ class GraphQLAuthService {
     try {
       _logger.d('📴 Validating offline token via GraphQL');
       
+      // Get device information if not provided
+      final deviceInfo = await DeviceService.getDeviceInfo();
+
       // Execute offline validation mutation
       final result = await _graphqlClient.mutate(
         AuthQueries.validateOfflineTokenOptions(
           offlineToken: request.offlineToken,
-          deviceId: request.deviceId,
-          fingerprint: request.fingerprint,
+          deviceId: request.deviceId ?? deviceInfo.deviceId,
+          fingerprint: request.fingerprint ?? deviceInfo.fingerprint,
         ),
       );
 

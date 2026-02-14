@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hydration Fix Test</title>
+    <script>
+        // Test if root redirects to /id
+        async function testRootRedirect() {
+            try {
+                const response = await fetch('http://localhost:3000/', {
+                    redirect: 'manual', // Don't follow redirects automatically
+                    method: 'GET'
+                });
+
+                console.log('Root redirect test:');
+                console.log('Status:', response.status);
+
+                if (response.status >= 300 && response.status < 400) {
+                    const location = response.headers.get('location');
+                    console.log('✅ Root redirects to:', location);
+
+                    // Test if the redirected URL works
+                    if (location) {
+                        const redirectResponse = await fetch(`http://localhost:3000${location}`);
+                        console.log('Redirected page status:', redirectResponse.status);
+
+                        if (redirectResponse.ok) {
+                            console.log('✅ Redirected page loads successfully');
+                        } else {
+                            console.log('❌ Redirected page failed');
+                        }
+                    }
+                } else {
+                    console.log('❌ Root does not redirect');
+                }
+            } catch (error) {
+                console.error('❌ Test failed:', error.message);
+            }
+        }
+
+        // Test legacy route redirects
+        async function testLegacyRedirects() {
+            const legacyRoutes = ['/dashboard', '/login', '/profile'];
+
+            for (const route of legacyRoutes) {
+                try {
+                    const response = await fetch(`http://localhost:3000${route}`, {
+                        redirect: 'manual',
+                        method: 'GET'
+                    });
+
+                    console.log(`\nLegacy route ${route}:`);
+                    console.log('Status:', response.status);
+
+                    if (response.status >= 300 && response.status < 400) {
+                        const location = response.headers.get('location');
+                        console.log('✅ Redirects to:', location);
+                    } else {
+                        console.log('❌ Does not redirect');
+                    }
+                } catch (error) {
+                    console.error(`❌ Test failed for ${route}:`, error.message);
+                }
+            }
+        }
+
+        // Run tests when page loads
+        window.addEventListener('load', () => {
+            console.log('🧪 Testing React Hydration Fix...');
+
+            testRootRedirect().then(() => {
+                return testLegacyRedirects();
+            }).then(() => {
+                console.log('\n🎯 Testing complete!');
+                console.log('\n📝 Summary:');
+                console.log('- Check browser console on actual site for hydration errors');
+                console.log('- Should see no nested HTML structure errors');
+                console.log('- All routes should redirect properly');
+            });
+        });
+    </script>
+</head>
+<body>
+    <h1>React Hydration Fix Test</h1>
+    <p>Check the browser console for test results.</p>
+    <p><strong>Manual Testing Steps:</strong></p>
+    <ol>
+        <li>Open <a href="http://localhost:3000" target="_blank">http://localhost:3000</a> - should redirect to /id</li>
+        <li>Open <a href="http://localhost:3000/login" target="_blank">http://localhost:3000/login</a> - should redirect to /id/login</li>
+        <li>Open <a href="http://localhost:3000/dashboard" target="_blank">http://localhost:3000/dashboard</a> - should redirect to /id/dashboard</li>
+        <li>Check browser console for hydration errors (should be none)</li>
+        <li>View page source - should show single HTML structure</li>
+    </ol>
+</body>
+</html>

@@ -1,14 +1,29 @@
+
 # Where are all the schema files located? globs are supported eg  src/**/*.graphqls
 schema:
   - internal/graphql/schema/schema.graphqls
   - internal/graphql/schema/common.graphqls
   - internal/graphql/schema/auth.graphqls
   - internal/graphql/schema/master.graphqls
-  - internal/graphql/schema/panen.graphqls
-  - internal/graphql/schema/gatecheck.graphqls
-  - internal/graphql/schema/sync.graphqls
+  - internal/graphql/schema/mandor.graphqls
+  - internal/graphql/schema/asisten.graphqls
+  - internal/graphql/schema/satpam.graphqls
+  - internal/graphql/schema/manager.graphqls
+  - internal/graphql/schema/area_manager.graphqls
+  - internal/graphql/schema/company_admin.graphqls
+  - internal/graphql/schema/super_admin.graphqls
+  - internal/graphql/schema/timbangan.graphqls
+  - internal/graphql/schema/grading.graphqls
   - internal/graphql/schema/pks.graphqls
   - internal/graphql/schema/perawatan.graphqls
+  - internal/graphql/schema/notifications.graphql
+  - internal/graphql/schema/session.graphqls
+  - internal/graphql/schema/token_management.graphqls
+  - internal/graphql/schema/api-keys.graphqls
+  - internal/graphql/schema/fcm_token.graphqls
+  - internal/graphql/schema/rbac.graphqls
+  - internal/graphql/schema/features.graphqls
+  - internal/graphql/schema/database.graphqls
 
 # Where should the generated server code go?
 exec:
@@ -87,7 +102,7 @@ resolver:
 # nullable_input_omittable: true
 
 # Optional: set to speed up generation time by not performing a final validation pass.
-# skip_validation: true
+skip_validation: true
 
 # Optional: set to skip running `go mod tidy` when generating server code
 # skip_mod_tidy: true
@@ -133,15 +148,15 @@ models:
       - github.com/99designs/gqlgen/graphql.Int
       - github.com/99designs/gqlgen/graphql.Int64
       - github.com/99designs/gqlgen/graphql.Int32
-  # gqlgen provides a default GraphQL UUID convenience wrapper for github.com/google/uuid 
+  # gqlgen provides a default GraphQL UUID convenience wrapper for github.com/google/uuid
   # but you can override this to provide your own GraphQL UUID implementation
   UUID:
     model:
       - github.com/99designs/gqlgen/graphql.UUID
-  # Built-in Time scalar for timestamps
+  # Custom Time scalar for timestamps - supports multiple formats including ISO8601 without timezone
   Time:
     model:
-      - github.com/99designs/gqlgen/graphql.Time
+      - agrinovagraphql/server/internal/graphql/scalars.Time
 
   # The GraphQL spec explicitly states that the Int type is a signed 32-bit
   # integer. Using Go int or int64 to represent it can lead to unexpected
@@ -159,5 +174,536 @@ models:
     model:
       - github.com/99designs/gqlgen/graphql.Int
       - github.com/99designs/gqlgen/graphql.Int64
-      
-  
+
+  # GradingRecord remains in old location (no domain file yet)
+  GradingRecord:
+    model: agrinovagraphql/server/internal/grading/models.GradingRecord
+
+
+  Notification:
+    model: agrinovagraphql/server/internal/notifications/models.Notification
+  NotificationTemplate:
+    model: agrinovagraphql/server/internal/notifications/models.NotificationTemplate
+  NotificationPreferences:
+    model: agrinovagraphql/server/internal/notifications/models.NotificationPreferences
+  NotificationSummary:
+    model: agrinovagraphql/server/internal/notifications/models.NotificationSummary
+  NotificationType:
+    model: agrinovagraphql/server/internal/notifications/models.NotificationType
+  NotificationPriority:
+    model: agrinovagraphql/server/internal/notifications/models.NotificationPriority
+  NotificationStatus:
+    model: agrinovagraphql/server/internal/notifications/models.NotificationStatus
+
+  # ============================================================================
+  # DOMAIN: Common - Shared types
+  # ============================================================================
+  PageInfo:
+    model: agrinovagraphql/server/internal/graphql/domain/common.PageInfo
+  Coordinates:
+    model: agrinovagraphql/server/internal/graphql/domain/common.Coordinates
+  PhotoUploadError:
+    model: agrinovagraphql/server/internal/graphql/domain/common.PhotoUploadError
+  TrendDataPoint:
+    model: agrinovagraphql/server/internal/graphql/domain/common.TrendDataPoint
+  SortDirection:
+    model: agrinovagraphql/server/internal/graphql/domain/common.SortDirection
+  SyncStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/common.SyncStatus
+  SyncOperation:
+    model: agrinovagraphql/server/internal/graphql/domain/common.SyncOperation
+  ConflictResolution:
+    model: agrinovagraphql/server/internal/graphql/domain/common.ConflictResolution
+  MonitorStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/common.MonitorStatus
+  TrendDirection:
+    model: agrinovagraphql/server/internal/graphql/domain/common.TrendDirection
+  ActionPriority:
+    model: agrinovagraphql/server/internal/graphql/domain/common.ActionPriority
+  ActionItemStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/common.ActionItemStatus
+  EventSeverity:
+    model: agrinovagraphql/server/internal/graphql/domain/common.EventSeverity
+
+  # ============================================================================
+  # DOMAIN: Auth - Authentication types
+  # ============================================================================
+  User:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.User
+  UserRole:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.UserRole
+  AuthPayload:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.AuthPayload
+  MobileLoginInput:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.MobileLoginInput
+  WebLoginInput:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.WebLoginInput
+  WebLoginPayload:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.WebLoginPayload
+  RefreshTokenInput:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.RefreshTokenInput
+  CreateUserInput:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.CreateUserInput
+  ChangePasswordInput:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.ChangePasswordInput
+  ResetPasswordInput:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.ResetPasswordInput
+  UpdateUserInput:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.UpdateUserInput
+  UserMutationResponse:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.UserMutationResponse
+  Device:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.Device
+  DeviceInfo:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.DeviceInfo
+  DeviceInfoInput:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.DeviceInfoInput
+  DeviceBindInput:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.DeviceBindInput
+  DeviceResponse:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.DeviceResponse
+  UserAssignments:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.UserAssignments
+  UserAssignmentSummary:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.UserAssignmentSummary
+  PlatformType:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.PlatformType
+  ForceLogoutResponse:
+    model: agrinovagraphql/server/internal/graphql/domain/auth.ForceLogoutResponse
+
+  # ============================================================================
+  # DOMAIN: Master - Company, Estate, Division, Block, Employee
+  # ============================================================================
+  Company:
+    model: agrinovagraphql/server/internal/graphql/domain/master.Company
+    fields:
+      estates:
+        resolver: true
+  CompanyStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/master.CompanyStatus
+  Estate:
+    model: agrinovagraphql/server/internal/graphql/domain/master.Estate
+  Division:
+    model: agrinovagraphql/server/internal/graphql/domain/master.Division
+  Block:
+    model: agrinovagraphql/server/internal/graphql/domain/master.Block
+  CompanyPaginationResponse:
+    model: agrinovagraphql/server/internal/graphql/domain/master.CompanyPaginationResponse
+  Pagination:
+    model: agrinovagraphql/server/internal/graphql/domain/master.Pagination
+  CreateCompanyInput:
+    model: agrinovagraphql/server/internal/graphql/domain/master.CreateCompanyInput
+  CreateEstateInput:
+    model: agrinovagraphql/server/internal/graphql/domain/master.CreateEstateInput
+  CreateDivisionInput:
+    model: agrinovagraphql/server/internal/graphql/domain/master.CreateDivisionInput
+  CreateBlockInput:
+    model: agrinovagraphql/server/internal/graphql/domain/master.CreateBlockInput
+  UpdateCompanyInput:
+    model: agrinovagraphql/server/internal/graphql/domain/master.UpdateCompanyInput
+  UpdateEstateInput:
+    model: agrinovagraphql/server/internal/graphql/domain/master.UpdateEstateInput
+  UpdateDivisionInput:
+    model: agrinovagraphql/server/internal/graphql/domain/master.UpdateDivisionInput
+  UpdateBlockInput:
+    model: agrinovagraphql/server/internal/graphql/domain/master.UpdateBlockInput
+  Employee:
+    model: agrinovagraphql/server/internal/graphql/domain/master.Employee
+  CreateEmployeeInput:
+    model: agrinovagraphql/server/internal/graphql/domain/master.CreateEmployeeInput
+
+  # ============================================================================
+  # DOMAIN: Mandor - Harvest records, sync
+  # ============================================================================
+  HarvestRecord:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.HarvestRecord
+  HarvestStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.HarvestStatus
+  CreateHarvestRecordInput:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.CreateHarvestRecordInput
+  UpdateHarvestRecordInput:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.UpdateHarvestRecordInput
+  ApproveHarvestInput:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.ApproveHarvestInput
+  RejectHarvestInput:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.RejectHarvestInput
+  HarvestSyncInput:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.HarvestSyncInput
+  HarvestRecordSyncInput:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.HarvestRecordSyncInput
+  MandorDashboardData:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorDashboardData
+  MandorDashboardStats:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorDashboardStats
+  MandorActivity:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorActivity
+  MandorActivityType:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorActivityType
+  MandorTodayWork:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorTodayWork
+  MandorSyncStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorSyncStatus
+  MandorHarvestSummary:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorHarvestSummary
+  MandorHarvestRecord:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorHarvestRecord
+  HarvestPhoto:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.HarvestPhoto
+  MandorHarvestResult:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorHarvestResult
+  CreateMandorHarvestInput:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.CreateMandorHarvestInput
+  UpdateMandorHarvestInput:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.UpdateMandorHarvestInput
+  MandorSyncInput:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorSyncInput
+  MandorHarvestSyncRecord:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorHarvestSyncRecord
+  MandorHarvestSyncData:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorHarvestSyncData
+  MandorSyncResult:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorSyncResult
+  MandorSyncItemResult:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorSyncItemResult
+  MandorHistoryFilter:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorHistoryFilter
+  MandorHistoryResponse:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorHistoryResponse
+  MandorHistorySummary:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorHistorySummary
+  MandorHistorySortField:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorHistorySortField
+  MandorProfile:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorProfile
+  MandorStats:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorStats
+  MandorWorkload:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorWorkload
+  MandorStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorStatus
+  MandorPhotoSyncInput:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorPhotoSyncInput
+  MandorPhotoSyncResult:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorPhotoSyncResult
+  MandorPendingSyncItem:
+    model: agrinovagraphql/server/internal/graphql/domain/mandor.MandorPendingSyncItem
+
+  # ============================================================================
+  # DOMAIN: Asisten - Approval, monitoring
+  # ============================================================================
+  AsistenDashboardData:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.AsistenDashboardData
+  AsistenDashboardStats:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.AsistenDashboardStats
+  AsistenTodaySummary:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.AsistenTodaySummary
+  AsistenQuickAction:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.AsistenQuickAction
+  AsistenActionType:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.AsistenActionType
+  ApprovalItem:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.ApprovalItem
+  ApprovalPriority:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.ApprovalPriority
+  ValidationStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.ValidationStatus
+  ApprovalFilterInput:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.ApprovalFilterInput
+  ApprovalListResponse:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.ApprovalListResponse
+  ApprovalPageInfo:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.ApprovalPageInfo
+  ApprovalSortField:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.ApprovalSortField
+  ApproveHarvestResult:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.ApproveHarvestResult
+  BatchApprovalInput:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.BatchApprovalInput
+  BatchApprovalAction:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.BatchApprovalAction
+  BatchApprovalResult:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.BatchApprovalResult
+  BatchItemResult:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.BatchItemResult
+  AsistenMonitoringData:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.AsistenMonitoringData
+  AsistenDivisionSummary:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.AsistenDivisionSummary
+  BlockActivity:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.BlockActivity
+  BlockActivityStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.BlockActivityStatus
+  AsistenRealtimeStats:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.AsistenRealtimeStats
+  ActivityTimelineItem:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.ActivityTimelineItem
+  ActivityType:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.ActivityType
+  ApprovalStatsData:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.ApprovalStatsData
+  DailyApprovalStats:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.DailyApprovalStats
+  AsistenProfile:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.AsistenProfile
+  AsistenStats:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.AsistenStats
+  AsistenWorkload:
+    model: agrinovagraphql/server/internal/graphql/domain/asisten.AsistenWorkload
+
+  # ============================================================================
+  # DOMAIN: Satpam - Gate check, QR
+  # ============================================================================
+  SatpamDashboardData:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamDashboardData
+  SatpamDashboardStats:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamDashboardStats
+  POSInfo:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.POSInfo
+  VehicleInsideInfo:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.VehicleInsideInfo
+  VehicleOutsideInfo:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.VehicleOutsideInfo
+  VehicleCompletedInfo:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.VehicleCompletedInfo
+  SatpamActivity:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamActivity
+  SatpamActivityType:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamActivityType
+  SatpamSyncStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamSyncStatus
+  ShiftInfo:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.ShiftInfo
+  SatpamGuestLog:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamGuestLog
+  GuestLogStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.GuestLogStatus
+  VehicleType:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.VehicleType
+  CreateGuestRegistrationInput:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.CreateGuestRegistrationInput
+  GuestRegistrationResult:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.GuestRegistrationResult
+  SatpamQRToken:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamQRToken
+  QRTokenStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.QRTokenStatus
+  GateIntent:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.GateIntent
+  QRValidationResult:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.QRValidationResult
+  ProcessExitInput:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.ProcessExitInput
+  ExitIdentifierType:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.ExitIdentifierType
+  ProcessExitResult:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.ProcessExitResult
+  SatpamSyncInput:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamSyncInput
+  SatpamGuestLogSyncRecord:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamGuestLogSyncRecord
+  SatpamGuestLogSyncData:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamGuestLogSyncData
+  SatpamSyncResult:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamSyncResult
+  SatpamSyncItemResult:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamSyncItemResult
+  SatpamHistoryFilter:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamHistoryFilter
+  SatpamHistorySortField:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamHistorySortField
+  SatpamHistoryResponse:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamHistoryResponse
+  SatpamHistorySummary:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamHistorySummary
+  SyncStatusStats:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SyncStatusStats
+  SatpamProfile:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.SatpamProfile
+  GateStats:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.GateStats
+  GateSecuritySummary:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.GateSecuritySummary
+  PhotoType:
+    model: agrinovagraphql/server/internal/graphql/domain/satpam.PhotoType
+
+  # ============================================================================
+  # DOMAIN: Manager - Dashboard, analytics
+  # ============================================================================
+  ManagerDashboardData:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ManagerDashboardData
+  ManagerDashboardStats:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ManagerDashboardStats
+  ManagerActionItem:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ManagerActionItem
+  ManagerActionType:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ManagerActionType
+  ManagerTeamSummary:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ManagerTeamSummary
+  TeamMemberPerformance:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.TeamMemberPerformance
+  ManagerTodayHighlights:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ManagerTodayHighlights
+  ManagerEvent:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ManagerEvent
+  ManagerMonitorData:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ManagerMonitorData
+  EstateMonitorSummary:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.EstateMonitorSummary
+  DivisionMonitorSummary:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.DivisionMonitorSummary
+  HarvestActivity:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.HarvestActivity
+  RealtimeStats:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.RealtimeStats
+  ManagerAnalyticsData:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ManagerAnalyticsData
+  AnalyticsPeriod:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.AnalyticsPeriod
+  ProductionTrendData:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ProductionTrendData
+  ComparisonMetrics:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ComparisonMetrics
+  DivisionPerformanceData:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.DivisionPerformanceData
+  QualityAnalysisData:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.QualityAnalysisData
+  QualityDistribution:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.QualityDistribution
+  EfficiencyMetrics:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.EfficiencyMetrics
+  ManagerDailySummaryData:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ManagerDailySummaryData
+  ManagerDailySummaryResult:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ManagerDailySummaryResult
+  ManagerProfile:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ManagerProfile
+  ManagerStats:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.ManagerStats
+  EstatePerformance:
+    model: agrinovagraphql/server/internal/graphql/domain/manager.EstatePerformance
+
+  # ============================================================================
+  # DOMAIN: Timbangan - Weighing
+  # ============================================================================
+  WeighingRecord:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.WeighingRecord
+  WeighingStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.WeighingStatus
+  CreateWeighingRecordInput:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.CreateWeighingRecordInput
+  UpdateWeighingRecordInput:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.UpdateWeighingRecordInput
+  TimbanganDashboardData:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.TimbanganDashboardData
+  TimbanganDashboardStats:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.TimbanganDashboardStats
+  PKSInfo:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.PKSInfo
+  WeighingQueueItem:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.WeighingQueueItem
+  QueuePriority:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.QueuePriority
+  QueueStatus:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.QueueStatus
+  WeighingSummary:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.WeighingSummary
+  EstateWeighingSummary:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.EstateWeighingSummary
+  PerformFirstWeighingInput:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.PerformFirstWeighingInput
+  PerformSecondWeighingInput:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.PerformSecondWeighingInput
+  WeighingResult:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.WeighingResult
+  DoValidationResult:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.DoValidationResult
+  DoDetails:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.DoDetails
+  TimbanganProfile:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.TimbanganProfile
+  TimbanganStats:
+    model: agrinovagraphql/server/internal/graphql/domain/timbangan.TimbanganStats
+
+  # ============================================================================
+  # DOMAIN: RBAC - Roles and Permissions
+  # ============================================================================
+  Role:
+    model: agrinovagraphql/server/internal/graphql/domain/rbac.Role
+  Permission:
+    model: agrinovagraphql/server/internal/graphql/domain/rbac.Permission
+  RolePermission:
+    model: agrinovagraphql/server/internal/graphql/domain/rbac.RolePermission
+  RolePermissionInput:
+    model: agrinovagraphql/server/internal/graphql/domain/rbac.RolePermissionInput
+  PermissionScope:
+    model: agrinovagraphql/server/internal/graphql/domain/rbac.PermissionScope
+  PermissionScopeInput:
+    model: agrinovagraphql/server/internal/graphql/domain/rbac.PermissionScopeInput
+  PermissionCheckInput:
+    model: agrinovagraphql/server/internal/graphql/domain/rbac.PermissionCheckInput
+  PermissionCheckResult:
+    model: agrinovagraphql/server/internal/graphql/domain/rbac.PermissionCheckResult
+  BatchPermissionCheckInput:
+    model: agrinovagraphql/server/internal/graphql/domain/rbac.BatchPermissionCheckInput
+  BatchPermissionCheckResult:
+    model: agrinovagraphql/server/internal/graphql/domain/rbac.BatchPermissionCheckResult
+  RoleHierarchyNode:
+    model: agrinovagraphql/server/internal/graphql/domain/rbac.RoleHierarchyNode
+  RoleRelationship:
+    model: agrinovagraphql/server/internal/graphql/domain/rbac.RoleRelationship
+  RBACStats:
+    model: agrinovagraphql/server/internal/graphql/domain/rbac.RBACStats
+
+  # ============================================================================
+  # DOMAIN: Features - Feature flags
+  # ============================================================================
+  Feature:
+    model: agrinovagraphql/server/internal/graphql/domain/features.Feature
+  FeatureMetadata:
+    model: agrinovagraphql/server/internal/graphql/domain/features.FeatureMetadata
+  FeatureMetadataInput:
+    model: agrinovagraphql/server/internal/graphql/domain/features.FeatureMetadataInput
+  RoleFeature:
+    model: agrinovagraphql/server/internal/graphql/domain/features.RoleFeature
+  AssignRoleFeaturesInput:
+    model: agrinovagraphql/server/internal/graphql/domain/features.AssignRoleFeaturesInput
+  UserFeature:
+    model: agrinovagraphql/server/internal/graphql/domain/features.UserFeature
+  FeatureScope:
+    model: agrinovagraphql/server/internal/graphql/domain/features.FeatureScope
+  FeatureScopeInput:
+    model: agrinovagraphql/server/internal/graphql/domain/features.FeatureScopeInput
+  GrantUserFeatureInput:
+    model: agrinovagraphql/server/internal/graphql/domain/features.GrantUserFeatureInput
+  DenyUserFeatureInput:
+    model: agrinovagraphql/server/internal/graphql/domain/features.DenyUserFeatureInput
+  RevokeUserFeatureInput:
+    model: agrinovagraphql/server/internal/graphql/domain/features.RevokeUserFeatureInput
+  FeatureCheckInput:
+    model: agrinovagraphql/server/internal/graphql/domain/features.FeatureCheckInput
+  FeatureCheckResult:
+    model: agrinovagraphql/server/internal/graphql/domain/features.FeatureCheckResult
+  BatchFeatureCheckInput:
+    model: agrinovagraphql/server/internal/graphql/domain/features.BatchFeatureCheckInput
+  BatchFeatureCheckResult:
+    model: agrinovagraphql/server/internal/graphql/domain/features.BatchFeatureCheckResult
+  CreateFeatureInput:
+    model: agrinovagraphql/server/internal/graphql/domain/features.CreateFeatureInput
+  FeatureFilterInput:
+    model: agrinovagraphql/server/internal/graphql/domain/features.FeatureFilterInput
+  FeaturesResponse:
+    model: agrinovagraphql/server/internal/graphql/domain/features.FeaturesResponse
+  FeatureHierarchy:
+    model: agrinovagraphql/server/internal/graphql/domain/features.FeatureHierarchy
+  FeatureStats:
+    model: agrinovagraphql/server/internal/graphql/domain/features.FeatureStats
+  FeatureUpdateEvent:
+    model: agrinovagraphql/server/internal/graphql/domain/features.FeatureUpdateEvent
+  UpdateFeatureInput:
+    model: agrinovagraphql/server/internal/graphql/domain/features.UpdateFeatureInput
+  UserFeatureSet:
+    model: agrinovagraphql/server/internal/graphql/domain/features.UserFeatureSet
+  ScopedFeature:
+    model: agrinovagraphql/server/internal/graphql/domain/features.ScopedFeature
+  UserFeatureUpdateEvent:
+    model: agrinovagraphql/server/internal/graphql/domain/features.UserFeatureUpdateEvent

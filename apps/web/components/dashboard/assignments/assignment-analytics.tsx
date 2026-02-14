@@ -110,7 +110,7 @@ export function AssignmentAnalytics({
   const companyAnalytics = useMemo((): CompanyAnalytics[] => {
     return companies.map(company => {
       const areaManagers = users.filter(user => 
-        user.role === 'area_manager' && 
+        user.role === 'AREA_MANAGER' && 
         user.status === 'active' &&
         (user.assignedCompanies?.includes(company.id) || user.companyId === company.id)
       );
@@ -118,7 +118,7 @@ export function AssignmentAnalytics({
       const companyEstates = estates.filter(estate => estate.companyId === company.id);
       
       const managers = users.filter(user => 
-        user.role === 'manager' && 
+        user.role === 'MANAGER' && 
         user.status === 'active' &&
         user.assignedEstates?.some(estateId => 
           companyEstates.some(estate => estate.id === estateId)
@@ -175,7 +175,7 @@ export function AssignmentAnalytics({
   // User Analytics Data
   const userAnalytics = useMemo((): UserAnalytics[] => {
     const relevantUsers = users.filter(user => 
-      ['area_manager', 'manager'].includes(user.role) && user.status === 'active'
+      ['AREA_MANAGER', 'MANAGER'].includes(user.role) && user.status === 'active'
     );
 
     return relevantUsers.map(user => {
@@ -184,9 +184,9 @@ export function AssignmentAnalytics({
       
       // Calculate workload score
       let workloadScore = 0;
-      if (user.role === 'area_manager') {
+      if (user.role === 'AREA_MANAGER') {
         workloadScore = Math.min(100, companyCount * 25); // Max 4 companies = 100%
-      } else if (user.role === 'manager') {
+      } else if (user.role === 'MANAGER') {
         workloadScore = Math.min(100, estateCount * 15); // Max ~7 estates = 100%
       }
 
@@ -200,7 +200,7 @@ export function AssignmentAnalytics({
 
       // Count conflicts
       let conflictCount = 0;
-      if (user.role === 'manager') {
+      if (user.role === 'MANAGER') {
         const areaManagerId = user.reportingToAreaManagerId;
         if (!areaManagerId) {
           conflictCount++;
@@ -279,7 +279,7 @@ export function AssignmentAnalytics({
   const performanceRadarData = useMemo(() => {
     const avgCoverage = companyAnalytics.reduce((sum, c) => sum + c.coveragePercentage, 0) / (companyAnalytics.length || 1);
     const avgEfficiency = companyAnalytics.reduce((sum, c) => sum + c.efficiency, 0) / (companyAnalytics.length || 1);
-    const userUtilization = (stats.activeUsers / (users.filter(u => ['area_manager', 'manager'].includes(u.role)).length || 1)) * 100;
+    const userUtilization = (stats.activeUsers / (users.filter(u => ['AREA_MANAGER', 'MANAGER'].includes(u.role)).length || 1)) * 100;
     const conflictRate = Math.max(0, 100 - (stats.conflictCount / (stats.totalAssignments || 1)) * 100);
 
     return [
@@ -662,9 +662,9 @@ export function AssignmentAnalytics({
                             <p className="font-medium">{user.name}</p>
                             <div className="flex items-center gap-2">
                               <Badge variant="outline" className="text-xs">
-                                {user.role === 'area_manager' ? 'Area Manager' : 'Manager'}
+                                {user.role === 'AREA_MANAGER' ? 'Area Manager' : 'Manager'}
                               </Badge>
-                              {user.role === 'area_manager' ? (
+                              {user.role === 'AREA_MANAGER' ? (
                                 <span className="text-xs text-muted-foreground">
                                   {user.companyCount} companies
                                 </span>

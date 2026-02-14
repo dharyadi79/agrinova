@@ -22,26 +22,23 @@
 -- ====================================================================
 
 -- Enhanced Guest Logs with Intent-Based QR Support
-CREATE TABLE guest_logs (
+CREATE TABLE gate_guest_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   guest_id TEXT UNIQUE NOT NULL,
-  guest_name TEXT NOT NULL,
-  guest_company TEXT,
+  driver_name TEXT NOT NULL,
   guest_purpose TEXT NOT NULL,
-  driver_name TEXT,
   vehicle_plate TEXT,
   destination TEXT, -- Estate/Division destination
   username TEXT, -- User who created the record
   
   -- Intent-Based QR System Fields
   generation_intent TEXT CHECK (generation_intent IN ('ENTRY', 'EXIT')),
-  status TEXT DEFAULT 'INSIDE' CHECK (status IN ('REGISTERED_FOR_ENTRY', 'INSIDE', 'REGISTERED_FOR_EXIT', 'EXITED', 'CANCELLED')),
+  status TEXT DEFAULT 'ENTRY' CHECK (status IN ('ENTRY', 'EXIT', 'REGISTERED_FOR_ENTRY', 'EXITED', 'INSIDE', 'CANCELLED')),
   
   -- Timing Fields
   entry_time INTEGER,
   exit_time INTEGER,
-  estimated_duration INTEGER, -- minutes
-  
+
   -- Gate Information
   gate_position TEXT NOT NULL,
   entry_gate TEXT,
@@ -49,7 +46,6 @@ CREATE TABLE guest_logs (
   
   -- Documentation
   notes TEXT,
-  photo_path TEXT,
   qr_code_data TEXT, -- Generated QR content
   
   -- User & Device Tracking
@@ -120,7 +116,7 @@ CREATE TABLE guest_qr_tokens (
   sync_priority TEXT DEFAULT 'HIGH' CHECK (sync_priority IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')),
   synced_at INTEGER,
   
-  FOREIGN KEY (guest_log_id) REFERENCES guest_logs (id) ON DELETE CASCADE
+  FOREIGN KEY (guest_log_id) REFERENCES gate_guest_logs (id) ON DELETE CASCADE
 );
 
 -- ====================================================================
@@ -224,7 +220,7 @@ CREATE TABLE gate_check_photos (
   mime_type TEXT NOT NULL,
   
   -- Photo Details
-  photo_type TEXT NOT NULL CHECK (photo_type IN ('ENTRY', 'EXIT', 'VEHICLE', 'GUEST', 'DOCUMENT', 'QR_CODE', 'SECURITY', 'EQUIPMENT')),
+  photo_type TEXT NOT NULL CHECK (photo_type IN ('ENTRY', 'EXIT', 'VEHICLE', 'VEHICLE_FRONT', 'VEHICLE_BACK', 'GUEST', 'DOCUMENT', 'QR_CODE', 'SECURITY', 'EQUIPMENT')),
   photo_quality TEXT DEFAULT 'MEDIUM' CHECK (photo_quality IN ('LOW', 'MEDIUM', 'HIGH', 'ULTRA')),
   compression_applied INTEGER DEFAULT 0,
   original_file_size INTEGER,
@@ -592,19 +588,19 @@ CREATE TABLE device_metrics (
 -- ====================================================================
 
 -- Guest Logs Indexes
-CREATE INDEX idx_guest_logs_guest_id ON guest_logs (guest_id);
-CREATE INDEX idx_guest_logs_status ON guest_logs (status);
-CREATE INDEX idx_guest_logs_generation_intent ON guest_logs (generation_intent);
-CREATE INDEX idx_guest_logs_sync_status ON guest_logs (sync_status);
-CREATE INDEX idx_guest_logs_sync_priority ON guest_logs (sync_priority);
-CREATE INDEX idx_guest_logs_sync_queue ON guest_logs (sync_status, sync_priority, created_at);
-CREATE INDEX idx_guest_logs_driver_name ON guest_logs (driver_name);
-CREATE INDEX idx_guest_logs_vehicle_plate ON guest_logs (vehicle_plate);
-CREATE INDEX idx_guest_logs_destination ON guest_logs (destination);
-CREATE INDEX idx_guest_logs_entry_time ON guest_logs (entry_time);
-CREATE INDEX idx_guest_logs_created_by ON guest_logs (created_by);
-CREATE INDEX idx_guest_logs_device_id ON guest_logs (device_id);
-CREATE INDEX idx_guest_logs_conflict_resolution ON guest_logs (needs_manual_resolution, conflict_data);
+CREATE INDEX idx_gate_guest_logs_guest_id ON gate_guest_logs (guest_id);
+CREATE INDEX idx_gate_guest_logs_status ON gate_guest_logs (status);
+CREATE INDEX idx_gate_guest_logs_generation_intent ON gate_guest_logs (generation_intent);
+CREATE INDEX idx_gate_guest_logs_sync_status ON gate_guest_logs (sync_status);
+CREATE INDEX idx_gate_guest_logs_sync_priority ON gate_guest_logs (sync_priority);
+CREATE INDEX idx_gate_guest_logs_sync_queue ON gate_guest_logs (sync_status, sync_priority, created_at);
+CREATE INDEX idx_gate_guest_logs_driver_name ON gate_guest_logs (driver_name);
+CREATE INDEX idx_gate_guest_logs_vehicle_plate ON gate_guest_logs (vehicle_plate);
+CREATE INDEX idx_gate_guest_logs_destination ON gate_guest_logs (destination);
+CREATE INDEX idx_gate_guest_logs_entry_time ON gate_guest_logs (entry_time);
+CREATE INDEX idx_gate_guest_logs_created_by ON gate_guest_logs (created_by);
+CREATE INDEX idx_gate_guest_logs_device_id ON gate_guest_logs (device_id);
+CREATE INDEX idx_gate_guest_logs_conflict_resolution ON gate_guest_logs (needs_manual_resolution, conflict_data);
 
 -- QR Tokens Indexes
 CREATE INDEX idx_guest_qr_tokens_jti ON guest_qr_tokens (jti);
@@ -701,10 +697,10 @@ CREATE INDEX idx_gate_status_sync ON gate_status (sync_status, last_sync_at);
 -- ====================================================================
 
 -- Automatically update 'updated_at' timestamps
-CREATE TRIGGER guest_logs_update_timestamp 
-AFTER UPDATE ON guest_logs 
+CREATE TRIGGER gate_guest_logs_update_timestamp 
+AFTER UPDATE ON gate_guest_logs 
 BEGIN
-  UPDATE guest_logs SET updated_at = (strftime('%s', 'now') * 1000) WHERE id = NEW.id;
+  UPDATE gate_guest_logs SET updated_at = (strftime('%s', 'now') * 1000) WHERE id = NEW.id;
 END;
 
 CREATE TRIGGER gate_check_records_update_timestamp 
@@ -732,11 +728,11 @@ BEGIN
 END;
 
 -- Automatically increment local version on data changes
-CREATE TRIGGER guest_logs_increment_version 
-AFTER UPDATE ON guest_logs 
+CREATE TRIGGER gate_guest_logs_increment_version 
+AFTER UPDATE ON gate_guest_logs 
 WHEN OLD.local_version = NEW.local_version
 BEGIN
-  UPDATE guest_logs SET local_version = local_version + 1 WHERE id = NEW.id;
+  UPDATE gate_guest_logs SET local_version = local_version + 1 WHERE id = NEW.id;
 END;
 
 CREATE TRIGGER gate_check_records_increment_version 
@@ -747,11 +743,11 @@ BEGIN
 END;
 
 -- Automatically set sync status to PENDING on data changes
-CREATE TRIGGER guest_logs_mark_for_sync 
-AFTER UPDATE ON guest_logs 
-WHEN NEW.sync_status = 'SYNCED' AND (OLD.guest_name != NEW.guest_name OR OLD.status != NEW.status OR OLD.notes != NEW.notes)
+CREATE TRIGGER gate_guest_logs_mark_for_sync 
+AFTER UPDATE ON gate_guest_logs 
+WHEN NEW.sync_status = 'SYNCED' AND (OLD.driver_name != NEW.driver_name OR OLD.status != NEW.status OR OLD.notes != NEW.notes)
 BEGIN
-  UPDATE guest_logs SET sync_status = 'PENDING', sync_retry_count = 0 WHERE id = NEW.id;
+  UPDATE gate_guest_logs SET sync_status = 'PENDING', sync_retry_count = 0 WHERE id = NEW.id;
 END;
 
 CREATE TRIGGER gate_check_records_mark_for_sync 

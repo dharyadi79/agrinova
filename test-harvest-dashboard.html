@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Harvest Dashboard Authentication Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .card {
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .success { background-color: #d4edda; border-color: #c3e6cb; color: #155724; }
+        .error { background-color: #f8d7da; border-color: #f5c6cb; color: #721c24; }
+        .warning { background-color: #fff3cd; border-color: #ffeaa7; color: #856404; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #0056b3; }
+        .hidden { display: none; }
+        pre { background: #f8f9fa; padding: 10px; border-radius: 5px; overflow-x: auto; }
+        .loading { text-align: center; color: #666; }
+    </style>
+</head>
+<body>
+    <h1>🌾 Agrinova Harvest Dashboard Test</h1>
+    
+    <div class="card">
+        <h2>Step 1: Authentication Test</h2>
+        <p>First, let's test if you're authenticated with the GraphQL API:</p>
+        <button onclick="testAuthentication()">Test Authentication</button>
+        <div id="auth-result" class="hidden"></div>
+    </div>
+
+    <div class="card">
+        <h2>Step 2: Harvest Data Test</h2>
+        <p>Test if harvest data can be loaded:</p>
+        <button onclick="testHarvestData()">Test Harvest Data</button>
+        <div id="harvest-result" class="hidden"></div>
+    </div>
+
+    <div class="card">
+        <h2>Step 3: Dashboard Access</h2>
+        <p>Try to access the actual dashboard:</p>
+        <button onclick="openDashboard()">Open Harvest Dashboard</button>
+    </div>
+
+    <div class="card">
+        <h2>Debug Information</h2>
+        <button onclick="showDebugInfo()">Show Debug Info</button>
+        <div id="debug-info" class="hidden"></div>
+    </div>
+
+    <script>
+        // Test authentication with GraphQL API
+        async function testAuthentication() {
+            const resultDiv = document.getElementById('auth-result');
+            resultDiv.className = 'card loading';
+            resultDiv.innerHTML = '<p>🔄 Testing authentication...</p>';
+            resultDiv.classList.remove('hidden');
+
+            try {
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    credentials: 'include', // Important: include cookies
+                    body: JSON.stringify({
+                        query: `query {
+                            currentUser {
+                                user { username role nama }
+                                companies { id nama }
+                                message
+                            }
+                        }`
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.data?.currentUser?.user) {
+                    resultDiv.className = 'card success';
+                    resultDiv.innerHTML = `
+                        <h3>✅ Authentication Successful</h3>
+                        <p><strong>User:</strong> ${data.data.currentUser.user.nama} (${data.data.currentUser.user.username})</p>
+                        <p><strong>Role:</strong> ${data.data.currentUser.user.role}</p>
+                        <p><strong>Companies:</strong> ${data.data.currentUser.companies.length} company/companies</p>
+                        <details>
+                            <summary>Full Response</summary>
+                            <pre>${JSON.stringify(data, null, 2)}</pre>
+                        </details>
+                    `;
+                } else {
+                    resultDiv.className = 'card error';
+                    resultDiv.innerHTML = `
+                        <h3>❌ Authentication Failed</h3>
+                        <p>You are not logged in. Please login first:</p>
+                        <button onclick="window.location.href='http://localhost:3000/login'">Go to Login</button>
+                        <details>
+                            <summary>Error Details</summary>
+                            <pre>${JSON.stringify(data, null, 2)}</pre>
+                        </details>
+                    `;
+                }
+            } catch (error) {
+                resultDiv.className = 'card error';
+                resultDiv.innerHTML = `
+                    <h3>❌ Network Error</h3>
+                    <p>Failed to connect to GraphQL API: ${error.message}</p>
+                    <p>Make sure the GraphQL server is running on http://localhost:8080</p>
+                `;
+            }
+        }
+
+        // Test harvest data loading
+        async function testHarvestData() {
+            const resultDiv = document.getElementById('harvest-result');
+            resultDiv.className = 'card loading';
+            resultDiv.innerHTML = '<p>🔄 Loading harvest data...</p>';
+            resultDiv.classList.remove('hidden');
+
+            try {
+                const response = await fetch('http://localhost:8080/graphql', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        query: `query {
+                            harvestRecords {
+                                id
+                                tanggal
+                                karyawan
+                                beratTbs
+                                jumlahJanjang
+                                status
+                                mandor { username nama }
+                                block { kodeBlok nama division { nama } }
+                            }
+                        }`
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.errors) {
+                    resultDiv.className = 'card error';
+                    resultDiv.innerHTML = `
+                        <h3>❌ GraphQL Error</h3>
+                        <p>Failed to load harvest data:</p>
+                        <ul>
+                            ${data.errors.map(err => `<li>${err.message}</li>`).join('')}
+                        </ul>
+                        <details>
+                            <summary>Full Error Response</summary>
+                            <pre>${JSON.stringify(data, null, 2)}</pre>
+                        </details>
+                    `;
+                } else if (data.data?.harvestRecords) {
+                    const records = data.data.harvestRecords;
+                    resultDiv.className = 'card success';
+                    resultDiv.innerHTML = `
+                        <h3>✅ Harvest Data Loaded Successfully</h3>
+                        <p><strong>Total Records:</strong> ${records.length}</p>
+                        <p><strong>Total Weight:</strong> ${records.reduce((sum, r) => sum + r.beratTbs, 0).toFixed(2)} kg</p>
+                        <div style="margin-top: 15px;">
+                            <strong>Recent Records:</strong>
+                            ${records.slice(0, 3).map(record => `
+                                <div style="border: 1px solid #ddd; padding: 10px; margin: 5px 0; border-radius: 5px;">
+                                    <strong>${record.block.kodeBlok}</strong> - ${record.karyawan}<br>
+                                    <small>${new Date(record.tanggal).toLocaleDateString('id-ID')} - ${record.beratTbs} kg - ${record.status}</small>
+                                </div>
+                            `).join('')}
+                        </div>
+                        ${records.length > 3 ? `<p><small>... and ${records.length - 3} more records</small></p>` : ''}
+                        <details>
+                            <summary>Full Response</summary>
+                            <pre>${JSON.stringify(data, null, 2)}</pre>
+                        </details>
+                    `;
+                } else {
+                    resultDiv.className = 'card warning';
+                    resultDiv.innerHTML = `
+                        <h3>⚠️ No Data Available</h3>
+                        <p>No harvest records found or unexpected response format:</p>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (error) {
+                resultDiv.className = 'card error';
+                resultDiv.innerHTML = `
+                    <h3>❌ Network Error</h3>
+                    <p>Failed to connect to GraphQL API: ${error.message}</p>
+                `;
+            }
+        }
+
+        // Open dashboard in new tab
+        function openDashboard() {
+            window.open('http://localhost:3000/dashboard/harvest', '_blank');
+        }
+
+        // Show debug information
+        function showDebugInfo() {
+            const debugDiv = document.getElementById('debug-info');
+            debugDiv.className = 'card';
+            debugDiv.innerHTML = `
+                <h3>Debug Information</h3>
+                <p><strong>Current URL:</strong> ${window.location.href}</p>
+                <p><strong>GraphQL URL:</strong> http://localhost:8080/graphql</p>
+                <p><strong>Web Dashboard URL:</strong> http://localhost:3000</p>
+                
+                <h4>Browser Cookies:</h4>
+                <p>${document.cookie || 'No cookies found'}</p>
+                
+                <h4>Test Direct Connection:</h4>
+                <button onclick="testDirectConnection()">Test GraphQL Connection</button>
+                <div id="connection-test"></div>
+            `;
+            debugDiv.classList.remove('hidden');
+        }
+
+        async function testDirectConnection() {
+            const testDiv = document.getElementById('connection-test');
+            testDiv.innerHTML = '<p>🔄 Testing connection...</p>';
+            
+            try {
+                const response = await fetch('http://localhost:8080/health');
+                const text = await response.text();
+                testDiv.innerHTML = `<p>✅ GraphQL server health check: ${text}</p>`;
+            } catch (error) {
+                testDiv.innerHTML = `<p>❌ Cannot reach GraphQL server: ${error.message}</p>`;
+            }
+        }
+
+        // Auto-test authentication on page load
+        window.addEventListener('load', () => {
+            setTimeout(testAuthentication, 1000);
+        });
+    </script>
+</body>
+</html>

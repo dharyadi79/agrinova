@@ -1,21 +1,24 @@
 package services
+
 import (
 	"errors"
 	"fmt"
 	"time"
 
-	"agrinovagraphql/server/internal/graphql/generated"
+	"agrinovagraphql/server/internal/graphql/domain/auth"
+	"agrinovagraphql/server/internal/graphql/domain/master"
 	"agrinovagraphql/server/pkg/database"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 // CreateUserInput represents the input for creating a new user
 type CreateUserInput struct {
 	Username  string
-	Nama      string
+	Name      string
 	Email     string
-	Role      generated.UserRole
+	Role      auth.UserRole
 	CompanyID string
 	Password  string
 }
@@ -24,9 +27,9 @@ type CreateUserInput struct {
 type UpdateUserInput struct {
 	ID        string
 	Username  string
-	Nama      string
+	Name      string
 	Email     string
-	Role      *generated.UserRole
+	Role      *auth.UserRole
 	CompanyID string
 }
 
@@ -42,9 +45,9 @@ func NewUserService() *UserService {
 }
 
 // GetAllUsers retrieves all users with company information
-func (s *UserService) GetAllUsers() ([]*generated.User, error) {
-	var users []*generated.User
-	err := s.db.Preload("Company").Find(&users).Error
+func (s *UserService) GetAllUsers() ([]*auth.User, error) {
+	var users []*auth.User
+	err := s.db.Find(&users).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to retrieve users: %v", err)
 	}
@@ -52,9 +55,9 @@ func (s *UserService) GetAllUsers() ([]*generated.User, error) {
 }
 
 // GetUserByID retrieves a user by ID with related data
-func (s *UserService) GetUserByID(id string) (*generated.User, error) {
-	var user generated.User
-	err := s.db.Preload("Company").First(&user, "id = ?", id).Error
+func (s *UserService) GetUserByID(id string) (*auth.User, error) {
+	var user auth.User
+	err := s.db.First(&user, "id = ?", id).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("user not found")
@@ -65,9 +68,9 @@ func (s *UserService) GetUserByID(id string) (*generated.User, error) {
 }
 
 // GetUserByUsername retrieves a user by username
-func (s *UserService) GetUserByUsername(username string) (*generated.User, error) {
-	var user generated.User
-	err := s.db.Preload("Company").First(&user, "username = ?", username).Error
+func (s *UserService) GetUserByUsername(username string) (*auth.User, error) {
+	var user auth.User
+	err := s.db.First(&user, "username = ?", username).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("user not found")
@@ -78,9 +81,9 @@ func (s *UserService) GetUserByUsername(username string) (*generated.User, error
 }
 
 // CreateUser creates a new user with input validation
-func (s *UserService) CreateUser(input CreateUserInput) (*generated.User, error) {
+func (s *UserService) CreateUser(input CreateUserInput) (*auth.User, error) {
 	// Validate company exists
-	var company generated.Company
+	var company master.Company
 	if err := s.db.First(&company, "id = ?", input.CompanyID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("company not found")
@@ -89,7 +92,7 @@ func (s *UserService) CreateUser(input CreateUserInput) (*generated.User, error)
 	}
 
 	// Check username uniqueness
-	var existingUser generated.User
+	var existingUser auth.User
 	if err := s.db.First(&existingUser, "username = ?", input.Username).Error; err == nil {
 		return nil, fmt.Errorf("username already exists")
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -101,13 +104,13 @@ func (s *UserService) CreateUser(input CreateUserInput) (*generated.User, error)
 	if input.Email != "" {
 		email = &input.Email
 	}
-	
-	user := &generated.User{
-		Username:  input.Username,
-		Nama:      input.Nama,
-		Email:     email,
-		Role:      input.Role,
-		CompanyID: input.CompanyID,
+
+	user := &auth.User{
+		Username: input.Username,
+		Name:     input.Name,
+		Email:    email,
+		Role:     input.Role,
+		// CompanyID removed
 		IsActive:  true,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
@@ -118,14 +121,26 @@ func (s *UserService) CreateUser(input CreateUserInput) (*generated.User, error)
 		return nil, fmt.Errorf("failed to create user: %v", err)
 	}
 
+	// Create company assignment
+	assignment := auth.UserCompanyAssignment{
+		ID:        uuid.New().String(),
+		UserID:    user.ID,
+		CompanyID: input.CompanyID,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+	if err := s.db.Create(&assignment).Error; err != nil {
+		return nil, fmt.Errorf("failed to create user company assignment: %v", err)
+	}
+
 	// Reload with relationships
 	return s.GetUserByID(user.ID)
 }
 
 // UpdateUser updates an existing user using input struct
-func (s *UserService) UpdateUser(input UpdateUserInput) (*generated.User, error) {
+func (s *UserService) UpdateUser(input UpdateUserInput) (*auth.User, error) {
 	// Validate user exists
-	var user generated.User
+	var user auth.User
 	if err := s.db.First(&user, "id = ?", input.ID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("user not found")
@@ -138,7 +153,7 @@ func (s *UserService) UpdateUser(input UpdateUserInput) (*generated.User, error)
 
 	// If username is being updated, check uniqueness
 	if input.Username != "" && input.Username != user.Username {
-		var existingUser generated.User
+		var existingUser auth.User
 		if err := s.db.First(&existingUser, "username = ? AND id != ?", input.Username, input.ID).Error; err == nil {
 			return nil, fmt.Errorf("username already exists")
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -147,9 +162,9 @@ func (s *UserService) UpdateUser(input UpdateUserInput) (*generated.User, error)
 		updates["username"] = input.Username
 	}
 
-	// Update nama if provided
-	if input.Nama != "" && input.Nama != user.Nama {
-		updates["nama"] = input.Nama
+	// Update name if provided
+	if input.Name != "" && input.Name != user.Name {
+		updates["name"] = input.Name
 	}
 
 	// Update email if provided
@@ -163,15 +178,36 @@ func (s *UserService) UpdateUser(input UpdateUserInput) (*generated.User, error)
 	}
 
 	// If company is being updated, validate it exists
-	if input.CompanyID != "" && input.CompanyID != user.CompanyID {
-		var company generated.Company
+	// If company is being updated, handle assignment
+	if input.CompanyID != "" {
+		// Verify company exists
+		var company master.Company
 		if err := s.db.First(&company, "id = ?", input.CompanyID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, fmt.Errorf("company not found")
 			}
 			return nil, fmt.Errorf("failed to validate company: %v", err)
 		}
-		updates["company_id"] = input.CompanyID
+
+		// Check if assignment exists
+		var assignment auth.UserCompanyAssignment
+		if err := s.db.First(&assignment, "user_id = ? AND company_id = ?", user.ID, input.CompanyID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				// Create new assignment
+				newAssignment := auth.UserCompanyAssignment{
+					ID:        uuid.New().String(),
+					UserID:    user.ID,
+					CompanyID: input.CompanyID,
+					CreatedAt: time.Now(),
+					UpdatedAt: time.Now(),
+				}
+				if err := s.db.Create(&newAssignment).Error; err != nil {
+					return nil, fmt.Errorf("failed to create company assignment: %v", err)
+				}
+			} else {
+				return nil, fmt.Errorf("failed to check existing assignment: %v", err)
+			}
+		}
 	}
 
 	// Only update if there are changes
@@ -186,9 +222,9 @@ func (s *UserService) UpdateUser(input UpdateUserInput) (*generated.User, error)
 }
 
 // UpdateUserLegacy updates an existing user using map (kept for backward compatibility)
-func (s *UserService) UpdateUserLegacy(id string, updates map[string]interface{}) (*generated.User, error) {
+func (s *UserService) UpdateUserLegacy(id string, updates map[string]interface{}) (*auth.User, error) {
 	// Validate user exists
-	var user generated.User
+	var user auth.User
 	if err := s.db.First(&user, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("user not found")
@@ -198,7 +234,7 @@ func (s *UserService) UpdateUserLegacy(id string, updates map[string]interface{}
 
 	// If username is being updated, check uniqueness
 	if username, exists := updates["username"]; exists {
-		var existingUser generated.User
+		var existingUser auth.User
 		if err := s.db.First(&existingUser, "username = ? AND id != ?", username, id).Error; err == nil {
 			return nil, fmt.Errorf("username already exists")
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -206,15 +242,36 @@ func (s *UserService) UpdateUserLegacy(id string, updates map[string]interface{}
 		}
 	}
 
-	// If company is being updated, validate it exists
+	// If company is being updated, validate it exists and handle assignment
 	if companyID, exists := updates["company_id"]; exists {
-		var company generated.Company
-		if err := s.db.First(&company, "id = ?", companyID).Error; err != nil {
+		cID := companyID.(string)
+		var company master.Company
+		if err := s.db.First(&company, "id = ?", cID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, fmt.Errorf("company not found")
 			}
 			return nil, fmt.Errorf("failed to validate company: %v", err)
 		}
+
+		// Create assignment
+		var assignment auth.UserCompanyAssignment
+		if err := s.db.First(&assignment, "user_id = ? AND company_id = ?", id, cID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				newAssignment := auth.UserCompanyAssignment{
+					ID:        uuid.New().String(),
+					UserID:    id,
+					CompanyID: cID,
+					CreatedAt: time.Now(),
+					UpdatedAt: time.Now(),
+				}
+				if err := s.db.Create(&newAssignment).Error; err != nil {
+					return nil, fmt.Errorf("failed to create company assignment: %v", err)
+				}
+			}
+		}
+
+		// Remove company_id from updates map as it's not on user table anymore
+		delete(updates, "company_id")
 	}
 
 	// Update user
@@ -229,7 +286,7 @@ func (s *UserService) UpdateUserLegacy(id string, updates map[string]interface{}
 // DeleteUser soft deletes a user
 func (s *UserService) DeleteUser(id string) error {
 	// Check if user exists
-	var user generated.User
+	var user auth.User
 	if err := s.db.First(&user, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("user not found")
@@ -246,9 +303,9 @@ func (s *UserService) DeleteUser(id string) error {
 }
 
 // GetUsersByRole retrieves users by role
-func (s *UserService) GetUsersByRole(role generated.UserRole) ([]*generated.User, error) {
-	var users []*generated.User
-	err := s.db.Preload("Company").Where("role = ?", role).Find(&users).Error
+func (s *UserService) GetUsersByRole(role auth.UserRole) ([]*auth.User, error) {
+	var users []*auth.User
+	err := s.db.Where("role = ?", role).Find(&users).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to retrieve users by role: %v", err)
 	}
@@ -256,11 +313,138 @@ func (s *UserService) GetUsersByRole(role generated.UserRole) ([]*generated.User
 }
 
 // GetUsersByCompany retrieves users by company ID
-func (s *UserService) GetUsersByCompany(companyID string) ([]*generated.User, error) {
-	var users []*generated.User
-	err := s.db.Preload("Company").Where("company_id = ?", companyID).Find(&users).Error
+func (s *UserService) GetUsersByCompany(companyID string) ([]*auth.User, error) {
+	var users []*auth.User
+	err := s.db.Joins("JOIN user_company_assignments ON user_company_assignments.user_id = users.id").
+		Where("user_company_assignments.company_id = ?", companyID).
+		Find(&users).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to retrieve users by company: %v", err)
 	}
 	return users, nil
+}
+
+// GetUserCompanyAssignments retrieves company assignments for a user
+func (s *UserService) GetUserCompanyAssignments(userID string) ([]*auth.UserCompanyAssignment, error) {
+	var assignments []*auth.UserCompanyAssignment
+	err := s.db.Where("user_id = ? AND is_active = ?", userID, true).Find(&assignments).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to retrieve user company assignments: %v", err)
+	}
+	return assignments, nil
+}
+
+// DeleteUserSafe performs a safe deletion (soft delete) and returns a response
+func (s *UserService) DeleteUserSafe(id string) (*UserMutationResponse, error) {
+	if err := s.DeleteUser(id); err != nil {
+		return nil, err
+	}
+	return &UserMutationResponse{Success: true, Message: "User deleted successfully"}, nil
+}
+
+// ToggleUserStatus toggles user active status
+func (s *UserService) ToggleUserStatus(id string) (*UserMutationResponse, error) {
+	user, err := s.GetUserByID(id)
+	if err != nil {
+		return nil, err
+	}
+
+	newStatus := !user.IsActive
+	if err := s.db.Model(user).Update("is_active", newStatus).Error; err != nil {
+		return nil, fmt.Errorf("failed to toggle user status: %v", err)
+	}
+
+	return &UserMutationResponse{Success: true, Message: "User status toggled successfully"}, nil
+}
+
+// AssignUserToEstate assigns a user to a specific estate
+func (s *UserService) AssignUserToEstate(userID, companyID, estateID string) error {
+	// 1. Ensure UserCompanyAssignment exists
+	var compAssignment auth.UserCompanyAssignment
+	err := s.db.Where("user_id = ? AND company_id = ?", userID, companyID).First(&compAssignment).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			compAssignment = auth.UserCompanyAssignment{
+				ID:        uuid.New().String(),
+				UserID:    userID,
+				CompanyID: companyID,
+				IsActive:  true,
+				CreatedAt: time.Now(),
+				UpdatedAt: time.Now(),
+			}
+			if err := s.db.Create(&compAssignment).Error; err != nil {
+				return fmt.Errorf("failed to create company assignment: %v", err)
+			}
+		} else {
+			return fmt.Errorf("failed to check company assignment: %v", err)
+		}
+	}
+
+	// 2. Create UserEstateAssignment
+	estateAssignment := auth.UserEstateAssignment{
+		ID:           uuid.New().String(),
+		AssignmentID: compAssignment.ID,
+		EstateID:     estateID,
+		IsActive:     true,
+		CreatedAt:    time.Now(),
+		UpdatedAt:    time.Now(),
+	}
+
+	if err := s.db.Create(&estateAssignment).Error; err != nil {
+		return fmt.Errorf("failed to create estate assignment: %v", err)
+	}
+
+	return nil
+}
+
+// AssignUserToDivision assigns a user to a specific division
+func (s *UserService) AssignUserToDivision(userID, companyID, estateID, divisionID string) error {
+	// 1. Ensure UserEstateAssignment exists (which implies UserCompanyAssignment)
+	var estateAssignment auth.UserEstateAssignment
+	err := s.db.Joins("JOIN user_company_assignments ON user_company_assignments.id = user_estate_assignments.assignment_id").
+		Where("user_company_assignments.user_id = ? AND user_company_assignments.company_id = ? AND user_estate_assignments.estate_id = ?",
+			userID, companyID, estateID).
+		First(&estateAssignment).Error
+
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// Need to create nested assignments
+			if err := s.AssignUserToEstate(userID, companyID, estateID); err != nil {
+				return err
+			}
+			// Re-fetch
+			err = s.db.Joins("JOIN user_company_assignments ON user_company_assignments.id = user_estate_assignments.assignment_id").
+				Where("user_company_assignments.user_id = ? AND user_company_assignments.company_id = ? AND user_estate_assignments.estate_id = ?",
+					userID, companyID, estateID).
+				First(&estateAssignment).Error
+			if err != nil {
+				return fmt.Errorf("failed to re-fetch estate assignment: %v", err)
+			}
+		} else {
+			return fmt.Errorf("failed to check estate assignment: %v", err)
+		}
+	}
+
+	// 2. Create UserDivisionAssignment
+	divisionAssignment := auth.UserDivisionAssignment{
+		ID:                 uuid.New().String(),
+		EstateAssignmentID: estateAssignment.ID,
+		DivisionID:         divisionID,
+		IsActive:           true,
+		CreatedAt:          time.Now(),
+		UpdatedAt:          time.Now(),
+	}
+
+	if err := s.db.Create(&divisionAssignment).Error; err != nil {
+		return fmt.Errorf("failed to create division assignment: %v", err)
+	}
+
+	return nil
+}
+
+// UserMutationResponse represents a response for user mutations
+type UserMutationResponse struct {
+	Success bool
+	Message string
+	User    *auth.User
 }

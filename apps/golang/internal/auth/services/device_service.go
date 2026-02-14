@@ -1,4 +1,5 @@
 package services
+
 import (
 	"crypto/hmac"
 	"crypto/sha256"
@@ -25,22 +26,22 @@ var (
 
 // DeviceRegistrationRequest represents device registration data
 type DeviceRegistrationRequest struct {
-	DeviceID          string                       `json:"device_id" validate:"required,min=8,max=255"`
-	DeviceFingerprint string                       `json:"device_fingerprint" validate:"required,min=16,max=1024"`
-	Platform          models.PlatformType    `json:"platform" validate:"required"`
-	DeviceInfo        models.DeviceInfo      `json:"device_info"`
-	BiometricHash     *string                      `json:"biometric_hash,omitempty"`
-	RememberDevice    bool                         `json:"remember_device,omitempty"`
-	UserAgent         string                       `json:"user_agent,omitempty"`
-	IPAddress         string                       `json:"ip_address,omitempty"`
+	DeviceID          string              `json:"device_id" validate:"required,min=8,max=255"`
+	DeviceFingerprint string              `json:"device_fingerprint" validate:"required,min=16,max=1024"`
+	Platform          models.PlatformType `json:"platform" validate:"required"`
+	DeviceInfo        models.DeviceInfo   `json:"device_info"`
+	BiometricHash     *string             `json:"biometric_hash,omitempty"`
+	RememberDevice    bool                `json:"remember_device,omitempty"`
+	UserAgent         string              `json:"user_agent,omitempty"`
+	IPAddress         string              `json:"ip_address,omitempty"`
 }
 
 // DeviceBindingResult represents the result of device binding
 type DeviceBindingResult struct {
 	DeviceBinding *models.DeviceBinding `json:"device_binding"`
-	IsNewDevice   bool                        `json:"is_new_device"`
-	RequiresAuth  bool                        `json:"requires_auth"`
-	TrustLevel    string                      `json:"trust_level"`
+	IsNewDevice   bool                  `json:"is_new_device"`
+	RequiresAuth  bool                  `json:"requires_auth"`
+	TrustLevel    string                `json:"trust_level"`
 	SecurityFlags models.SecurityFlags  `json:"security_flags"`
 }
 
@@ -420,18 +421,20 @@ func (d *DeviceService) verifyFingerprintIntegrity(fingerprint, deviceID string,
 
 // validateFingerprintComponents validates fingerprint structure by platform
 func (d *DeviceService) validateFingerprintComponents(parts []string, platform models.PlatformType) bool {
-	// First component should be platform identifier
+	// First component should be platform identifier (e.g., "android", "ios", "flutter")
 	if len(parts[0]) < 3 || len(parts[0]) > 20 {
 		return false
 	}
 
-	// Second component should be hardware signature
-	if len(parts[1]) < 16 || len(parts[1]) > 128 {
+	// Second component should be brand/manufacturer (e.g., "OPPO", "Samsung", "Apple")
+	// Allow shorter names since real brands can be short (e.g., LG, HP, OPPO)
+	if len(parts[1]) < 2 || len(parts[1]) > 128 {
 		return false
 	}
 
-	// Third component should be software signature
-	if len(parts[2]) < 8 || len(parts[2]) > 64 {
+	// Third component should be model identifier (e.g., "CPH2343", "Galaxy_S21")
+	// Allow shorter model names since they vary by manufacturer
+	if len(parts[2]) < 3 || len(parts[2]) > 64 {
 		return false
 	}
 
@@ -453,9 +456,25 @@ func (d *DeviceService) validateFingerprintComponents(parts []string, platform m
 
 // validateAndroidFingerprint validates Android-specific fingerprint patterns
 func (d *DeviceService) validateAndroidFingerprint(parts []string) bool {
-	// Android should have IMEI/device ID patterns
-	androidPattern := regexp.MustCompile(`^[a-zA-Z0-9]+$`)
-	return androidPattern.MatchString(parts[0]) && len(parts[1]) >= 32
+	// Android should have alphanumeric patterns for platform/brand/model
+	androidPattern := regexp.MustCompile(`^[a-zA-Z0-9_\-]+$`)
+
+	// Validate first 3 parts are alphanumeric
+	for i := 0; i < 3 && i < len(parts); i++ {
+		if !androidPattern.MatchString(parts[i]) {
+			return false
+		}
+	}
+
+	// If there's a 4th part (hash), validate it's alphanumeric hex-like
+	if len(parts) >= 4 {
+		hashPattern := regexp.MustCompile(`^[a-fA-F0-9]+$`)
+		if !hashPattern.MatchString(parts[3]) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // validateIOSFingerprint validates iOS-specific fingerprint patterns
@@ -471,17 +490,29 @@ func (d *DeviceService) validateWebFingerprint(parts []string) bool {
 	return len(parts[0]) >= 8 && len(parts[1]) >= 16
 }
 
-// verifyDeviceIDConsistency ensures device ID is consistent within fingerprint
+// verifyDeviceIDConsistency validates fingerprint-deviceID relationship
+// Note: Flutter generates deviceID and fingerprint independently using different hashing,
+// so we don't require the deviceID to be literally present in the fingerprint.
+// Instead, we validate that both have valid formats.
 func (d *DeviceService) verifyDeviceIDConsistency(parts []string, deviceID string) bool {
-	// The device ID should be reflected in the fingerprint components
-	for _, part := range parts {
-		if strings.Contains(part, deviceID) {
-			return true
+	// Validate that deviceID is not empty and has minimum length
+	if len(deviceID) < 8 {
+		return false
+	}
+
+	// Validate that fingerprint has at least 3 meaningful parts
+	if len(parts) < 3 {
+		return false
+	}
+
+	// The fingerprint parts should all be non-empty
+	for i := 0; i < 3; i++ {
+		if len(parts[i]) == 0 {
+			return false
 		}
 	}
-	
-	// For security, require device ID to be present in fingerprint
-	return false
+
+	return true
 }
 
 // detectFingerprintAnomalies detects suspicious fingerprint patterns
@@ -496,7 +527,7 @@ func (d *DeviceService) detectFingerprintAnomalies(fingerprint string) bool {
 		"test", "dummy", "fake", "mock", "simulator",
 		"000000", "111111", "123456", "abcdef",
 	}
-	
+
 	fingerprintLower := strings.ToLower(fingerprint)
 	for _, pattern := range suspiciousPatterns {
 		if strings.Contains(fingerprintLower, pattern) {

@@ -9,11 +9,20 @@ abstract class GraphQLClientService {
   Future<QueryResult<T>> mutate<T>(MutationOptions options);
 
   /// Subscribe to GraphQL subscription
-  Stream<QueryResult<T>> subscribe<T>(SubscriptionOptions options);
+  Stream<QueryResult<T>> subscribe<T>(SubscriptionOptions<T> options);
 
   /// Watch GraphQL query (reactive)
   ObservableQuery<T> watchQuery<T>(WatchQueryOptions options);
 
+  /// Initialize GraphQL client
+  Future<void> initialize({
+    required String baseUrl,
+    Map<String, String>? additionalHeaders,
+  });
+
   /// Test connection
   Future<bool> testConnection();
+
+  /// Get underlying GraphQL client
+  GraphQLClient get client;
 }

@@ -32,6 +32,9 @@ class Harvest extends Equatable {
   final String mandorName;
   final bool isSynced;
   final String? syncErrorMessage;
+  final String? companyId;
+  final String? managerId;
+  final String? asistenId;
 
   const Harvest({
     required this.id,
@@ -61,6 +64,9 @@ class Harvest extends Equatable {
     required this.mandorName,
     this.isSynced = false,
     this.syncErrorMessage,
+    this.companyId,
+    this.managerId,
+    this.asistenId,
   });
 
   factory Harvest.fromJson(Map<String, dynamic> json) =>
@@ -96,6 +102,9 @@ class Harvest extends Equatable {
     String? mandorName,
     bool? isSynced,
     String? syncErrorMessage,
+    String? companyId,
+    String? managerId,
+    String? asistenId,
   }) {
     return Harvest(
       id: id ?? this.id,
@@ -125,6 +134,9 @@ class Harvest extends Equatable {
       mandorName: mandorName ?? this.mandorName,
       isSynced: isSynced ?? this.isSynced,
       syncErrorMessage: syncErrorMessage ?? this.syncErrorMessage,
+      companyId: companyId ?? this.companyId,
+      managerId: managerId ?? this.managerId,
+      asistenId: asistenId ?? this.asistenId,
     );
   }
 
@@ -157,6 +169,9 @@ class Harvest extends Equatable {
         mandorName,
         isSynced,
         syncErrorMessage,
+        companyId,
+        managerId,
+        asistenId,
       ];
 }
 
